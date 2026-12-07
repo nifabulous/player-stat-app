@@ -1,0 +1,105 @@
+function footballPredictionPercent(value){
+  return Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(1)}%` : 'n/a';
+}
+
+function footballPredictionOddsLabel(forecast){
+  const odds = forecast?.marketOdds || {};
+  const bookmaker = odds.bookmaker || odds.source;
+  return bookmaker ? String(bookmaker) : 'No imported line';
+}
+
+function footballRecommendedMarkets(forecast){
+  return (forecast?.recommendations || []).filter(item => item.recommended).map(item => {
+    const side = item.selection === 'over' ? 'Over 2.5' : item.selection === 'under' ? 'Under 2.5' : item.selection === 'home' ? 'Home' : item.selection === 'away' ? 'Away' : 'Draw';
+    return `${side} ${item.odds == null ? '' : `@ ${predictionNumber(item.odds)}`} (${footballPredictionPercent(item.probability)} model)`;
+  });
+}
+
+function renderFootballBacktest(){
+  const data = state.footballEvaluation;
+  if (data.loading) return '<section class="card football-backtest"><h3>Market-family backtest</h3><p class="note">Loading settled performance and calibration...</p></section>';
+  if (data.error) return `<section class="card football-backtest"><h3>Market-family backtest</h3><p class="note">Backtest unavailable: ${esc(data.error)}</p></section>`;
+  if (!data.data) return '';
+  const prediction = data.data.prediction || {};
+  const markets = prediction.markets || {};
+  const calibration = prediction.calibration || {};
+  const rows = Object.entries(markets).map(([key, value]) => `<tr><td class="l">${esc(key)}</td><td>${fmtInt(value.settled || 0)}</td><td>${footballPredictionPercent(value.hitRate)}</td><td>${predictionNumber(value.brier)}</td></tr>`).join('') || '<tr><td colspan="4" class="l">No settled model outcomes yet.</td></tr>';
+  const quoteRows = Object.entries(data.data.marketFamilies || {}).filter(([, value]) => (value.settled || 0) > 0)
+    .map(([key, value]) => `<tr><td class="l">${esc(key)}</td><td>${fmtInt(value.settled || 0)}</td><td>${footballPredictionPercent(value.hitRate)}</td><td>${predictionNumber(value.roi)}</td><td>${predictionNumber(value.clv?.average)}</td></tr>`).join('') || '<tr><td colspan="5" class="l">No settled quote families yet.</td></tr>';
+  const ready = Object.values(calibration.thresholdReadiness || {}).filter(item => item.ready).length;
+  return `<section class="card football-backtest"><div class="cardhead"><div><h3>Market-family backtest</h3><p class="note">Settled outcomes only. Thresholds remain unchanged until the sample gate is ready.</p></div><span class="dataset-meta">${fmtInt(ready)} calibration families ready</span></div><details open><summary>Model calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Settled</th><th>Hit rate</th><th>Brier</th></tr></thead><tbody>${rows}</tbody></table></div></details><details><summary>Captured quote families</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Settled</th><th>Hit rate</th><th>ROI</th><th>CLV</th></tr></thead><tbody>${quoteRows}</tbody></table></div></details></section>`;
+}
+
+function renderFootballPredictions(){
+  const el = $('#footballPredictions');
+  if (!el) return;
+  const data = state.footballPredictions;
+  if (data.loading) { el.innerHTML = predictionSkeleton('Football predictions', 5); return; }
+  if (data.error) {
+    el.innerHTML = `<section class="card"><h3>Football predictions</h3><p class="note">Could not load football forecasts. ${esc(data.error)}</p><button class="btn" type="button" data-football-predictions-retry>Retry</button></section>`;
+    return;
+  }
+  const body = data.data;
+  const predictions = body?.predictions || [];
+  const dataset = FOOTBALL.datasets.find(item => String(item.id) === String(FOOTBALL.datasetId)) || FOOTBALL.datasets[0];
+  if (!predictions.length) {
+    el.innerHTML = `<section class="card"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">${dataset ? `${esc(dataset.competition)} ${esc(historySeasonLabel(dataset.season))}` : 'Selected football dataset'}</p></div><span class="dataset-meta">0 fixtures</span></div><div class="empty">No football forecasts have been generated for this competition and season yet. Run <code>npm run predict-football</code> after the fixture import and odds capture.</div><p class="note">SportyBet is preferred when its saved capture is available; Stake is used only as a fallback.</p></section>${renderFootballBacktest()}`;
+    return;
+  }
+  const rows = predictions.map(item => {
+    const forecast = item.forecast || {};
+    const probabilities = forecast.probabilities || {};
+    const result = [['home', probabilities.homeWin], ['draw', probabilities.draw], ['away', probabilities.awayWin]]
+      .sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+    const resultLabel = result?.[0] === 'home' ? item.fixture?.homeTeamName : result?.[0] === 'away' ? item.fixture?.awayTeamName : 'Draw';
+    const totalLabel = Number(probabilities.over25) >= Number(probabilities.under25) ? `Over 2.5 ${footballPredictionPercent(probabilities.over25)}` : `Under 2.5 ${footballPredictionPercent(probabilities.under25)}`;
+    const recommendations = footballRecommendedMarkets(forecast);
+    return `<tr><td class="l">${esc(item.fixture?.homeTeamName || 'n/a')} v ${esc(item.fixture?.awayTeamName || 'n/a')}<small>${healthDate(item.fixture?.scheduledAt)}</small></td><td>${esc(resultLabel || 'n/a')} <small>${footballPredictionPercent(result?.[1])}</small></td><td>${totalLabel}</td><td>${footballPredictionPercent(probabilities.bttsYes)}</td><td>${predictionNumber(forecast.expectedGoals?.total)}</td><td>${recommendations.length ? esc(recommendations.join(', ')) : '<span class="na">No positive edge</span>'}</td><td>${esc(footballPredictionOddsLabel(forecast))}</td></tr>`;
+  }).join('');
+  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Poisson form model; probabilities are research outputs, not automatic bets. SportyBet is preferred when imported, with Stake as fallback.</p></div><span class="dataset-meta">${predictions.length.toLocaleString('en-GB')} fixtures</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Fixture</th><th>Most likely result</th><th>Goals 2.5</th><th>BTTS yes</th><th>Expected goals</th><th>Model edges</th><th>Odds source</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">A model edge is a comparison against the imported pre-cutoff line. It is not a guarantee or a betting instruction.</p></section>${renderFootballBacktest()}`;
+}
+
+async function loadFootballPredictions({force = false} = {}){
+  if (state.footballPredictions.loading && !force) return;
+  if (force) state.footballPredictionsAbortController?.abort();
+  if (force) state.footballEvaluationAbortController?.abort();
+  state.footballPredictionsRequestToken++;
+  const token = state.footballPredictionsRequestToken;
+  state.footballPredictionsAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+  state.footballPredictions = {data: null, loading: true, error: null};
+  state.footballEvaluation = {data: null, loading: true, error: null};
+  renderFootballPredictions();
+  try {
+    const dataset = FOOTBALL.datasets.find(item => String(item.id) === String(FOOTBALL.datasetId)) || FOOTBALL.datasets[0];
+    if (!dataset) throw new Error('No football competition dataset is available');
+    const params = new URLSearchParams({competition: dataset.competition, season: dataset.season, limit: '200'});
+    const evaluationParams = new URLSearchParams({competition: dataset.competition, season: dataset.season, status: 'settled'});
+    const marketParams = new URLSearchParams({competition: dataset.competition, season: dataset.season});
+    state.footballEvaluationAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+    const [response, evaluationResponse, marketResponse] = await Promise.all([
+      fetch(`/api/football/predictions?${params.toString()}`, {signal: state.footballPredictionsAbortController?.signal}),
+      fetch(`/api/football/predictions/evaluation?${evaluationParams.toString()}`, {signal: state.footballEvaluationAbortController?.signal}),
+      fetch(`/api/football/market-evaluation?${marketParams.toString()}`, {signal: state.footballEvaluationAbortController?.signal}),
+    ]);
+    const body = await response.json();
+    const evaluationBody = await evaluationResponse.json();
+    const marketBody = await marketResponse.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (token !== state.footballPredictionsRequestToken) return;
+    state.footballPredictions = {data: body, loading: false, error: null};
+    state.footballEvaluation = {
+      data: {
+        prediction: evaluationResponse.ok ? evaluationBody : null,
+        marketFamilies: marketResponse.ok ? marketBody.families : {},
+      },
+      loading: false,
+      error: evaluationResponse.ok && marketResponse.ok ? null : (evaluationBody.error || marketBody.error || 'backtest request failed'),
+    };
+    renderFootballPredictions();
+  } catch (error) {
+    if (token !== state.footballPredictionsRequestToken || error.name === 'AbortError') return;
+    state.footballPredictions = {data: null, loading: false, error: error.message};
+    state.footballEvaluation = {data: null, loading: false, error: error.message};
+    renderFootballPredictions();
+  }
+}

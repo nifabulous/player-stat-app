@@ -1,0 +1,96 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {createMarketCaptureScheduler, credentialsConfigured} = require('../server/market-capture-scheduler');
+
+test('recognizes configured Stake credentials without exposing their values', () => {
+  assert.equal(credentialsConfigured({}), false);
+  assert.equal(credentialsConfigured({PSL_STAKE_API_TOKEN: 'token'}), true);
+  assert.equal(credentialsConfigured({PSL_STAKE_API_KEY: 'key'}), true);
+  assert.equal(credentialsConfigured({PSL_SPORTYBET_CAPTURE_FILE: '/tmp/sportybet.json'}), true);
+  assert.equal(credentialsConfigured({PSL_SPORTYBET_DIRECT: 'true'}), true);
+});
+
+test('runs a capture immediately and on the configured interval', async () => {
+  const timers = [];
+  const cleared = [];
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_STAKE_API_TOKEN: 'token'},
+    intervalMs: 1234,
+    runCycle: async options => {
+      calls.push(options);
+      return {status: 'succeeded'};
+    },
+    now: () => '2026-12-04T00:00:00.000Z',
+    setIntervalFn: (callback, delay) => {
+      timers.push({callback, delay});
+      return 'timer';
+    },
+    clearIntervalFn: timer => cleared.push(timer),
+    logger: {info() {}, error() {}},
+  });
+
+  await scheduler.start();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].now, '2026-12-04T00:00:00.000Z');
+  assert.equal(timers[0].delay, 1234);
+
+  await timers[0].callback();
+  assert.equal(calls.length, 2);
+
+  scheduler.stop();
+  assert.deepEqual(cleared, ['timer']);
+});
+
+test('does not overlap a still-running capture cycle', async () => {
+  const timers = [];
+  let release;
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_STAKE_API_TOKEN: 'token'},
+    runCycle: async () => {
+      calls.push('started');
+      await new Promise(resolve => { release = resolve; });
+      return {status: 'succeeded'};
+    },
+    setIntervalFn: callback => { timers.push(callback); return 'timer'; },
+    clearIntervalFn() {},
+    logger: {info() {}, error() {}},
+  });
+
+  const first = scheduler.start();
+  await new Promise(resolve => setImmediate(resolve));
+  await timers[0]();
+  assert.deepEqual(calls, ['started']);
+  release();
+  await first;
+  scheduler.stop();
+});
+
+test('runs the optional football capture after the basketball cycle', async () => {
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_STAKE_API_TOKEN: 'token'},
+    runCycle: async options => { calls.push(['basketball', options]); return {status: 'succeeded'}; },
+    runFootballCycle: async options => { calls.push(['football', options]); return {status: 'succeeded'}; },
+    now: () => '2026-12-04T00:00:00.000Z',
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}},
+  });
+  await scheduler.start();
+  assert.deepEqual(calls.map(([sport]) => sport), ['basketball', 'football']);
+  scheduler.stop();
+});
+
+test('surfaces a football capture warning in the scheduler result', async () => {
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_STAKE_API_TOKEN: 'token'}, runCycle: async () => ({status: 'succeeded'}),
+    runFootballCycle: async () => ({status: 'completed-with-warnings'}),
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}},
+  });
+  const result = await scheduler.start();
+  assert.equal(result.status, 'completed-with-warnings');
+  scheduler.stop();
+});

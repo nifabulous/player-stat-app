@@ -1,0 +1,80 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {fetchSportyBetFootballEvents, normalizeSportyBetEvents, normalizeSportyBetMarketQuotes, marketLine, requestHeaders, validateBaseUrl} = require('../server/providers/sportybet-football');
+
+function response(body, status = 200) {
+  return {ok: status >= 200 && status < 300, status, json: async () => body};
+}
+
+const event = {
+  eventId: 'sr:match:1', estimateStartTime: 1796473800000, homeTeamName: 'Chelsea', awayTeamName: 'Liverpool',
+  markets: [
+    {id: '1', name: '1X2', outcomes: [{id: '1', desc: 'Home', odds: '3.38'}, {id: '2', desc: 'Draw', odds: '3.91'}, {id: '3', desc: 'Away', odds: '2.14'}]},
+    {id: '18', name: 'Over/Under', specifier: 'total=2.5', outcomes: [{id: '12', desc: 'Over 2.5', odds: '1.55'}, {id: '13', desc: 'Under 2.5', odds: '2.50'}]},
+    {id: '18', name: 'Over/Under', specifier: 'total=3.5', outcomes: [{id: '12', desc: 'Over 3.5', odds: '2.35'}, {id: '13', desc: 'Under 3.5', odds: '1.63'}]},
+  ],
+};
+
+test('SportyBet market lines are read from the total specifier', () => {
+  assert.equal(marketLine({specifier: 'total=2.5'}), 2.5);
+  assert.equal(marketLine({specifier: 'foo=x&total=3.5'}), 3.5);
+  assert.equal(marketLine({specifier: 'foo=x'}), null);
+});
+
+test('normalizes SportyBet events into the importer shape and keeps the 2.5 goal line', () => {
+  const matches = normalizeSportyBetEvents([event]);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].startsAt, event.estimateStartTime);
+  assert.equal(matches[0].homeTeam, 'Chelsea');
+  assert.equal(matches[0].markets.length, 2);
+  assert.deepEqual(matches[0].markets[1].outcomes.map(item => item.name), ['Over 2.5', 'Under 2.5']);
+  assert.equal(matches[0].markets[1].line, 2.5);
+});
+
+test('SportyBet football feed paginates, caches pages, and sends the required public headers', async () => {
+  const requested = [];
+  const fetchImpl = async (url, options) => {
+    requested.push({url: String(url), headers: options.headers});
+    const page = new URL(url).searchParams.get('pageNum');
+    return response({bizCode: 10000, data: {totalNum: 2, tournaments: [{id: 't', name: 'Premier League', events: page === '1' ? [event] : [{...event, eventId: 'sr:match:2'}]}]}});
+  };
+  const result = await fetchSportyBetFootballEvents({fetchImpl, baseUrl: 'https://www.sportybet.com/api/ng', pageSize: 1, maxPages: 4, now: '2026-12-05T10:00:00.000Z'});
+  assert.equal(result.events.length, 2);
+  assert.equal(result.requests, 2);
+  assert.match(requested[0].url, /pcUpcomingEvents/);
+  assert.equal(requested[0].headers.operid, '2');
+  assert.equal(requested[0].headers.countrycode, 'NG');
+  assert.match(requested[0].headers.referer, /sportybet\.com\/ng/);
+});
+
+test('SportyBet base URL is restricted to its HTTPS host', () => {
+  assert.throws(() => validateBaseUrl('http://www.sportybet.com/api/ng'), /HTTPS/);
+  assert.throws(() => validateBaseUrl('https://example.com/api/ng'), /sportybet\.com/);
+  assert.equal(requestHeaders({country: 'ng'})['current-country'], 'NG');
+});
+
+test('normalizes SportyBet BTTS, double chance, correct score, corners, cards, and player props', () => {
+  const quotes = normalizeSportyBetMarketQuotes({
+    eventId: 'sr:match:1', homeTeamName: 'Chelsea', awayTeamName: 'Liverpool', markets: [
+      {id: '1', outcomes: [{id: '1', desc: 'Home', odds: '1.7', isActive: 1}]},
+      {id: '18', specifier: 'total=1.5', outcomes: [{id: '12', desc: 'Over 1.5', odds: '1.4', isActive: 1}]},
+      {id: '29', outcomes: [{id: '74', desc: 'Yes', odds: '1.5', isActive: 1}, {id: '76', desc: 'No', odds: '2.6', isActive: 1}]},
+      {id: '10', outcomes: [{id: '9', desc: 'Home or Draw', odds: '1.7', isActive: 1}]},
+      {id: '16', specifier: 'hcp=-0.5', outcomes: [{id: '90', desc: 'Home (-0.5)', odds: '1.7', isActive: 1}]},
+      {id: '45', outcomes: [{id: '274', desc: '0:0', odds: '18', isActive: 1}]},
+      {id: '166', specifier: 'total=8.5', outcomes: [{id: '12', desc: 'Over 8.5', odds: '1.4', isActive: 1}]},
+      {id: '139', specifier: 'total=3.5', outcomes: [{id: '13', desc: 'Under 3.5', odds: '3.7', isActive: 1}]},
+      {id: '775', specifier: 'variant=pre:playerprops:1:7', outcomes: [{id: 'pre:playerprops:1:7:1', desc: 'Player 7 1+', playerName: 'Player 7', playerScore: '1+', odds: '2.6', isActive: 1}]},
+    ],
+  });
+  assert.deepEqual([...new Set(quotes.map(quote => quote.market))].sort(), ['btts', 'cards_total', 'corners_total', 'correct_score', 'double_chance', 'handicap', 'player_goals', 'result', 'total_goals']);
+  const player = quotes.find(quote => quote.market === 'player_goals');
+  assert.equal(player.entityType, 'player');
+  assert.equal(player.entityKey, '7');
+  assert.equal(player.entityName, 'Player 7');
+  assert.equal(player.line, 1);
+  assert.equal(quotes.find(quote => quote.market === 'handicap').line, -0.5);
+  assert.equal(quotes.find(quote => quote.market === 'total_goals').line, 1.5);
+});

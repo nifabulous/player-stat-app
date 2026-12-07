@@ -1,0 +1,36 @@
+{
+  "sport": "football",
+  "source": "statsbomb-open-data",
+  "competition": "Demo Competition",
+  "season": "2019",
+  "teams": [
+    {"id": "t1", "name": "North"},
+    {"id": "t2", "name": "South"}
+  ],
+  "matches": [
+    {
+      "id": "m1",
+      "date": "2019-06-01",
+      "teams": ["t1", "t2"],
+      "lines": [
+        {
+          "playerId": "p1",
+          "name": "Demo Player",
+          "teamId": "t1",
+          "pos": "M",
+          "rating": 7.5,
+          "counts": {"apps": 1, "min": 90, "sh": 1, "sot": 1, "sob": 0, "g": 1, "a": 0, "kp": 1, "pa": 20, "pcomp": 16, "tk": 1, "ic": 0, "awatt": 0, "awon": 0, "fo": 1, "off": 0, "yc": 0, "rc": 0, "xgT": 0, "xaT": 0, "sotf": 0, "sv": 0}
+        },
+        {
+          "playerId": "p2",
+          "name": "South Player",
+          "teamId": "t2",
+          "pos": "F",
+          "rating": 6.5,
+          "counts": {"apps": 1, "min": 80, "sh": 2, "sot": 1, "sob": 1, "g": 0, "a": 1, "kp": 2, "pa": 15, "pcomp": 11, "tk": 0, "ic": 1, "awatt": 1, "awon": 1, "fo": 2, "off": 0, "yc": 1, "rc": 0, "xgT": 0, "xaT": 0, "sotf": 0, "sv": 0}
+        }
+      ]
+    }
+  ],
+  "ages": {"p1": 24, "p2": 25}
+}

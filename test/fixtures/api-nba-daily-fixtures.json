@@ -1,0 +1,16 @@
+{
+  "scheduled": {
+    "id": 11,
+    "date": {"start": "2026-11-25T00:00:00.000Z"},
+    "teams": {"home": {"id": 1}, "visitors": {"id": 2}},
+    "scores": {"home": {"total": null}, "visitors": {"total": null}},
+    "status": {"short": 1, "long": "Not Started"}
+  },
+  "final": {
+    "id": 10,
+    "date": {"start": "2026-11-24T00:00:00.000Z"},
+    "teams": {"home": {"id": 1}, "visitors": {"id": 2}},
+    "scores": {"home": {"total": 20}, "visitors": {"total": 18}},
+    "status": {"short": 3, "long": "Finished"}
+  }
+}

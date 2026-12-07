@@ -1,0 +1,4 @@
+[
+  {"player": {"id": 21, "firstname": "Rae", "lastname": "Donovan"}, "team": {"id": 1}, "points": 20, "pos": null, "min": "30:00", "fgm": 7, "fga": 10, "ftm": 4, "fta": 4, "tpm": 2, "tpa": 3, "totReb": 5, "assists": 4, "steals": 1, "blocks": 0, "turnovers": 2},
+  {"player": {"id": 31, "firstname": "Ivo", "lastname": "Brandt"}, "team": {"id": 2}, "points": 18, "pos": "C", "min": "30:00", "fgm": 6, "fga": 10, "ftm": 4, "fta": 5, "tpm": 1, "tpa": 2, "totReb": 6, "assists": 3, "steals": 0, "blocks": 1, "turnovers": 2}
+]

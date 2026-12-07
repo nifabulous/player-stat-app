@@ -1,0 +1,140 @@
+function predictionTicketPlanLegs(){
+  const rows = state.predictions.data?.predictions || [];
+  return rows.flatMap(prediction => (prediction.featureSnapshot?.recommendedMarkets || []).map((leg, index) => {
+    const comparison = prediction.featureSnapshot?.markets?.[leg.market] || {};
+    const quote = comparison?.[leg.side] || {};
+    const homeTeam = prediction.fixture?.homeTeamName || prediction.home?.name || prediction.team?.name || null;
+    const awayTeam = prediction.fixture?.awayTeamName || prediction.away?.name || prediction.opponent?.name || null;
+    return {
+      ...leg,
+      id: `${prediction.id}:${leg.market || 'market'}:${leg.side || 'side'}:${leg.line ?? index}`,
+      gameId: prediction.gameId,
+      playerId: prediction.playerId,
+      playerName: prediction.playerName,
+      teamId: prediction.team?.id || null,
+      teamName: prediction.team?.name || null,
+      provider: leg.provider || comparison.provider || quote.provider || null,
+      eventId: leg.eventId || comparison.sourceEventId || quote.sourceEventId || null,
+      sourceUrl: leg.sourceUrl || comparison.sourceUrl || quote.sourceUrl || null,
+      homeTeam,
+      awayTeam,
+      fixture: `${homeTeam || 'Home'} v ${awayTeam || 'Away'}`,
+      marketLabel: leg.marketLabel || marketDisplayLabel(leg.market),
+      selectionLabel: leg.selectionLabel || (leg.side === 'over' ? 'Over' : leg.side === 'under' ? 'Under' : leg.side),
+      capturedAt: leg.capturedAt || comparison.capturedAt || null,
+    };
+  })).sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0)).slice(0, 100);
+}
+
+function marketDisplayLabel(market){
+  const labels = {
+    points:'Points', rebounds:'Rebounds', assists:'Assists', threes:'Three Made',
+    steals:'Steals', blocks:'Blocks', turnovers:'Turnovers', personalFouls:'Personal Fouls',
+    pointsRebounds:'Points + Rebounds', pra:'Points + Rebounds + Assists',
+    assistsRebounds:'Assists + Rebounds', stealsBlocks:'Steals + Blocks', firstQuarterPoints:'First Quarter Points',
+  };
+  return labels[market] || String(market || 'Market').replace(/[_.]+/g, ' ').replace(/\b\w/g, value => value.toUpperCase());
+}
+
+function renderPredictionTicketPlan(){
+  const data = state.predictionTicketPlan;
+  if (data.loading) return '<section class="card prediction-ticket-plan"><h3>Ticket planner</h3><p class="note">Checking fresh, bounded ticket candidates…</p></section>';
+  if (data.error) return `<section class="card prediction-ticket-plan"><h3>Ticket planner</h3><p class="note">Could not build the research ticket plan. ${esc(data.error)} <button class="btn btn-quiet" type="button" data-ticket-plan-refresh>Retry</button></p></section>`;
+  if (!data.data) return '<section class="card prediction-ticket-plan"><h3>Ticket planner</h3><p class="note">No fresh market recommendations are available for ticket planning.</p></section>';
+  if (data.data.empty) return '<section class="card prediction-ticket-plan"><h3>Ticket planner</h3><p class="note">No player-level recommendations cleared the market gate. Stale, low-edge, and low-probability lines stay out.</p></section>';
+  const plan = data.data.plan || {};
+  const rejected = plan.rejected || [];
+  const sameGame = plan.sameGameMultis || [];
+  const multiGame = plan.multiGame?.legs || [];
+  const singles = plan.singles || [];
+  const shortCombos = plan.shortCombos || {};
+  const candidates = (plan.eligible || []).slice(0, 6).map(leg => `<li>${esc(leg.playerName || leg.playerId || 'Player')} ${esc(leg.market || '')} ${esc(leg.side || '')} ${leg.line ?? 'n/a'} <span class="dataset-meta">EV ${predictionPercent(leg.expectedValue)}</span></li>`).join('') || '<li>No eligible legs.</li>';
+  return `<section class="card prediction-ticket-plan"><div class="cardhead"><h3>Ticket planner</h3><button class="btn btn-quiet" type="button" data-ticket-plan-refresh>Refresh plan</button></div><p class="note">Research-only suggestions from fresh V6 recommendations. Singles come first; combinations are capped at ${fmtInt(plan.risk?.maxComboLegs || plan.limits?.maxLegs || 3)} legs. No stale or negative-EV prices.</p><div class="tiles"><div class="tile"><div class="l">Eligible legs</div><div class="v">${fmtInt(plan.eligible?.length || 0)}</div></div><div class="tile"><div class="l">Singles</div><div class="v">${fmtInt(singles.length)}</div></div><div class="tile"><div class="l">2-leg combo</div><div class="v">${fmtInt(shortCombos.twoLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">3-leg combo</div><div class="v">${fmtInt(shortCombos.threeLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">Rejected</div><div class="v">${fmtInt(rejected.length)}</div></div><div class="tile"><div class="l">Same-game groups</div><div class="v">${fmtInt(sameGame.length)}</div></div></div><ul class="prediction-ticket-candidates">${candidates}</ul><p class="note">Flat-stake research output only. Review each current line before making any decision.</p></section>`;
+}
+
+async function loadPredictionTicketPlan({force = false} = {}){
+  if (state.predictionTicketPlan.loading && !force) return;
+  const legs = predictionTicketPlanLegs();
+  if (!legs.length) {
+    state.predictionTicketPlan = {data:{empty:true}, loading:false, error:null};
+    state.predictionTicketExport = {data:{empty:true}, loading:false, error:null};
+    renderPredictionEvaluation();
+    return;
+  }
+  if (force) state.predictionTicketPlanAbortController?.abort();
+  state.predictionTicketPlanRequestToken++;
+  const token = state.predictionTicketPlanRequestToken;
+  state.predictionTicketPlanAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+  state.predictionTicketPlan = {data:null, loading:true, error:null};
+  renderPredictionEvaluation();
+  try {
+    const response = await fetch('/api/ticket-plan', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({legs}),
+      signal: state.predictionTicketPlanAbortController?.signal,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (token !== state.predictionTicketPlanRequestToken) return;
+    state.predictionTicketPlan = {data: body, loading:false, error:null};
+    renderPredictionEvaluation();
+    void loadPredictionTicketExport({force:true});
+  } catch (error) {
+    if (token !== state.predictionTicketPlanRequestToken || error.name === 'AbortError') return;
+    state.predictionTicketPlan = {data:null, loading:false, error:error.message};
+    renderPredictionEvaluation();
+  }
+}
+
+function predictionTicketExportLegs(){
+  return state.predictionTicketPlan.data?.plan?.eligible || [];
+}
+
+function ticketCopyText(leg){
+  const line = leg.line === null || leg.line === undefined ? '' : ` ${leg.line}`;
+  return `${leg.fixture}: ${leg.marketLabel} ${leg.selectionLabel}${line} @ ${leg.odds ?? 'n/a'}`;
+}
+
+function renderPredictionTicketExport(){
+  const data = state.predictionTicketExport;
+  if (data.loading) return '<section class="card prediction-ticket-export"><h3>SportyBet ticket</h3><p class="note">Preparing direct event links and exact market instructions...</p></section>';
+  if (data.error) return `<section class="card prediction-ticket-export"><h3>SportyBet ticket</h3><p class="note">Could not prepare the SportyBet checklist. ${esc(data.error)}</p><button class="btn btn-quiet" type="button" data-ticket-export-refresh>Retry</button></section>`;
+  if (!data.data || data.data.empty) return '<section class="card prediction-ticket-export"><h3>SportyBet ticket</h3><p class="note">Refresh the ticket planner to prepare a SportyBet checklist.</p></section>';
+  const exported = data.data.export || data.data;
+  if (data.data.researchOnly !== true && exported.researchOnly !== true) return '<section class="card prediction-ticket-export"><h3>SportyBet ticket</h3><p class="note">The checklist response was not marked research-only, so it was not rendered.</p></section>';
+  const groups = (exported.groups || []).map(group => `<div class="prediction-ticket-group"><h4>${esc(group.name)}</h4><ul>${(group.legs || []).map(leg => `<li><a href="${esc(leg.eventUrl)}" target="_blank" rel="noreferrer">${esc(leg.fixture)}</a><span>${esc(leg.marketLabel)} ${esc(leg.selectionLabel)}${leg.line == null ? '' : ` ${esc(leg.line)}`} @ ${predictionNumber(leg.odds)}</span><button class="btn btn-quiet" type="button" data-ticket-copy="${esc(ticketCopyText(leg))}">Copy</button></li>`).join('')}</ul></div>`).join('') || '<p class="note">No safe SportyBet legs are available.</p>';
+  const rejected = (exported.rejected || []).map(leg => `<li>${esc(leg.id)}: ${esc((leg.reasons || []).join(', '))}</li>`).join('') || '<li>None</li>';
+  return `<section class="card prediction-ticket-export"><div class="cardhead"><div><h3>SportyBet ticket</h3><p class="note">Direct event links and exact market instructions. Manchester United legs are removed before export.</p></div><button class="btn btn-quiet" type="button" data-ticket-export-refresh>Refresh checklist</button></div><div class="prediction-ticket-export-groups">${groups}</div><details><summary>Rejected legs (${fmtInt((exported.rejected || []).length)})</summary><ul>${rejected}</ul></details><p class="note">Analysis only. Verify the current line before using Book Bet. No stake placed.</p></section>`;
+}
+
+async function loadPredictionTicketExport({force = false} = {}){
+  if (state.predictionTicketExport.loading && !force) return;
+  const legs = predictionTicketExportLegs();
+  if (!legs.length) {
+    state.predictionTicketExport = {data:{empty:true}, loading:false, error:null};
+    renderPredictionEvaluation();
+    return;
+  }
+  if (force) state.predictionTicketExportAbortController?.abort();
+  state.predictionTicketExportRequestToken++;
+  const token = state.predictionTicketExportRequestToken;
+  state.predictionTicketExportAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+  state.predictionTicketExport = {data:null, loading:true, error:null};
+  renderPredictionEvaluation();
+  try {
+    const response = await fetch('/api/ticket-export', {
+      method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({legs}),
+      signal: state.predictionTicketExportAbortController?.signal,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (token !== state.predictionTicketExportRequestToken) return;
+    state.predictionTicketExport = {data: body, loading:false, error:null};
+    renderPredictionEvaluation();
+  } catch (error) {
+    if (token !== state.predictionTicketExportRequestToken || error.name === 'AbortError') return;
+    state.predictionTicketExport = {data:null, loading:false, error:error.message};
+    renderPredictionEvaluation();
+  }
+}

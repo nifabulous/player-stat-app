@@ -1,0 +1,323 @@
+'use strict';
+
+const {fetchWithTimeout} = require('./fetch-utils');
+
+const DEFAULT_BASE_URL = 'https://sportsbook-api.stake.com';
+const DEFAULT_LANGUAGE = 'en';
+const CATALOG_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+const MATCH_CACHE_MS = 2 * 60 * 1000;
+const STALE_CACHE_GRACE_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_RETRY_BASE_MS = 250;
+const DEFAULT_RETRY_MAX_MS = 2_000;
+const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
+
+function validateUrl(value, label = 'baseUrl') {
+  let url;
+  try { url = new URL(String(value || DEFAULT_BASE_URL)); } catch { throw new Error(`${label} must be a valid HTTPS URL`); }
+  if (url.protocol !== 'https:') throw new Error(`${label} must use HTTPS`);
+  return url;
+}
+
+function number(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function normalizedName(value) {
+  return String(value || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/^la clippers$/, 'los angeles clippers');
+}
+
+function arrayFrom(body, key) {
+  if (Array.isArray(body)) return body;
+  return Array.isArray(body?.[key]) ? body[key] : Array.isArray(body?.data) ? body.data : [];
+}
+
+function chooseNamed(items, names, fallbackPattern) {
+  const wanted = names.map(normalizedName);
+  return items.find(item => wanted.includes(normalizedName(item?.id)) || wanted.includes(normalizedName(item?.name))
+    || fallbackPattern.test(`${item?.id || ''} ${item?.name || ''} ${item?.path || ''}`)) || null;
+}
+
+function endpoint(baseUrl, path, query = {}) {
+  const url = validateUrl(baseUrl);
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/${String(path).replace(/^\//, '')}`;
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+  return url;
+}
+
+async function getJson({fetchImpl, url, apiKey, accessToken, cache = null, cacheTtlMs = 0, now = new Date().toISOString(),
+  maxAttempts = DEFAULT_MAX_ATTEMPTS, retryBaseDelayMs = DEFAULT_RETRY_BASE_MS,
+  retryMaxDelayMs = DEFAULT_RETRY_MAX_MS, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  rateLimitKey = 'stake-sportsbook', rateLimitCooldownMs = DEFAULT_RATE_LIMIT_COOLDOWN_MS}) {
+  const activeCooldown = cache?.getCooldown?.(rateLimitKey, now);
+  if (activeCooldown?.until && Date.parse(activeCooldown.until) > Date.parse(now)) {
+    const seconds = Math.max(1, Math.ceil((Date.parse(activeCooldown.until) - Date.parse(now)) / 1000));
+    throw new Error(`Stake Sportsbook API rate-limit cooldown active; retry after ${seconds} seconds`);
+  }
+  const cacheKey = String(url);
+  const cached = cacheTtlMs > 0 ? cache?.get?.(cacheKey, cacheTtlMs, now) : null;
+  if (cached) return {body: cached.body, cacheControl: cached.cacheControl || null, remaining: null, fromCache: true};
+  const headers = {'accept': 'application/json'};
+  if (String(accessToken || '').trim()) headers['x-access-token'] = String(accessToken).trim();
+  else if (String(apiKey || '').trim()) headers['X-API-Key'] = String(apiKey).trim();
+  const attempts = Number.isSafeInteger(Number(maxAttempts)) && Number(maxAttempts) > 0 ? Math.min(5, Number(maxAttempts)) : DEFAULT_MAX_ATTEMPTS;
+  let response = null;
+  let retryAfter = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    response = await fetchWithTimeout(fetchImpl, url, {headers});
+    if (response?.ok || response?.status !== 429 || attempt === attempts) break;
+    retryAfter = response.headers?.get?.('retry-after') || null;
+    const retrySeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
+    const exponentialMs = Number(retryBaseDelayMs) * (2 ** (attempt - 1));
+    const waitMs = Math.min(Number(retryMaxDelayMs) > 0 ? Number(retryMaxDelayMs) : DEFAULT_RETRY_MAX_MS,
+      retrySeconds === null ? exponentialMs : retrySeconds * 1000);
+    await sleepImpl(Math.max(0, waitMs));
+  }
+  if (!response?.ok) {
+    if (response?.status === 429) {
+      const retryHeader = response.headers?.get?.('retry-after') || null;
+      const resetHeader = response.headers?.get?.('x-ratelimit-reset') || null;
+      const nowMs = Date.parse(now);
+      const retryMs = retryHeader && /^\d+(?:\.\d+)?$/.test(retryHeader)
+        ? Number(retryHeader) * 1000
+        : retryHeader && Number.isFinite(Date.parse(retryHeader))
+          ? Math.max(0, Date.parse(retryHeader) - nowMs)
+          : resetHeader && /^\d+$/.test(resetHeader)
+            ? Math.max(0, Number(resetHeader) * 1000 - nowMs)
+            : Number(rateLimitCooldownMs) > 0 ? Number(rateLimitCooldownMs) : DEFAULT_RATE_LIMIT_COOLDOWN_MS;
+      const cooldownUntil = new Date(nowMs + retryMs).toISOString();
+      cache?.setCooldown?.(rateLimitKey, {until: cooldownUntil, retryAfter: retryHeader, reset: resetHeader});
+      const stale = cacheTtlMs > 0 ? cache?.get?.(cacheKey, cacheTtlMs + STALE_CACHE_GRACE_MS, now) : null;
+      if (stale) return {body: stale.body, cacheControl: stale.cacheControl || null, remaining: null, fromCache: true, stale: true};
+      const hint = retryAfter && /^\d+$/.test(retryAfter) ? `; retry after ${retryAfter} seconds` : '';
+      throw new Error(`Stake Sportsbook API rate limit reached${hint}`);
+    }
+    throw new Error(`Stake Sportsbook API returned HTTP ${response?.status || 'error'}`);
+  }
+  const result = {body: await response.json(), cacheControl: response.headers?.get?.('cache-control') || null,
+    remaining: response.headers?.get?.('x-ratelimit-remaining') || null, fromCache: false};
+  if (cacheTtlMs > 0) cache?.set?.(cacheKey, {body: result.body, cacheControl: result.cacheControl, fetchedAt: now});
+  return result;
+}
+
+function responseMeta(result) {
+  return {cacheControl: result.cacheControl || null, remaining: result.remaining === null ? null : Number(result.remaining)};
+}
+
+async function fetchStakeMatches({apiKey = '', accessToken = '', baseUrl = DEFAULT_BASE_URL, language = DEFAULT_LANGUAGE, sport = 'basketball', sportId = null,
+  tournamentId = null, tournamentName = null, fetchImpl = globalThis.fetch, limit = 30, offset = 0, cache = null, now = new Date().toISOString(),
+  maxAttempts = DEFAULT_MAX_ATTEMPTS, retryBaseDelayMs = DEFAULT_RETRY_BASE_MS,
+  retryMaxDelayMs = DEFAULT_RETRY_MAX_MS, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  rateLimitKey = 'stake-sportsbook', rateLimitCooldownMs = DEFAULT_RATE_LIMIT_COOLDOWN_MS} = {}) {
+  const safeLimit = Math.max(1, Math.min(30, Math.floor(Number(limit) || 30)));
+  if (safeLimit !== Number(limit) && Number(limit)) throw new Error('Stake match limit must be between 1 and 30');
+  let requests = 0;
+  let cacheHits = 0;
+  const request = async (url, cacheTtlMs) => {
+    const result = await getJson({fetchImpl, apiKey, accessToken, url, cache, cacheTtlMs, now, maxAttempts, retryBaseDelayMs, retryMaxDelayMs, sleepImpl, rateLimitKey, rateLimitCooldownMs});
+    if (result.fromCache) cacheHits++;
+    else requests++;
+    return result;
+  };
+  const sportsResult = await request(endpoint(baseUrl, `/${language}/sports`, {limit: 30, offset: 0}), CATALOG_CACHE_MS);
+  const sports = arrayFrom(sportsResult.body, 'data');
+  const sportKind = String(sport || 'basketball').toLowerCase();
+  const sportNames = sportKind === 'football' || sportKind === 'soccer' ? ['football', 'soccer'] : ['basketball', 'basketball-nba'];
+  const sportPattern = sportKind === 'football' || sportKind === 'soccer' ? /football|soccer/i : /basketball/i;
+  const selectedSport = sportId ? sports.find(item => String(item?.id) === String(sportId)) : chooseNamed(sports, sportNames, sportPattern);
+  if (!selectedSport?.id) throw new Error(`Stake Sportsbook API did not return a ${sportKind} sport`);
+  const tournamentsResult = await request(endpoint(baseUrl, `/${language}/sports/${encodeURIComponent(selectedSport.id)}/tournaments`, {limit: 30, offset: 0}), CATALOG_CACHE_MS);
+  const tournaments = arrayFrom(tournamentsResult.body, 'data');
+  const defaultTournamentNames = sportKind === 'football' || sportKind === 'soccer' ? ['premier league', 'english premier league', 'epl'] : ['nba', 'national basketball association'];
+  const defaultTournamentPattern = sportKind === 'football' || sportKind === 'soccer' ? /premier league|\bepl\b/i : /(^|[^a-z])nba([^a-z]|$)|national basketball association/i;
+  const tournament = tournamentId
+    ? tournaments.find(item => String(item?.id) === String(tournamentId))
+    : chooseNamed(tournaments, tournamentName ? [tournamentName] : defaultTournamentNames, tournamentName ? new RegExp(String(tournamentName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : defaultTournamentPattern);
+  if (!tournament?.id) throw new Error(`Stake Sportsbook API did not return a ${sportKind} tournament`);
+  const matchesResult = await request(endpoint(baseUrl, `/${language}/sports/${encodeURIComponent(selectedSport.id)}/tournaments/${encodeURIComponent(tournament.id)}/matches`, {limit: safeLimit, offset}), MATCH_CACHE_MS);
+  return {sport: selectedSport, tournament, matches: arrayFrom(matchesResult.body, 'data'), pagination: matchesResult.body?.pagination || null,
+    meta: {requests, cacheHits, ...responseMeta(matchesResult)}};
+}
+
+function competitorPair(match) {
+  const competitors = Array.isArray(match?.competitors) ? match.competitors : [];
+  let home = competitors.find(item => String(item?.role || item?.homeAway || item?.side || item?.position || '').toLowerCase() === 'home');
+  let away = competitors.find(item => String(item?.role || item?.homeAway || item?.side || item?.position || '').toLowerCase() === 'away');
+  if (!home || !away) {
+    const names = [match?.homeTeam, match?.awayTeam, match?.home, match?.away];
+    home = home || (names[0] ? {name: names[0]} : null);
+    away = away || (names[1] ? {name: names[1]} : null);
+  }
+  if ((!home || !away) && competitors.length >= 2) [home, away] = [competitors[0], competitors[1]];
+  const name = item => String(item?.name || item?.team?.name || item?.competitorName || item?.title || '').trim();
+  return {home: {...(home || {}), name: name(home)}, away: {...(away || {}), name: name(away)}};
+}
+
+function matchStart(match) {
+  const value = match?.startsAt || match?.startTime || match?.scheduledAt || match?.startDate || match?.commenceTime || match?.date;
+  if (typeof value === 'number' || /^\d+$/.test(String(value || ''))) {
+    const numberValue = Number(value);
+    return new Date(numberValue < 10 ** 12 ? numberValue * 1000 : numberValue).toISOString();
+  }
+  return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+}
+
+function gameRows(db, season) {
+  return db.prepare(`SELECT g.id AS gameId, g.scheduled_at AS scheduledAt,
+      g.home_team_id AS homeTeamId, home.name AS homeTeamName,
+      g.away_team_id AS awayTeamId, away.name AS awayTeamName
+    FROM games g JOIN canonical_teams home ON home.id = g.home_team_id
+      JOIN canonical_teams away ON away.id = g.away_team_id
+    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ?
+    ORDER BY g.scheduled_at`).all(season);
+}
+
+function matchGame(match, games, {windowMs = 6 * 60 * 60 * 1000} = {}) {
+  const {home, away} = competitorPair(match);
+  const scheduledAt = matchStart(match);
+  const homeName = normalizedName(home.name);
+  const awayName = normalizedName(away.name);
+  if (!scheduledAt || !homeName || !awayName) return null;
+  const start = Date.parse(scheduledAt);
+  return games.find(game => Math.abs(Date.parse(game.scheduledAt) - start) <= windowMs
+    && normalizedName(game.homeTeamName) === homeName && normalizedName(game.awayTeamName) === awayName) || null;
+}
+
+function offerList(match) {
+  return Array.isArray(match?.offers) ? match.offers : Array.isArray(match?.markets) ? match.markets : [];
+}
+
+function offerName(offer) { return String(offer?.market || offer?.marketName || offer?.name || offer?.type || '').trim(); }
+function selections(offer) { return Array.isArray(offer?.selections) ? offer.selections : Array.isArray(offer?.outcomes) ? offer.outcomes : []; }
+
+function selectionOdds(selection) {
+  return number(selection?.decimalOdds ?? selection?.odds ?? selection?.price);
+}
+
+function normalizedMarket(name) {
+  const key = normalizedName(name);
+  const hasPoints = /point/.test(key);
+  const hasRebounds = /rebound/.test(key);
+  const hasAssists = /assist/.test(key);
+  if (/moneyline|match winner|game winner|winner/.test(key)) return 'moneyline';
+  if (/spread|handicap|asian handicap/.test(key)) return 'spread';
+  if (/team total|total team/.test(key)) return 'points';
+  if (/game total|match total|total points|\btotal\b/.test(key)) return 'points';
+  if ((hasPoints && hasRebounds && hasAssists) || /\bpra\b/.test(key)) return 'pra';
+  if (hasPoints && hasRebounds) return 'pointsRebounds';
+  if (hasPoints && hasAssists) return 'pointsAssists';
+  if (hasAssists && hasRebounds) return 'assistsRebounds';
+  if (/steals.*blocks|blocks.*steals/.test(key)) return 'stealsBlocks';
+  if (/first quarter.*points|1st quarter.*points|quarter.*points/.test(key)) return 'firstQuarterPoints';
+  if (/personal fouls|player fouls|fouls/.test(key)) return 'personalFouls';
+  if (/three|3 pointer|3 pointers|threes/.test(key)) return 'threes';
+  if (/rebound/.test(key)) return 'rebounds';
+  if (/assist/.test(key)) return 'assists';
+  if (/turnover/.test(key)) return 'turnovers';
+  if (/block/.test(key)) return 'blocks';
+  if (/steal/.test(key)) return 'steals';
+  if (/point/.test(key)) return 'points';
+  return null;
+}
+
+function playerCatalog(db) {
+  const preferred = db.prepare('PRAGMA table_info(canonical_players)').all().some(column => column.name === 'preferred_name');
+  return db.prepare(`SELECT id, display_name AS displayName${preferred ? ', preferred_name AS preferredName' : ''}
+    FROM canonical_players WHERE sport = 'basketball'`).all();
+}
+
+function resolvePlayer(value, players) {
+  const text = normalizedName(typeof value === 'object' ? value?.name : value);
+  if (!text) return null;
+  const exact = players.find(player => [player.displayName, player.preferredName].some(name => normalizedName(name) === text));
+  if (exact) return exact;
+  return players
+    .filter(player => [player.displayName, player.preferredName].some(name => {
+      const candidate = normalizedName(name);
+      return candidate && (text.includes(candidate) || candidate.includes(text));
+    }))
+    .sort((left, right) => Math.max(normalizedName(right.displayName).length, normalizedName(right.preferredName).length || 0)
+      - Math.max(normalizedName(left.displayName).length, normalizedName(left.preferredName).length || 0))[0] || null;
+}
+
+function resolveTeam(value, teamByName) {
+  const text = normalizedName(typeof value === 'object' ? value?.name : value);
+  if (!text) return null;
+  if (teamByName.has(text)) return teamByName.get(text);
+  for (const [name, team] of teamByName) if (text.includes(name) || name.includes(text)) return team;
+  return null;
+}
+
+function selectionSide(selection) {
+  return normalizedName(selection?.side || selection?.outcome || selection?.label || selection?.name || '');
+}
+
+function lineValue(offer, selection) {
+  return number(selection?.line ?? selection?.points ?? selection?.handicap ?? offer?.line ?? offer?.points ?? offer?.handicap);
+}
+
+function stakeMatchesFromPayload(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.matches)) return payload.matches;
+  if (Array.isArray(payload?.data?.matches)) return payload.data.matches;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+
+function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'stake-sportsbook'} = {}) {
+  if (!db) throw new Error('db is required');
+  const games = gameRows(db, season);
+  const players = playerCatalog(db);
+  const rows = [];
+  let matched = 0;
+  let skipped = 0;
+  for (const match of Array.isArray(matches) ? matches : []) {
+    const game = matchGame(match, games);
+    const {home, away} = competitorPair(match);
+    if (!game) { skipped++; continue; }
+    const teamByName = new Map([[normalizedName(home.name), {teamId: game.homeTeamId, selection: 'home'}], [normalizedName(away.name), {teamId: game.awayTeamId, selection: 'away'}]]);
+    const eventRows = [];
+    const pairRows = new Map();
+    const sourceUrl = match?.sourceUrl || match?.url || null;
+    for (const offer of offerList(match)) {
+      const name = offerName(offer);
+      const market = normalizedMarket(name);
+      if (!market || String(offer?.status || '').toLowerCase() === 'suspended') continue;
+      const offerTeam = resolveTeam(offer?.teamName || offer?.team?.name || offer?.competitorName || name, teamByName);
+      const offerPlayer = resolvePlayer(offer?.playerName || offer?.player || offer?.athlete || name, players);
+      for (const selection of selections(offer)) {
+        const selectionText = selection?.name || selection?.label || selection?.competitorName;
+        const team = resolveTeam(selection?.teamName || selection?.team?.name || selectionText, teamByName) || offerTeam;
+        const player = resolvePlayer(selection?.playerName || selection?.player || selection?.athlete || selectionText, players) || offerPlayer;
+        const odds = selectionOdds(selection);
+        if (selection?.available === false || odds === null || odds <= 1) continue;
+        const side = selectionSide(selection);
+        const line = lineValue(offer, selection);
+        const isOverUnder = /^(over|under)$/.test(side) || /\b(over|under)\b/.test(side);
+        const entityKey = player?.id ? `player:${player.id}` : team?.teamId ? `team:${team.teamId}` : market === 'points' && !offerTeam && !offerPlayer ? 'match' : null;
+        if (isOverUnder && entityKey) {
+          const key = `${market}|${entityKey}|${line ?? ''}`;
+          const current = pairRows.get(key) || {gameId: game.gameId, playerId: player?.id || null, teamId: team?.teamId || null,
+            market, selection: entityKey === 'match' ? 'match' : null, line, odds: null, overOdds: null, underOdds: null, sourceUrl};
+          if (/^over/.test(side)) current.overOdds = odds;
+          if (/^under/.test(side)) current.underOdds = odds;
+          pairRows.set(key, current);
+          continue;
+        }
+        if (market === 'moneyline' || market === 'spread') {
+          if (!team) continue;
+          eventRows.push({gameId: game.gameId, teamId: team.teamId, market, selection: team.selection, line, odds, sourceUrl});
+        }
+      }
+    }
+    for (const row of pairRows.values()) if (row.overOdds !== null || row.underOdds !== null) eventRows.push(row);
+    if (!eventRows.length) { skipped++; continue; }
+    matched++;
+    rows.push(...eventRows);
+  }
+  return {provider, capturedAt: new Date(capturedAt).toISOString(), rows, matched, skipped};
+}
+
+module.exports = {DEFAULT_BASE_URL, fetchStakeMatches, normalizeStakeMatches, matchStart, competitorPair, stakeMatchesFromPayload};

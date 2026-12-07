@@ -1,0 +1,58 @@
+{
+  "competitionId": 43,
+  "seasonId": 3,
+  "matches": [
+    {
+      "match_id": 1,
+      "match_date": "2018-07-01",
+      "competition": {"competition_id": 43, "competition_name": "FIFA World Cup"},
+      "season": {"season_id": 3, "season_name": "2018"},
+      "home_team": {"home_team_id": 10, "home_team_name": "North"},
+      "away_team": {"away_team_id": 20, "away_team_name": "South"}
+    }
+  ],
+  "lineupsByMatch": {
+    "1": [
+      {
+        "team_id": 10,
+        "team_name": "North",
+        "lineup": [
+          {
+            "player_id": 101,
+            "player_name": "North Keeper",
+            "positions": [{"position": "Goalkeeper", "from": "00:00", "to": null}],
+            "cards": [{"card_type": "Yellow Card"}]
+          }
+        ]
+      },
+      {
+        "team_id": 20,
+        "team_name": "South",
+        "lineup": [
+          {
+            "player_id": 202,
+            "player_name": "South Forward",
+            "positions": [{"position": "Center Forward", "from": "00:00", "to": null}],
+            "cards": []
+          }
+        ]
+      }
+    ]
+  },
+  "eventsByMatch": {
+    "1": [
+      {"minute": 0, "second": 1, "type": {"name": "Pass"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "pass": {}},
+      {"minute": 1, "second": 1, "type": {"name": "Pass"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "pass": {"outcome": {"name": "Incomplete"}}},
+      {"minute": 2, "second": 1, "type": {"name": "Pass"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "pass": {"shot_assist": true}},
+      {"minute": 3, "second": 1, "type": {"name": "Duel"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "duel": {"type": {"name": "Tackle"}, "outcome": {"name": "Won"}}},
+      {"minute": 4, "second": 1, "type": {"name": "Duel"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "duel": {"type": {"name": "Aerial Lost"}, "outcome": {"name": "Lost Out"}}},
+      {"minute": 5, "second": 1, "type": {"name": "Interception"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "interception": {}},
+      {"minute": 6, "second": 1, "type": {"name": "Goal Keeper"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "goalkeeper": {"type": {"name": "Shot Faced"}}},
+      {"minute": 7, "second": 1, "type": {"name": "Goal Keeper"}, "team": {"id": 10}, "player": {"id": 101, "name": "North Keeper"}, "goalkeeper": {"type": {"name": "Shot Saved"}}},
+      {"minute": 80, "second": 1, "type": {"name": "Shot"}, "team": {"id": 20}, "player": {"id": 202, "name": "South Forward"}, "position": {"name": "Center Forward"}, "shot": {"statsbomb_xg": 0.25, "outcome": {"name": "Goal"}, "end_location": [120, 40]}},
+      {"minute": 85, "second": 1, "type": {"name": "Shot"}, "team": {"id": 20}, "player": {"id": 202, "name": "South Forward"}, "position": {"name": "Center Forward"}, "shot": {"statsbomb_xg": 0.05, "outcome": {"name": "Saved"}, "end_location": [120, 40]}},
+      {"minute": 86, "second": 1, "type": {"name": "Foul Committed"}, "team": {"id": 20}, "player": {"id": 202, "name": "South Forward"}, "foul_committed": {}},
+      {"minute": 87, "second": 1, "type": {"name": "Offside"}, "team": {"id": 20}, "player": {"id": 202, "name": "South Forward"}}
+    ]
+  }
+}

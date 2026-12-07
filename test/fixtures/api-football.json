@@ -1,0 +1,121 @@
+{
+  "/teams?league=39&season=2026": {
+    "get": "teams", "parameters": {"league": "39", "season": "2026"}, "errors": [], "results": 3,
+    "response": [
+      {"team": {"id": 33, "name": "Harbor FC"}},
+      {"team": {"id": 34, "name": "Northgate Rovers"}},
+      {"team": {"id": 35, "name": "Eastbridge City"}}
+    ]
+  },
+  "/players/squads?team=33": {
+    "get": "players/squads", "errors": [], "results": 1,
+    "response": [{"team": {"id": 33, "name": "Harbor FC"}, "players": [
+      {"id": 7, "name": "Ana Ruiz", "age": 24, "number": 9, "position": "Attacker"},
+      {"id": 8, "name": "Ben Okafor", "age": 31, "number": 1, "position": "Goalkeeper"},
+      {"id": 12, "name": "Pat Ibe", "age": 27, "number": 14, "position": "Defender"}
+    ]}]
+  },
+  "/players/squads?team=34": {
+    "get": "players/squads", "errors": [], "results": 1,
+    "response": [{"team": {"id": 34, "name": "Northgate Rovers"}, "players": [
+      {"id": 9, "name": "Cal Mensah", "age": 27, "number": 6, "position": "Midfielder"}
+    ]}]
+  },
+  "/players/squads?team=35": {
+    "get": "players/squads", "errors": [], "results": 1,
+    "response": [{"team": {"id": 35, "name": "Eastbridge City"}, "players": [
+      {"id": 10, "name": "Dee Lowe", "age": 22, "number": 4, "position": "Defender"},
+      {"id": 13, "name": "Gus Hale", "age": 33, "number": 1, "position": "Goalkeeper"}
+    ]}]
+  },
+  "/fixtures?league=39&season=2026": {
+    "get": "fixtures", "errors": [], "results": 4,
+    "response": [
+      {"fixture": {"id": 101, "date": "2026-08-16T15:00:00+00:00", "status": {"short": "FT"}},
+        "teams": {"home": {"id": 33, "name": "Harbor FC"}, "away": {"id": 34, "name": "Northgate Rovers"}}},
+      {"fixture": {"id": 102, "date": "2026-08-23T15:00:00+00:00", "status": {"short": "FT"}},
+        "teams": {"home": {"id": 34, "name": "Northgate Rovers"}, "away": {"id": 35, "name": "Eastbridge City"}}},
+      {"fixture": {"id": 103, "date": "2026-08-30T15:00:00+00:00", "status": {"short": "FT"}},
+        "teams": {"home": {"id": 35, "name": "Eastbridge City"}, "away": {"id": 33, "name": "Harbor FC"}}},
+      {"fixture": {"id": 104, "date": "2026-09-06T15:00:00+00:00", "status": {"short": "NS"}},
+        "teams": {"home": {"id": 33, "name": "Harbor FC"}, "away": {"id": 34, "name": "Northgate Rovers"}}}
+    ]
+  },
+  "/fixtures/players?fixture=101": {
+    "get": "fixtures/players", "errors": [], "results": 2,
+    "response": [
+      {"team": {"id": 33, "name": "Harbor FC"}, "players": [
+        {"player": {"id": 7, "name": "Ana Ruiz"}, "statistics": [{
+          "games": {"minutes": 90, "number": 9, "position": "Attacker", "rating": "7.8", "captain": false, "substitute": false},
+          "offsides": 1, "shots": {"total": 4, "on": 2}, "goals": {"total": 1, "conceded": 0, "assists": 0, "saves": null},
+          "passes": {"total": 30, "key": 2, "accuracy": 24}, "tackles": {"total": 1, "blocks": 0, "interceptions": 1},
+          "duels": {"total": 12, "won": 7}, "fouls": {"drawn": 2, "committed": 1}, "cards": {"yellow": 0, "red": 0}}]},
+        {"player": {"id": 8, "name": "Ben Okafor"}, "statistics": [{
+          "games": {"minutes": 90, "number": 1, "position": "Goalkeeper", "rating": "6.9", "captain": false, "substitute": false},
+          "offsides": 0, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 1, "assists": 0, "saves": 3},
+          "passes": {"total": 18, "key": 0, "accuracy": 12}, "tackles": {"total": 0, "blocks": 0, "interceptions": 0},
+          "duels": {"total": 0, "won": 0}, "fouls": {"drawn": 0, "committed": 0}, "cards": {"yellow": 0, "red": 0}}]},
+        {"player": {"id": 12, "name": "Pat Ibe"}, "statistics": [{
+          "games": {"minutes": null, "number": 14, "position": "Defender", "rating": null, "captain": false, "substitute": true},
+          "offsides": 0, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 0, "assists": 0, "saves": null},
+          "passes": {"total": 0, "key": 0, "accuracy": 0}, "tackles": {"total": 0, "blocks": 0, "interceptions": 0},
+          "duels": {"total": 0, "won": 0}, "fouls": {"drawn": 0, "committed": 0}, "cards": {"yellow": 0, "red": 0}}]}
+      ]},
+      {"team": {"id": 34, "name": "Northgate Rovers"}, "players": [
+        {"player": {"id": 9, "name": "Cal Mensah"}, "statistics": [{
+          "games": {"minutes": 90, "number": 6, "position": "Midfielder", "rating": "6.5", "captain": true, "substitute": false},
+          "offsides": 0, "shots": {"total": 2, "on": 0}, "goals": {"total": 0, "conceded": 0, "assists": 0, "saves": null},
+          "passes": {"total": 50, "key": 3, "accuracy": 42}, "tackles": {"total": 4, "blocks": 1, "interceptions": 2},
+          "duels": {"total": 14, "won": 6}, "fouls": {"drawn": 1, "committed": 2}, "cards": {"yellow": 1, "red": 0}}]}
+      ]}
+    ]
+  },
+  "/fixtures/players?fixture=102": {
+    "get": "fixtures/players", "errors": [], "results": 2,
+    "response": [
+      {"team": {"id": 34, "name": "Northgate Rovers"}, "players": [
+        {"player": {"id": 9, "name": "Cal Mensah"}, "statistics": [{
+          "games": {"minutes": 75, "number": 6, "position": "Midfielder", "rating": "7.1", "captain": true, "substitute": false},
+          "offsides": 0, "shots": {"total": 1, "on": 1}, "goals": {"total": 0, "conceded": 0, "assists": 1, "saves": null},
+          "passes": {"total": 40, "key": 2, "accuracy": 60}, "tackles": {"total": 2, "blocks": 0, "interceptions": 1},
+          "duels": {"total": 10, "won": 5}, "fouls": {"drawn": 0, "committed": 1}, "cards": {"yellow": 0, "red": 0}}]}
+      ]},
+      {"team": {"id": 35, "name": "Eastbridge City"}, "players": [
+        {"player": {"id": 10, "name": "Dee Lowe"}, "statistics": [{
+          "games": {"minutes": 90, "number": 4, "position": "Defender", "rating": "6.2", "captain": false, "substitute": false},
+          "offsides": 0, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 0, "assists": 0, "saves": null},
+          "passes": {"total": 44, "key": 1, "accuracy": 37}, "tackles": {"total": 3, "blocks": 1, "interceptions": 2},
+          "duels": {"total": 15, "won": 9}, "fouls": {"drawn": 0, "committed": 2}, "cards": {"yellow": 0, "red": 0}}]},
+        {"player": {"id": 13, "name": "Gus Hale"}, "statistics": [{
+          "games": {"minutes": 90, "number": 1, "position": "G", "rating": "7.0", "captain": false, "substitute": false},
+          "offsides": 0, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 0, "assists": 0, "saves": 4},
+          "passes": {"total": 20, "key": 0, "accuracy": 15}, "tackles": {"total": 0, "blocks": 0, "interceptions": 0},
+          "duels": {"total": 0, "won": 0}, "fouls": {"drawn": 0, "committed": 0}, "cards": {"yellow": 0, "red": 0}}]}
+      ]}
+    ]
+  },
+  "/fixtures/players?fixture=103": {
+    "get": "fixtures/players", "errors": [], "results": 2,
+    "response": [
+      {"team": {"id": 35, "name": "Eastbridge City"}, "players": [
+        {"player": {"id": 10, "name": "Dee Lowe"}, "statistics": [{
+          "games": {"minutes": 90, "number": 4, "position": "Defender", "rating": "6.4", "captain": false, "substitute": false},
+          "offsides": 2, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 0, "assists": 0, "saves": null},
+          "passes": {"total": 52, "key": 1, "accuracy": 45}, "tackles": {"total": 5, "blocks": 0, "interceptions": 3},
+          "duels": {"total": 16, "won": 10}, "fouls": {"drawn": 1, "committed": 3}, "cards": {"yellow": 1, "red": 0}}]}
+      ]},
+      {"team": {"id": 33, "name": "Harbor FC"}, "players": [
+        {"player": {"id": 7, "name": "Ana Ruiz"}, "statistics": [{
+          "games": {"minutes": 60, "number": 9, "position": "Attacker", "rating": "7.4", "captain": false, "substitute": false},
+          "offsides": 0, "shots": {"total": 2, "on": 1}, "goals": {"total": 0, "conceded": 0, "assists": 1, "saves": null},
+          "passes": {"total": 22, "key": 1, "accuracy": 18}, "tackles": {"total": 0, "blocks": 0, "interceptions": 0},
+          "duels": {"total": 8, "won": 4}, "fouls": {"drawn": 1, "committed": 0}, "cards": {"yellow": 0, "red": 0}}]},
+        {"player": {"id": 8, "name": "Ben Okafor"}, "statistics": [{
+          "games": {"minutes": 90, "number": 1, "position": "Goalkeeper", "rating": "7.6", "captain": false, "substitute": false},
+          "offsides": 0, "shots": {"total": 0, "on": 0}, "goals": {"total": 0, "conceded": 2, "assists": 0, "saves": 5},
+          "passes": {"total": 21, "key": 0, "accuracy": 14}, "tackles": {"total": 0, "blocks": 0, "interceptions": 0},
+          "duels": {"total": 0, "won": 0}, "fouls": {"drawn": 0, "committed": 0}, "cards": {"yellow": 0, "red": 0}}]}
+      ]}
+    ]
+  }
+}

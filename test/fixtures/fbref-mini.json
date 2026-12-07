@@ -1,0 +1,152 @@
+{
+  "country": "ENG",
+  "tier": "1st",
+  "competition": "Premier League",
+  "seasonEndYear": "2025",
+  "rowsByType": {
+    "summary": [
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "League": "Premier League",
+        "Match_Date": "2024-08-01",
+        "Matchweek": "Premier League (Matchweek 1)",
+        "Home_Team": "Alpha",
+        "Home_Score": "2",
+        "Home_xG": "1.42",
+        "Away_Team": "Beta",
+        "Away_Score": "1",
+        "Away_xG": "0.74",
+        "Team": "Alpha",
+        "Home_Away": "Home",
+        "Player": "Alex Midfielder",
+        "Player_Href": "/en/players/alex/Alex-Midfielder",
+        "Pos": "MF",
+        "Age": "24-123",
+        "Min": "90",
+        "Gls": "1",
+        "Ast": "1",
+        "Sh": "3",
+        "SoT": "2",
+        "CrdY": "1",
+        "CrdR": "0",
+        "xG_Expected": "0.42",
+        "xAG_Expected": "0.21"
+      },
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "League": "Premier League",
+        "Match_Date": "2024-08-01",
+        "Matchweek": "Premier League (Matchweek 1)",
+        "Home_Team": "Alpha",
+        "Home_Score": "2",
+        "Home_xG": "1.42",
+        "Away_Team": "Beta",
+        "Away_Score": "1",
+        "Away_xG": "0.74",
+        "Team": "Beta",
+        "Home_Away": "Away",
+        "Player": "Ben Keeper",
+        "Player_Href": "/en/players/ben/Ben-Keeper",
+        "Pos": "GK",
+        "Age": "29-041",
+        "Min": "90",
+        "Gls": "0",
+        "Ast": "0",
+        "Sh": "0",
+        "SoT": "0",
+        "CrdY": "0",
+        "CrdR": "0",
+        "xG_Expected": "0",
+        "xAG_Expected": "0"
+      }
+    ],
+    "passing": [
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Alpha",
+        "Home_Away": "Home",
+        "Player": "Alex Midfielder",
+        "Player_Href": "/en/players/alex/Alex-Midfielder",
+        "Min": "90",
+        "Cmp_Total": "30",
+        "Att_Total": "35",
+        "xAG": "0.21",
+        "xA": "0.21",
+        "KP": "4"
+      },
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Beta",
+        "Home_Away": "Away",
+        "Player": "Ben Keeper",
+        "Player_Href": "/en/players/ben/Ben-Keeper",
+        "Min": "90",
+        "Cmp_Total": "18",
+        "Att_Total": "25",
+        "xAG": "0",
+        "xA": "0",
+        "KP": "0"
+      }
+    ],
+    "defense": [
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Alpha",
+        "Home_Away": "Home",
+        "Player": "Alex Midfielder",
+        "Player_Href": "/en/players/alex/Alex-Midfielder",
+        "Min": "90",
+        "Tkl_Tackles": "2",
+        "Int": "1"
+      },
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Beta",
+        "Home_Away": "Away",
+        "Player": "Ben Keeper",
+        "Player_Href": "/en/players/ben/Ben-Keeper",
+        "Min": "90",
+        "Tkl_Tackles": "0",
+        "Int": "0"
+      }
+    ],
+    "misc": [
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Alpha",
+        "Home_Away": "Home",
+        "Player": "Alex Midfielder",
+        "Player_Href": "/en/players/alex/Alex-Midfielder",
+        "Min": "90",
+        "Fls": "1",
+        "Off": "0",
+        "Won_Aerial_Duels": "2",
+        "Lost_Aerial_Duels": "1"
+      },
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Beta",
+        "Home_Away": "Away",
+        "Player": "Ben Keeper",
+        "Player_Href": "/en/players/ben/Ben-Keeper",
+        "Min": "90",
+        "Fls": "0",
+        "Off": "0",
+        "Won_Aerial_Duels": "0",
+        "Lost_Aerial_Duels": "0"
+      }
+    ],
+    "keeper": [
+      {
+        "MatchURL": "https://fbref.com/en/matches/fb-mini/Alpha-Beta-August-1-2024-Premier-League",
+        "Team": "Beta",
+        "Home_Away": "Away",
+        "Player": "Ben Keeper",
+        "Player_Href": "/en/players/ben/Ben-Keeper",
+        "Min": "90",
+        "SoTA_Shot_Stopping": "4",
+        "Saves_Shot_Stopping": "3"
+      }
+    ]
+  }
+}

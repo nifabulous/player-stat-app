@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+'use strict';
+
+const path = require('node:path');
+const {openDb} = require('./db');
+const {loadDotEnv} = require('./env');
+const {runPregameCycle, seasonLabel} = require('./pregame-cycle');
+const {CAPTURE_WINDOWS, dueCaptureWindows} = require('./market-capture');
+
+const DEFAULT_TOLERANCE_MINUTES = 10;
+const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
+
+function positiveInteger(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function parseArgs(argv = []) {
+  const out = {season: process.env.PSL_BASKETBALL_SEASON || '2026/27', toleranceMinutes: DEFAULT_TOLERANCE_MINUTES, now: null, dryRun: false};
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === '--season') out.season = argv[++index];
+    else if (arg === '--tolerance-minutes') out.toleranceMinutes = argv[++index];
+    else if (arg === '--now') out.now = argv[++index];
+    else if (arg === '--dry-run') out.dryRun = true;
+    else throw new Error(`unknown argument: ${arg}`);
+  }
+  if (!/^\d{4}(?:\/\d{2})?$/.test(String(out.season || ''))) throw new Error('--season must be a start year or season label');
+  out.toleranceMinutes = positiveInteger(out.toleranceMinutes, DEFAULT_TOLERANCE_MINUTES);
+  if (out.now !== null && !Number.isFinite(Date.parse(out.now))) throw new Error('--now must be an ISO timestamp');
+  return out;
+}
+
+function selectDueCaptureWindows(db, {
+  season = '2026/27',
+  sport = 'basketball',
+  now = new Date().toISOString(),
+  toleranceMinutes = DEFAULT_TOLERANCE_MINUTES,
+} = {}) {
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) throw new Error('now must be an ISO timestamp');
+  const upper = new Date(nowMs + (24 * 60 + toleranceMinutes) * 60000).toISOString();
+  const games = db.prepare(`SELECT g.id, g.scheduled_at AS scheduledAt
+    FROM games g
+    WHERE g.sport = ? AND g.league = 'NBA' AND g.season = ? AND g.status = 'scheduled'
+      AND g.scheduled_at >= ? AND g.scheduled_at <= ?
+    ORDER BY g.scheduled_at ASC, g.id ASC`).all(sport, seasonLabel(season), now, upper);
+  const grouped = new Map();
+  for (const game of games) {
+    for (const captureWindow of dueCaptureWindows({scheduledAt: game.scheduledAt, now, toleranceMinutes})) {
+      if (!grouped.has(captureWindow)) grouped.set(captureWindow, {captureWindow, leadTimeMinutes: CAPTURE_WINDOWS[captureWindow].offsetMinutes, gameIds: [], games: []});
+      const entry = grouped.get(captureWindow);
+      entry.gameIds.push(game.id);
+      entry.games.push(game);
+    }
+  }
+  return [...grouped.values()]
+    .sort((left, right) => right.leadTimeMinutes - left.leadTimeMinutes)
+    .map(entry => ({...entry, gameIds: [...new Set(entry.gameIds)]}));
+}
+
+async function runMarketCaptureCycle({
+  db,
+  env = process.env,
+  season = env.PSL_BASKETBALL_SEASON || '2026/27',
+  sport = 'basketball',
+  now = new Date().toISOString(),
+  toleranceMinutes = DEFAULT_TOLERANCE_MINUTES,
+  dryRun = false,
+  pregameRunner = runPregameCycle,
+  ...runners
+} = {}) {
+  const normalizedSeason = seasonLabel(season);
+  const due = selectDueCaptureWindows(db, {season: normalizedSeason, sport, now, toleranceMinutes});
+  if (!due.length) return {status: 'no-games', season: normalizedSeason, sport, now, toleranceMinutes, captures: []};
+  const captures = [];
+  for (const window of due) {
+    captures.push(await pregameRunner({
+      db, env, season: normalizedSeason, sport, now,
+      leadTimeMinutes: window.leadTimeMinutes,
+      // Keep the matching window tight enough to avoid selecting neighbouring
+      // fixtures when a scheduler tick is delayed.
+      windowMinutes: Math.min(toleranceMinutes, window.captureWindow === 'closing' ? 5 : 10),
+      captureWindow: window.captureWindow,
+      captureOnly: !['t1', 't15'].includes(window.captureWindow),
+      dryRun,
+      ...runners,
+      gameIds: window.gameIds,
+    }));
+  }
+  const status = captures.some(result => ['completed-with-warnings', 'failed'].includes(result?.status))
+    ? 'completed-with-warnings'
+    : 'succeeded';
+  return {status, season: normalizedSeason, sport, now, toleranceMinutes, captures};
+}
+
+async function main(argv = process.argv.slice(2), env = process.env) {
+  const args = parseArgs(argv);
+  const db = openDb(env.PSL_DB || DEFAULT_DB);
+  try {
+    const result = await runMarketCaptureCycle({db, env, season: args.season, now: args.now || new Date().toISOString(), toleranceMinutes: args.toleranceMinutes, dryRun: args.dryRun});
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return ['succeeded', 'no-games'].includes(result.status) ? 0 : 1;
+  } finally {
+    db.close();
+  }
+}
+
+if (require.main === module) {
+  loadDotEnv(path.join(__dirname, '..', '.env'));
+  main().then(code => { process.exitCode = code; }, error => { process.stderr.write(`Market capture cycle failed: ${error.message}\n`); process.exitCode = 1; });
+}
+
+module.exports = {DEFAULT_TOLERANCE_MINUTES, parseArgs, runMarketCaptureCycle, selectDueCaptureWindows};

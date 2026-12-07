@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+'use strict';
+
+const path = require('node:path');
+const {openDb} = require('./db');
+const {importSourceSeason} = require('./football-import');
+const {canonicalFlashscoreInput, readFlashscoreExistingMatches} = require('./football-source-adapters');
+const {COMPETITIONS, fetchFlashscoreFootballCompetition} = require('./providers/flashscore-football');
+const {loadDotEnv} = require('./env');
+
+const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
+const DEFAULT_COMPETITIONS = Object.keys(COMPETITIONS);
+
+function parseArgs(argv = []) {
+  const args = [...argv];
+  let competitions = DEFAULT_COMPETITIONS;
+  let refreshDays = 3;
+  let lineupLeadHours = 4;
+  for (let i = 0; i < args.length; i += 1) {
+    const value = args[i];
+    if (value === '--competition' || value === '-c') {
+      const selected = args[++i];
+      if (!selected) throw new Error('--competition requires a value');
+      competitions = selected.split(',').map(item => item.trim()).filter(Boolean);
+    } else if (value.startsWith('--competition=')) {
+      competitions = value.slice('--competition='.length).split(',').map(item => item.trim()).filter(Boolean);
+    } else if (value === '--days') {
+      refreshDays = Number(args[++i]);
+    } else if (value.startsWith('--days=')) {
+      refreshDays = Number(value.slice('--days='.length));
+    } else if (value === '--lineup-hours') {
+      lineupLeadHours = Number(args[++i]);
+    } else if (value.startsWith('--lineup-hours=')) {
+      lineupLeadHours = Number(value.slice('--lineup-hours='.length));
+    } else if (value === '--help' || value === '-h') {
+      return {help: true};
+    } else {
+      throw new Error(`unknown option "${value}"`);
+    }
+  }
+  for (const competition of competitions) {
+    if (!COMPETITIONS[competition]) throw new Error(`unknown Flashscore football competition "${competition}"`);
+  }
+  if (!Number.isInteger(refreshDays) || refreshDays < 0 || refreshDays > 30) {
+    throw new Error('--days must be an integer between 0 and 30');
+  }
+  if (!Number.isFinite(lineupLeadHours) || lineupLeadHours < 0 || lineupLeadHours > 24) {
+    throw new Error('--lineup-hours must be a number between 0 and 24');
+  }
+  return {competitions, refreshDays, lineupLeadHours};
+}
+
+function dateOnly(value) {
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+function subtractDays(value, days) {
+  const date = new Date(value);
+  date.setUTCDate(date.getUTCDate() - days);
+  return dateOnly(date);
+}
+
+async function main(argv = process.argv.slice(2), env = process.env, log = console.log, dependencies = {}) {
+  const options = parseArgs(argv);
+  if (options.help) {
+    log('Usage: npm run refresh-flashscore-football -- [--competition NAME[,NAME...]] [--days N] [--lineup-hours N]');
+    return {help: true};
+  }
+  const fetchCompetition = dependencies.fetchCompetition || fetchFlashscoreFootballCompetition;
+  const importDataset = dependencies.importDataset || ((database, input) => importSourceSeason(database, canonicalFlashscoreInput(input)));
+  const openDatabase = dependencies.openDatabase || openDb;
+  const now = dependencies.now || (() => new Date().toISOString());
+  const database = env.PSL_DB || DEFAULT_DB;
+  const db = openDatabase(database);
+  const refreshed = [];
+  const refreshAfter = subtractDays(now(), options.refreshDays);
+  try {
+    for (const competition of options.competitions) {
+      const config = COMPETITIONS[competition];
+      const existingMatches = readFlashscoreExistingMatches(db, {competition: config.label, season: config.season});
+      const input = await fetchCompetition({
+        competition,
+        season: config.season,
+        existingMatches,
+        refreshAfter,
+        includeConfirmedLineups: true,
+        lineupLeadMinutes: options.lineupLeadHours * 60,
+        now,
+        progress: event => {
+          if (event.stage === 'events') log(JSON.stringify({competition, stage: event.stage, events: event.events, finished: event.finished, fixtures: event.fixtures}));
+          if (event.stage === 'match' && event.completed === event.total) log(JSON.stringify({competition, stage: event.stage, completed: event.completed, total: event.total}));
+        },
+      });
+      const result = importDataset(db, input);
+      refreshed.push({...result, fetchedEvents: input.fetchedEvents, scheduledFixtures: input.scheduledFixtures, refreshAfter});
+      log(JSON.stringify({database, ...refreshed.at(-1)}));
+    }
+  } finally {
+    db.close();
+  }
+  return {database, refreshAfter, results: refreshed};
+}
+
+if (require.main === module) {
+  loadDotEnv(path.join(__dirname, '..', '.env'));
+  main().catch(error => {
+    console.error(`Flashscore football refresh failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {DEFAULT_COMPETITIONS, parseArgs, main, subtractDays};

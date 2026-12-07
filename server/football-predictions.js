@@ -1,0 +1,455 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const {competitionId: lookupCompetitionId, normalizeSeason} = require('./football-normalize');
+const {getUpcomingFootballAvailability} = require('./football-availability');
+
+const MODEL_NAME = 'football-poisson-form';
+const MODEL_VERSION = '1.1';
+const DEFAULT_WINDOW = 8;
+const MAX_GOALS = 12;
+
+function number(value, fallback = null) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function round(value, digits = 4) {
+  if (value === null || value === undefined || value === '') return null;
+  return Number.isFinite(Number(value)) ? Number(Number(value).toFixed(digits)) : null;
+}
+
+function dateValue(value, fallback = null) {
+  const parsed = Date.parse(String(value || ''));
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function matchTime(row) {
+  const time = dateValue(row.kickoffTime);
+  if (time !== null) return time;
+  const date = dateValue(row.matchDate || row.date);
+  return date === null ? null : Date.parse(`${new Date(date).toISOString().slice(0, 10)}T12:00:00.000Z`);
+}
+
+function poisson(lambda, goals) {
+  let factorial = 1;
+  for (let index = 2; index <= goals; index += 1) factorial *= index;
+  return Math.exp(-lambda) * (lambda ** goals) / factorial;
+}
+
+function normalizeDistribution(lambda) {
+  const values = Array.from({length: MAX_GOALS + 1}, (_, goals) => poisson(lambda, goals));
+  const total = values.reduce((sum, value) => sum + value, 0);
+  return values.map(value => value / (total || 1));
+}
+
+function teamSummary(matches, teamId, cutoff, windowSize) {
+  const eligible = matches.filter(row => {
+    const time = matchTime(row);
+    return time !== null && time < cutoff && row.status === 'finished'
+      && (row.homeTeamId === teamId || row.awayTeamId === teamId);
+  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-windowSize);
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+  let homeMatches = 0;
+  let awayMatches = 0;
+  let homeFor = 0;
+  let homeAgainst = 0;
+  let awayFor = 0;
+  let awayAgainst = 0;
+  for (const row of eligible) {
+    const isHome = row.homeTeamId === teamId;
+    const scored = isHome ? row.homeScore : row.awayScore;
+    const conceded = isHome ? row.awayScore : row.homeScore;
+    if (!Number.isFinite(Number(scored)) || !Number.isFinite(Number(conceded))) continue;
+    goalsFor += Number(scored);
+    goalsAgainst += Number(conceded);
+    if (isHome) {
+      homeMatches += 1;
+      homeFor += Number(scored);
+      homeAgainst += Number(conceded);
+    } else {
+      awayMatches += 1;
+      awayFor += Number(scored);
+      awayAgainst += Number(conceded);
+    }
+  }
+  return {
+    matches: eligible.length,
+    goalsFor,
+    goalsAgainst,
+    homeMatches,
+    homeFor,
+    homeAgainst,
+    awayMatches,
+    awayFor,
+    awayAgainst,
+  };
+}
+
+function leagueSummary(matches, cutoff, windowSize) {
+  const eligible = matches.filter(row => {
+    const time = matchTime(row);
+    return time !== null && time < cutoff && row.status === 'finished'
+      && Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore));
+  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-Math.max(20, windowSize * 20));
+  if (!eligible.length) return {matches: 0, homeGoals: 1.35, awayGoals: 1.1};
+  return {
+    matches: eligible.length,
+    homeGoals: eligible.reduce((sum, row) => sum + Number(row.homeScore), 0) / eligible.length,
+    awayGoals: eligible.reduce((sum, row) => sum + Number(row.awayScore), 0) / eligible.length,
+  };
+}
+
+function shrink(value, sample, prior, strength = 5) {
+  const weight = sample / (sample + strength);
+  return weight * value + (1 - weight) * prior;
+}
+
+function expectedGoals({home, away, longHome = home, longAway = away, league}) {
+  const calculate = (homeSummary, awaySummary) => {
+    const homeFor = homeSummary.homeMatches ? homeSummary.homeFor / homeSummary.homeMatches : homeSummary.matches ? homeSummary.goalsFor / homeSummary.matches : league.homeGoals;
+    const homeAgainst = homeSummary.homeMatches ? homeSummary.homeAgainst / homeSummary.homeMatches : homeSummary.matches ? homeSummary.goalsAgainst / homeSummary.matches : league.awayGoals;
+    const awayFor = awaySummary.awayMatches ? awaySummary.awayFor / awaySummary.awayMatches : awaySummary.matches ? awaySummary.goalsFor / awaySummary.matches : league.awayGoals;
+    const awayAgainst = awaySummary.awayMatches ? awaySummary.awayAgainst / awaySummary.awayMatches : awaySummary.matches ? awaySummary.goalsAgainst / awaySummary.matches : league.homeGoals;
+    const homeAttack = shrink(homeFor, homeSummary.homeMatches || homeSummary.matches, league.homeGoals);
+    const homeDefence = shrink(homeAgainst, homeSummary.homeMatches || homeSummary.matches, league.awayGoals);
+    const awayAttack = shrink(awayFor, awaySummary.awayMatches || awaySummary.matches, league.awayGoals);
+    const awayDefence = shrink(awayAgainst, awaySummary.awayMatches || awaySummary.matches, league.homeGoals);
+    return {
+      home: league.homeGoals * (homeAttack / Math.max(0.05, league.homeGoals)) * (awayDefence / Math.max(0.05, league.homeGoals)),
+      away: league.awayGoals * (awayAttack / Math.max(0.05, league.awayGoals)) * (homeDefence / Math.max(0.05, league.awayGoals)),
+    };
+  };
+  const recent = calculate(home, away);
+  const long = calculate(longHome, longAway);
+  const blend = (recentValue, longValue) => Math.min(4.5, Math.max(0.15, 0.6 * recentValue + 0.4 * longValue));
+  const homeLambda = blend(recent.home, long.home);
+  const awayLambda = blend(recent.away, long.away);
+  return {home: round(homeLambda), away: round(awayLambda), total: round(homeLambda + awayLambda)};
+}
+
+function marketProbabilities(expected) {
+  const home = normalizeDistribution(expected.home);
+  const away = normalizeDistribution(expected.away);
+  let homeWin = 0;
+  let draw = 0;
+  let awayWin = 0;
+  let over25 = 0;
+  let bttsYes = 0;
+  for (let homeGoals = 0; homeGoals <= MAX_GOALS; homeGoals += 1) {
+    for (let awayGoals = 0; awayGoals <= MAX_GOALS; awayGoals += 1) {
+      const probability = home[homeGoals] * away[awayGoals];
+      if (homeGoals > awayGoals) homeWin += probability;
+      else if (homeGoals === awayGoals) draw += probability;
+      else awayWin += probability;
+      if (homeGoals + awayGoals >= 3) over25 += probability;
+      if (homeGoals > 0 && awayGoals > 0) bttsYes += probability;
+    }
+  }
+  return {
+    homeWin: round(homeWin), draw: round(draw), awayWin: round(awayWin),
+    over25: round(over25), under25: round(1 - over25), bttsYes: round(bttsYes), bttsNo: round(1 - bttsYes),
+  };
+}
+
+function loadMatches(db, {competition, season}) {
+  const competitionKey = lookupCompetitionId(competition);
+  const normalized = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: season});
+  return db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
+      m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.home_score AS homeScore, m.away_score AS awayScore,
+      home.name AS homeTeamName, away.name AS awayTeamName
+    FROM football_matches m JOIN football_seasons s ON s.id = m.season_id
+      JOIN football_teams home ON home.id = m.home_team_id JOIN football_teams away ON away.id = m.away_team_id
+    WHERE s.competition_id = ? AND s.label = ? ORDER BY COALESCE(m.kickoff_time, m.match_date), m.id`).all(competitionKey, normalized.label);
+}
+
+function marketOdds(db, matchId, cutoffAt) {
+  const rows = db.prepare(`SELECT source, bookmaker, market, snapshot, line, price_home AS priceHome, price_draw AS priceDraw,
+      price_away AS priceAway, price_over AS priceOver, price_under AS priceUnder
+    FROM football_match_odds WHERE match_id = ?
+      AND (captured_at IS NULL OR captured_at <= ?)
+      AND (market != 'ou25' OR line IS NULL OR ABS(line - 2.5) < 0.001)
+    ORDER BY CASE
+      WHEN LOWER(COALESCE(bookmaker, '')) LIKE '%sportybet%' OR LOWER(COALESCE(source, '')) LIKE '%sportybet%' THEN 0
+      WHEN LOWER(COALESCE(bookmaker, '')) LIKE '%stake%' OR LOWER(COALESCE(source, '')) LIKE '%stake%' THEN 1
+      ELSE 2
+    END, COALESCE(captured_at, '') DESC, rowid DESC`).all(matchId, new Date(dateValue(cutoffAt, Date.now())).toISOString());
+  const result = {result: {}, total25: {over: null, under: null}, source: null, bookmaker: null};
+  for (const row of rows) {
+    if (row.market === '1x2' && result.result.home === undefined) {
+      result.result = {home: row.priceHome, draw: row.priceDraw, away: row.priceAway};
+      result.source = row.source; result.bookmaker = row.bookmaker;
+    }
+    if (row.market === 'ou25' && result.total25.over === null) {
+      result.total25 = {over: row.priceOver, under: row.priceUnder};
+      result.source = result.source || row.source; result.bookmaker = result.bookmaker || row.bookmaker;
+    }
+  }
+  return result;
+}
+
+function recommendation(market, selection, probability, odds) {
+  const price = number(odds);
+  const implied = price && price > 1 ? 1 / price : null;
+  const edge = implied === null ? null : round(probability - implied);
+  return {market, selection, probability: round(probability), odds: price, impliedProbability: round(implied), edge,
+    available: price !== null, recommended: edge !== null && edge >= 0.05};
+}
+
+function selectExclusiveFootballRecommendations(recommendations, {minEdge = 0.05} = {}) {
+  const rows = (Array.isArray(recommendations) ? recommendations : []).map(row => ({...row, recommended: false}));
+  const minimumEdge = Number.isFinite(Number(minEdge)) ? Number(minEdge) : 0.05;
+  for (const market of ['result', 'total25']) {
+    const candidates = rows.filter(row => row.market === market && row.available && Number(row.edge) >= minimumEdge);
+    candidates.sort((left, right) => Number(right.edge) - Number(left.edge)
+      || Number(right.probability) - Number(left.probability)
+      || String(left.selection).localeCompare(String(right.selection)));
+    const winner = candidates[0];
+    if (!winner) continue;
+    winner.recommended = true;
+    for (const row of candidates.slice(1)) row.suppressedReason = 'mutually-exclusive';
+  }
+  return rows;
+}
+
+function availabilitySummary(db, {teamId, season = '2026/27', cutoffAt} = {}) {
+  const unknown = {source: null, capturedAt: null, stale: true, players: 0, available: 0, questionable: 0, out: 0,
+    unknown: 0, chanceOfPlaying: null, status: 'unknown'};
+  if (!teamId) return unknown;
+  try {
+    const result = getUpcomingFootballAvailability(db, {seasonLabel: season, cutoffAt, now: cutoffAt, teamIds: [teamId]});
+    const players = Array.isArray(result.players) ? result.players : [];
+    const chances = players.map(player => number(player.chanceOfPlaying)).filter(value => value !== null);
+    const status = !players.length ? 'unknown' : result.freshness.stale ? 'stale' : players.some(player => player.status === 'out') ? 'out-risk' : 'tracked';
+    return {
+      source: result.source, capturedAt: result.capturedAt, stale: result.freshness.stale,
+      players: result.coverage.players, available: result.coverage.available, questionable: result.coverage.questionable,
+      out: result.coverage.out, unknown: result.coverage.unknown,
+      chanceOfPlaying: chances.length ? round(chances.reduce((sum, value) => sum + value, 0) / chances.length) : null,
+      status,
+    };
+  } catch {
+    return unknown;
+  }
+}
+
+function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = {}) {
+  const cutoff = dateValue(cutoffAt, matchTime(match) ?? Date.now());
+  const matches = match._seasonMatches || loadMatches(db, {competition: match.competition || 'Premier League', season: match.season || '2026/27'});
+  const league = leagueSummary(matches, cutoff, window);
+  const home = teamSummary(matches, match.homeTeamId, cutoff, window);
+  const away = teamSummary(matches, match.awayTeamId, cutoff, window);
+  const longWindow = Math.max(window * 3, window + 8);
+  const longHome = teamSummary(matches, match.homeTeamId, cutoff, longWindow);
+  const longAway = teamSummary(matches, match.awayTeamId, cutoff, longWindow);
+  const expected = expectedGoals({home, away, longHome, longAway, league});
+  const probabilities = marketProbabilities(expected);
+  const odds = marketOdds(db, match.id, cutoffAt);
+  const availability = {
+    home: availabilitySummary(db, {teamId: match.homeTeamId, season: match.season || '2026/27', cutoffAt}),
+    away: availabilitySummary(db, {teamId: match.awayTeamId, season: match.season || '2026/27', cutoffAt}),
+  };
+  const recommendations = selectExclusiveFootballRecommendations([
+    recommendation('result', 'home', probabilities.homeWin, odds.result.home),
+    recommendation('result', 'draw', probabilities.draw, odds.result.draw),
+    recommendation('result', 'away', probabilities.awayWin, odds.result.away),
+    recommendation('total25', 'over', probabilities.over25, odds.total25.over),
+    recommendation('total25', 'under', probabilities.under25, odds.total25.under),
+  ]);
+  return {
+    model: {name: MODEL_NAME, version: MODEL_VERSION},
+    fixture: {id: match.id, scheduledAt: match.kickoffTime || match.matchDate, homeTeamId: match.homeTeamId,
+      awayTeamId: match.awayTeamId, homeTeamName: match.homeTeamName, awayTeamName: match.awayTeamName},
+    expectedGoals: expected,
+    probabilities,
+    marketOdds: odds,
+    recommendations,
+    features: {cutoffAt: new Date(cutoff).toISOString(), window, longWindow, league, home, away, longHome, longAway, availability},
+  };
+}
+
+function generateFootballPredictions(db, {
+  competition = 'Premier League', season = '2026/27', now = new Date().toISOString(), cutoffAt = now,
+  from = null, to = null, matchIds = null, horizon = 50, window = DEFAULT_WINDOW, model = MODEL_NAME,
+  idFactory = () => crypto.randomUUID(),
+} = {}) {
+  const matches = loadMatches(db, {competition, season});
+  const cutoff = dateValue(cutoffAt, Date.now());
+  const fromTime = from ? dateValue(from) : cutoff;
+  const toTime = to ? dateValue(to) : Number.POSITIVE_INFINITY;
+  const wantedMatchIds = Array.isArray(matchIds) && matchIds.length ? new Set(matchIds.map(String)) : null;
+  const targets = matches.filter(match => match.status === 'scheduled' && matchTime(match) !== null
+    && matchTime(match) >= fromTime && matchTime(match) < toTime
+    && (!wantedMatchIds || wantedMatchIds.has(String(match.id)))).slice(0, Math.max(1, Number(horizon) || 50));
+  const competitionKey = lookupCompetitionId(competition);
+  const normalized = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: season});
+  const cutoffIso = new Date(cutoff).toISOString();
+  const configJson = JSON.stringify({window, from, to, matchIds: wantedMatchIds ? [...wantedMatchIds].sort() : null});
+  const existing = db.prepare(`SELECT id, model_name AS model, model_version AS modelVersion, generated_at AS generatedAt,
+      cutoff_at AS cutoffAt, horizon FROM football_prediction_runs
+    WHERE competition_id = ? AND season_label = ? AND model_name = ? AND model_version = ? AND cutoff_at = ? AND config_json = ?
+    ORDER BY generated_at DESC LIMIT 1`).get(competitionKey, normalized.label, model, MODEL_VERSION, cutoffIso, configJson);
+  if (existing) {
+    const rows = db.prepare(`SELECT id, match_id AS matchId, forecast_json AS forecastJson
+      FROM football_predictions WHERE run_id = ? ORDER BY id`).all(existing.id);
+    return {skippedExisting: true, run: {id: existing.id, competition, season: normalized.label, model: existing.model,
+      modelVersion: existing.modelVersion, generatedAt: existing.generatedAt, cutoffAt: existing.cutoffAt},
+    predictions: rows.map(row => ({id: row.id, runId: existing.id, matchId: row.matchId, forecast: JSON.parse(row.forecastJson)}))};
+  }
+  const runId = idFactory();
+  db.prepare(`INSERT INTO football_prediction_runs
+    (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'succeeded', ?)`).run(runId, competitionKey, normalized.label, model, MODEL_VERSION,
+      new Date(now).toISOString(), cutoffIso, targets.length || 1, configJson);
+  const insert = db.prepare(`INSERT INTO football_predictions
+    (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const predictions = targets.map(match => {
+    const forecast = forecastFootballMatch(db, {...match, competition, season, _seasonMatches: matches}, {cutoffAt, window});
+    const id = idFactory();
+    insert.run(id, runId, match.id, new Date(now).toISOString(), new Date(cutoff).toISOString(), JSON.stringify(forecast.features), JSON.stringify(forecast), JSON.stringify(forecast.marketOdds));
+    return {id, runId, matchId: match.id, forecast};
+  });
+  return {skippedExisting: false, run: {id: runId, competition, season: normalized.label, model, modelVersion: MODEL_VERSION, generatedAt: new Date(now).toISOString(), cutoffAt: cutoffIso}, predictions};
+}
+
+function settleFootballPredictions(db, {now = new Date().toISOString(), runId = null} = {}) {
+  const rows = db.prepare(`SELECT fp.id, fp.forecast_json AS forecastJson, m.home_score AS homeScore, m.away_score AS awayScore,
+      m.status FROM football_predictions fp JOIN football_matches m ON m.id = fp.match_id
+    WHERE fp.actual_json IS NULL AND m.status = 'finished' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL
+      ${runId ? 'AND fp.run_id = ?' : ''}`).all(...(runId ? [runId] : []));
+  const update = db.prepare('UPDATE football_predictions SET actual_json = ?, settled_at = ? WHERE id = ?');
+  for (const row of rows) {
+    const homeScore = Number(row.homeScore); const awayScore = Number(row.awayScore);
+    const result = homeScore > awayScore ? 'home' : homeScore < awayScore ? 'away' : 'draw';
+    update.run(JSON.stringify({homeScore, awayScore, result, totalGoals: homeScore + awayScore,
+      over25: homeScore + awayScore >= 3, bttsYes: homeScore > 0 && awayScore > 0}), new Date(now).toISOString(), row.id);
+  }
+  return {settled: rows.length};
+}
+
+function parseJson(value, fallback = null) { try { return value ? JSON.parse(value) : fallback; } catch { return fallback; } }
+
+function evaluateFootballPredictions(db, {competition = null, season = null, runId = null, status = 'all'} = {}) {
+  const where = []; const params = [];
+  if (competition) { where.push('c.id = ?'); params.push(lookupCompetitionId(competition)); }
+  if (season) { const key = competition ? lookupCompetitionId(competition) : null; if (key) { const normalized = normalizeSeason({source: 'flashscore', competitionId: key, label: season}); where.push('fpr.season_label = ?'); params.push(normalized.label); } }
+  if (runId) { where.push('fpr.id = ?'); params.push(runId); }
+  if (status === 'settled') where.push('fp.actual_json IS NOT NULL');
+  if (status === 'unsettled') where.push('fp.actual_json IS NULL');
+  const rows = db.prepare(`SELECT fpr.id AS runId, fpr.season_label AS season, c.name AS competition,
+      fp.forecast_json AS forecastJson, fp.actual_json AS actualJson
+    FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
+      JOIN football_competitions c ON c.id = fpr.competition_id
+    ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY fp.id`).all(...params);
+  const markets = {
+    result: {settled: 0, hits: 0, hitRate: null},
+    total25: {settled: 0, hits: 0, hitRate: null},
+    btts: {settled: 0, hits: 0, hitRate: null},
+  };
+  let brier = [];
+  const calibrationRows = [];
+  for (const row of rows) {
+    const forecast = parseJson(row.forecastJson, {}); const actual = parseJson(row.actualJson, null);
+    if (!actual) continue;
+    const predictedResult = Object.entries({home: forecast.probabilities?.homeWin, draw: forecast.probabilities?.draw, away: forecast.probabilities?.awayWin})
+      .sort((a, b) => b[1] - a[1])[0]?.[0];
+    markets.result.settled += 1; if (predictedResult === actual.result) markets.result.hits += 1;
+    const predictedTotal = forecast.probabilities?.over25 >= forecast.probabilities?.under25 ? 'over' : 'under';
+    markets.total25.settled += 1; if ((predictedTotal === 'over') === Boolean(actual.over25)) markets.total25.hits += 1;
+    const predictedBtts = forecast.probabilities?.bttsYes >= forecast.probabilities?.bttsNo;
+    markets.btts.settled += 1; if (predictedBtts === Boolean(actual.bttsYes)) markets.btts.hits += 1;
+    brier.push((forecast.probabilities?.homeWin - (actual.result === 'home' ? 1 : 0)) ** 2,
+      (forecast.probabilities?.draw - (actual.result === 'draw' ? 1 : 0)) ** 2,
+      (forecast.probabilities?.awayWin - (actual.result === 'away' ? 1 : 0)) ** 2);
+    calibrationRows.push({forecast, actual});
+  }
+  for (const value of Object.values(markets)) value.hitRate = value.settled ? round(value.hits / value.settled) : null;
+  const calibration = footballProbabilityCalibration(calibrationRows);
+  return {scope: runId ? 'run' : 'season', runs: new Set(rows.map(row => row.runId)).size,
+    totals: {predictions: rows.length, settled: rows.filter(row => row.actualJson).length, unsettled: rows.filter(row => !row.actualJson).length,
+      coverage: rows.length ? round(rows.filter(row => row.actualJson).length / rows.length) : 0},
+    markets, calibration, brierScore: brier.length ? round(brier.reduce((sum, value) => sum + value, 0) / brier.length) : null,
+    model: rows[0] ? {name: MODEL_NAME, version: MODEL_VERSION} : null};
+}
+
+function footballProbabilityCalibration(rows, {bucketCount = 10, minSamples = 50} = {}) {
+  const definitions = {
+    resultHome: ['homeWin', actual => actual.result === 'home'],
+    resultDraw: ['draw', actual => actual.result === 'draw'],
+    resultAway: ['awayWin', actual => actual.result === 'away'],
+    totalOver25: ['over25', actual => Boolean(actual.over25)],
+    bttsYes: ['bttsYes', actual => Boolean(actual.bttsYes)],
+  };
+  const calibrate = observations => {
+    const usable = observations.filter(row => Number.isFinite(row.probability) && (row.outcome === 0 || row.outcome === 1));
+    const buckets = Array.from({length: bucketCount}, (_, index) => {
+      const group = usable.filter(row => Math.min(bucketCount - 1, Math.floor(row.probability * bucketCount)) === index);
+      const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+      return {bucket: index, lower: round(index / bucketCount, 4), upper: round((index + 1) / bucketCount, 4), count: group.length,
+        meanProbability: mean(group.map(row => row.probability)) === null ? null : round(mean(group.map(row => row.probability)), 4),
+        observedRate: mean(group.map(row => row.outcome)) === null ? null : round(mean(group.map(row => row.outcome)), 4)};
+    }).filter(bucket => bucket.count > 0);
+    return {count: usable.length, brier: usable.length ? round(usable.reduce((sum, row) => sum + (row.probability - row.outcome) ** 2, 0) / usable.length, 4) : null,
+      buckets, ready: usable.length >= minSamples, minSamples};
+  };
+  const result = {};
+  for (const [name, [probabilityKey, outcome]] of Object.entries(definitions)) {
+    result[name] = calibrate(rows.map(row => ({probability: Number(row.forecast?.probabilities?.[probabilityKey]), outcome: outcome(row.actual) ? 1 : 0})));
+  }
+  result.thresholdReadiness = Object.fromEntries(['resultHome', 'resultDraw', 'resultAway', 'totalOver25', 'bttsYes']
+    .map(name => [name, {ready: result[name].ready, minSamples} ]));
+  return result;
+}
+
+function listFootballPredictions(db, {competition = null, season = null, runId = null, status = 'all', limit = 100} = {}) {
+  const where = []; const params = [];
+  if (competition) { where.push('c.id = ?'); params.push(lookupCompetitionId(competition)); }
+  if (season && competition) {
+    const normalized = normalizeSeason({source: 'flashscore', competitionId: lookupCompetitionId(competition), label: season});
+    where.push('fpr.season_label = ?'); params.push(normalized.label);
+  }
+  if (runId) { where.push('fpr.id = ?'); params.push(runId); }
+  if (status === 'settled') where.push('fp.actual_json IS NOT NULL');
+  if (status === 'unsettled') where.push('fp.actual_json IS NULL');
+  const limitValue = Math.max(1, Math.min(2000, Number(limit) || 100));
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = db.prepare(runId ? `SELECT fp.id, fp.run_id AS runId, fp.match_id AS matchId, fp.generated_at AS generatedAt,
+      fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson, fp.actual_json AS actualJson,
+      fpr.model_name AS modelName, fpr.model_version AS modelVersion, fpr.season_label AS season,
+      c.name AS competition, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      home.name AS homeTeamName, away.name AS awayTeamName
+    FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
+      JOIN football_competitions c ON c.id = fpr.competition_id
+      JOIN football_matches m ON m.id = fp.match_id
+      JOIN football_teams home ON home.id = m.home_team_id JOIN football_teams away ON away.id = m.away_team_id
+    ${whereSql} ORDER BY COALESCE(m.kickoff_time, m.match_date), fp.id LIMIT ?` : `WITH ranked AS (
+    SELECT fp.id, fp.run_id AS runId, fp.match_id AS matchId, fp.generated_at AS generatedAt,
+      fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson, fp.actual_json AS actualJson,
+      fpr.model_name AS modelName, fpr.model_version AS modelVersion, fpr.season_label AS season,
+      c.name AS competition, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      home.name AS homeTeamName, away.name AS awayTeamName,
+      ROW_NUMBER() OVER (PARTITION BY fp.match_id ORDER BY datetime(fp.cutoff_at) DESC, datetime(fp.generated_at) DESC, fp.id DESC) AS rowNumber
+    FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
+      JOIN football_competitions c ON c.id = fpr.competition_id
+      JOIN football_matches m ON m.id = fp.match_id
+      JOIN football_teams home ON home.id = m.home_team_id JOIN football_teams away ON away.id = m.away_team_id
+    ${whereSql}
+  ) SELECT id, runId, matchId, generatedAt, cutoffAt, forecastJson, actualJson, modelName, modelVersion,
+      season, competition, matchDate, kickoffTime, homeTeamName, awayTeamName
+    FROM ranked WHERE rowNumber = 1 ORDER BY COALESCE(kickoffTime, matchDate), id LIMIT ?`).all(...params, limitValue);
+  return {
+    competition: competition || rows[0]?.competition || null,
+    season: season || rows[0]?.season || null,
+    predictions: rows.map(row => ({id: row.id, runId: row.runId, matchId: row.matchId, generatedAt: row.generatedAt,
+      cutoffAt: row.cutoffAt, model: {name: row.modelName, version: row.modelVersion},
+      fixture: {scheduledAt: row.kickoffTime || row.matchDate, homeTeamName: row.homeTeamName, awayTeamName: row.awayTeamName},
+      forecast: parseJson(row.forecastJson, {}), actual: parseJson(row.actualJson, null)})),
+  };
+}
+
+module.exports = {MODEL_NAME, MODEL_VERSION, poisson, marketProbabilities, availabilitySummary, forecastFootballMatch,
+  selectExclusiveFootballRecommendations, footballProbabilityCalibration,
+  generateFootballPredictions, settleFootballPredictions, evaluateFootballPredictions, listFootballPredictions};

@@ -1,0 +1,140 @@
+'use strict';
+
+const FAMILY_ALIASES = Object.freeze({
+  '1x2': 'result', result: 'result', btts: 'btts',
+  total_goals: 'total_goals', total25: 'total_goals', ou25: 'total_goals',
+  home_goals_total: 'home_goals_total', away_goals_total: 'away_goals_total',
+  corners_total: 'corners_total', home_corners_total: 'home_corners_total', away_corners_total: 'away_corners_total',
+  cards_total: 'cards_total', home_cards_total: 'home_cards_total', away_cards_total: 'away_cards_total',
+});
+const SUPPORTED_FAMILIES = Object.freeze([...new Set(Object.values(FAMILY_ALIASES))]);
+
+function finite(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function familyFor(quote) {
+  return FAMILY_ALIASES[String(quote?.market || '').toLowerCase()] || null;
+}
+
+function selectionFor(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (text === 'yes' || text === 'gg' || text.includes('btts yes')) return 'yes';
+  if (text === 'no' || text === 'ng' || text.includes('btts no')) return 'no';
+  if (text.includes('over') || /^o(?:\s|\d)/.test(text)) return 'over';
+  if (text.includes('under') || /^u(?:\s|\d)/.test(text)) return 'under';
+  if (text === 'home' || text === '1') return 'home';
+  if (text === 'draw' || text === 'x') return 'draw';
+  if (text === 'away' || text === '2') return 'away';
+  return null;
+}
+
+function emptyFamily() {
+  return {quoted: 0, settled: 0, skipped: 0, wins: 0, losses: 0, hitRate: null, profit: 0, roi: null,
+    clv: {count: 0, average: null}};
+}
+
+function statsForMatch(db, matchId) {
+  const rows = db.prepare(`SELECT team_id AS teamId, corners, yellow_cards AS yellowCards, red_cards AS redCards
+    FROM football_match_team_stats WHERE match_id = ? ORDER BY source, team_id`).all(matchId);
+  return new Map(rows.map(row => [row.teamId, row]));
+}
+
+function actualOutcome({family, selection, line, match, stats}) {
+  const homeScore = finite(match.homeScore);
+  const awayScore = finite(match.awayScore);
+  if (homeScore === null || awayScore === null) return {skip: 'unsettled-match'};
+  if (family === 'result') {
+    const actual = homeScore > awayScore ? 'home' : homeScore < awayScore ? 'away' : 'draw';
+    return {win: selection === actual};
+  }
+  if (family === 'btts') {
+    return {win: selection === (homeScore > 0 && awayScore > 0 ? 'yes' : 'no')};
+  }
+  const threshold = finite(line);
+  if (threshold === null) return {skip: 'missing-line'};
+  let actualValue = null;
+  if (family === 'total_goals') actualValue = homeScore + awayScore;
+  else if (family === 'home_goals_total') actualValue = homeScore;
+  else if (family === 'away_goals_total') actualValue = awayScore;
+  else {
+    const homeStats = stats.get(match.homeTeamId);
+    const awayStats = stats.get(match.awayTeamId);
+    if (!homeStats || !awayStats) return {skip: 'missing-team-stats'};
+    const cards = row => finite(row.yellowCards) === null || finite(row.redCards) === null ? null : finite(row.yellowCards) + finite(row.redCards);
+    const corners = row => finite(row.corners);
+    if (family === 'corners_total') {
+      const home = corners(homeStats); const away = corners(awayStats);
+      if (home === null || away === null) return {skip: 'missing-team-stats'};
+      actualValue = home + away;
+    } else if (family === 'home_corners_total') actualValue = corners(homeStats);
+    else if (family === 'away_corners_total') actualValue = corners(awayStats);
+    else if (family === 'cards_total') {
+      const home = cards(homeStats); const away = cards(awayStats);
+      if (home === null || away === null) return {skip: 'missing-team-stats'};
+      actualValue = home + away;
+    } else if (family === 'home_cards_total') actualValue = cards(homeStats);
+    else if (family === 'away_cards_total') actualValue = cards(awayStats);
+    if (actualValue === null) return {skip: 'missing-team-stats'};
+  }
+  if (selection !== 'over' && selection !== 'under') return {skip: 'unsupported-selection'};
+  return {win: selection === 'over' ? actualValue > threshold : actualValue <= threshold};
+}
+
+function listEvaluationQuotes(db, {competition = null, season = null, from = null, to = null} = {}) {
+  const where = ['q.captured_at IS NOT NULL', 'm.kickoff_time IS NOT NULL', 'q.captured_at <= m.kickoff_time'];
+  const params = [];
+  if (competition) { where.push('c.name = ?'); params.push(competition); }
+  if (season) { where.push('s.label = ?'); params.push(season); }
+  if (from) { where.push('m.kickoff_time >= ?'); params.push(from); }
+  if (to) { where.push('m.kickoff_time < ?'); params.push(to); }
+  return db.prepare(`SELECT q.id, q.match_id AS matchId, q.market, q.line, q.selection, q.odds, q.bookmaker,
+      q.captured_at AS capturedAt, m.kickoff_time AS kickoffTime, m.home_score AS homeScore, m.away_score AS awayScore,
+      m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.status, s.label AS season, c.name AS competition
+    FROM football_market_quotes q JOIN football_matches m ON m.id = q.match_id
+      JOIN football_seasons s ON s.id = m.season_id JOIN football_competitions c ON c.id = s.competition_id
+    WHERE ${where.join(' AND ')} ORDER BY q.match_id, q.market, q.line, q.selection, q.captured_at, q.id`).all(...params);
+}
+
+function evaluateFootballMarketQuotes(db, {competition = null, season = null, from = null, to = null, market = null} = {}) {
+  const quotes = listEvaluationQuotes(db, {competition, season, from, to});
+  const latest = new Map();
+  const history = new Map();
+  for (const quote of quotes) {
+    const family = familyFor(quote); if (!family) continue;
+    const key = [quote.matchId, family, quote.line ?? '', selectionFor(quote.selection), quote.bookmaker || ''].join('|');
+    const current = history.get(key) || {opening: quote, closing: quote};
+    if (quote.capturedAt < current.opening.capturedAt) current.opening = quote;
+    if (quote.capturedAt > current.closing.capturedAt) current.closing = quote;
+    history.set(key, current);
+    latest.set(key, quote);
+  }
+  const families = {};
+  let quoted = 0; let settled = 0; let skipped = 0; let wins = 0; let profit = 0;
+  for (const [key, quote] of latest) {
+    const family = familyFor(quote); const selection = selectionFor(quote.selection);
+    if (!families[family]) families[family] = emptyFamily();
+    const summary = families[family]; summary.quoted += 1; quoted += 1;
+    const match = quote;
+    const outcome = actualOutcome({family, selection, line: quote.line, match, stats: statsForMatch(db, quote.matchId)});
+    const prices = history.get(key); const openingOdds = finite(prices?.opening?.odds); const closingOdds = finite(prices?.closing?.odds);
+    if (openingOdds !== null && closingOdds !== null && prices.opening !== prices.closing) {
+      summary.clv.count += 1; summary.clv.average = Number((((summary.clv.average || 0) * (summary.clv.count - 1) + openingOdds - closingOdds) / summary.clv.count).toFixed(4));
+    }
+    if (outcome.skip) { summary.skipped += 1; skipped += 1; continue; }
+    settled += 1; summary.settled += 1;
+    if (outcome.win) { wins += 1; summary.wins += 1; const odds = finite(quote.odds); if (odds !== null) { profit += odds - 1; summary.profit += odds - 1; } }
+    else { summary.losses += 1; profit -= 1; summary.profit -= 1; }
+  }
+  for (const summary of Object.values(families)) {
+    summary.hitRate = summary.settled ? Number((summary.wins / summary.settled).toFixed(4)) : null;
+    summary.roi = summary.settled ? Number((summary.profit / summary.settled).toFixed(4)) : null;
+    if (summary.clv.count) summary.clv.average = Number(summary.clv.average.toFixed(4));
+  }
+  const outputFamilies = market ? {[market]: families[market] || emptyFamily()} : families;
+  return {competition, season, from, to, market: market || null, families: outputFamilies,
+    totals: {quoted, settled, skipped, wins, profit: Number(profit.toFixed(4)), roi: settled ? Number((profit / settled).toFixed(4)) : null}};
+}
+
+module.exports = {evaluateFootballMarketQuotes, familyFor, selectionFor, SUPPORTED_FAMILIES};

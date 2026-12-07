@@ -1,0 +1,52 @@
+{
+  "/teams?league=standard": {
+    "get": "teams", "errors": [], "results": 3,
+    "response": [
+      {"id": 1, "name": "Lakeshore Storm", "nbaFranchise": true},
+      {"id": 2, "name": "Westfield Kings", "nbaFranchise": true},
+      {"id": 99, "name": "All-Stars", "nbaFranchise": false}
+    ]
+  },
+  "/games?league=standard&season=2026": {
+    "get": "games", "errors": [], "results": 3,
+    "response": [
+      {"id": 501, "date": {"start": "2026-10-25T00:00:00.000Z"},
+        "teams": {"visitors": {"id": 2, "name": "Westfield Kings"}, "home": {"id": 1, "name": "Lakeshore Storm"}},
+        "status": {"short": 3, "long": "Finished"}},
+      {"id": 502, "date": {"start": "2026-10-27T00:00:00.000Z"},
+        "teams": {"visitors": {"id": 1, "name": "Lakeshore Storm"}, "home": {"id": 2, "name": "Westfield Kings"}},
+        "status": {"short": 3, "long": "Finished"}},
+      {"id": 503, "date": {"start": "2026-10-29T00:00:00.000Z"},
+        "teams": {"visitors": {"id": 2, "name": "Westfield Kings"}, "home": {"id": 1, "name": "Lakeshore Storm"}},
+        "status": {"short": 1, "long": "Not Started"}}
+    ]
+  },
+  "/players/statistics?game=501": {
+    "get": "players/statistics", "errors": [], "results": 4,
+    "response": [
+      {"player": {"id": 21, "firstname": "Rae", "lastname": "Donovan"}, "team": {"id": 1, "name": "Lakeshore Storm"},
+        "game": {"id": 501}, "points": 23, "pos": "G", "min": "34:15", "fgm": 9, "fga": 18, "ftm": 2, "fta": 2,
+        "tpm": 3, "tpa": 7, "offReb": 1, "defReb": 3, "totReb": 4, "assists": 8, "steals": 2, "blocks": 0, "turnovers": 3},
+      {"player": {"id": 22, "firstname": "Sam", "lastname": "Oyelaran"}, "team": {"id": 1, "name": "Lakeshore Storm"},
+        "game": {"id": 501}, "points": 0, "pos": "F", "min": null, "fgm": 0, "fga": 0, "ftm": 0, "fta": 0,
+        "tpm": 0, "tpa": 0, "offReb": 0, "defReb": 0, "totReb": 0, "assists": 0, "steals": 0, "blocks": 0, "turnovers": 0},
+      {"player": {"id": 31, "firstname": "Ivo", "lastname": "Brandt"}, "team": {"id": 2, "name": "Westfield Kings"},
+        "game": {"id": 501}, "points": 16, "pos": "C", "min": "28:40", "fgm": 6, "fga": 9, "ftm": 4, "fta": 5,
+        "tpm": 0, "tpa": 1, "offReb": 4, "defReb": 7, "totReb": 11, "assists": 2, "steals": 0, "blocks": 3, "turnovers": 2},
+      {"player": {"id": 32, "firstname": "Lee", "lastname": "Tanaka"}, "team": {"id": 2, "name": "Westfield Kings"},
+        "game": {"id": 501}, "points": 10, "pos": "G-F", "min": "22:10", "fgm": 3, "fga": 8, "ftm": 0, "fta": 0,
+        "tpm": 2, "tpa": 5, "offReb": 0, "defReb": 5, "totReb": 5, "assists": 4, "steals": 1, "blocks": 0, "turnovers": 1}
+    ]
+  },
+  "/players/statistics?game=502": {
+    "get": "players/statistics", "errors": [], "results": 2,
+    "response": [
+      {"player": {"id": 21, "firstname": "Rae", "lastname": "Donovan"}, "team": {"id": 1, "name": "Lakeshore Storm"},
+        "game": {"id": 502}, "points": 14, "pos": "G", "min": "30:00", "fgm": 5, "fga": 14, "ftm": 4, "fta": 4,
+        "tpm": 0, "tpa": 4, "offReb": 0, "defReb": 2, "totReb": 2, "assists": 6, "steals": 1, "blocks": 0, "turnovers": 2},
+      {"player": {"id": 31, "firstname": "Ivo", "lastname": "Brandt"}, "team": {"id": 2, "name": "Westfield Kings"},
+        "game": {"id": 502}, "points": 21, "pos": "C", "min": "36:05", "fgm": 8, "fga": 11, "ftm": 5, "fta": 6,
+        "tpm": 0, "tpa": 0, "offReb": 3, "defReb": 9, "totReb": 12, "assists": 3, "steals": 0, "blocks": 2, "turnovers": 4}
+    ]
+  }
+}

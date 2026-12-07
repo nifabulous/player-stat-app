@@ -1,0 +1,63 @@
+(function exposeModuleLoader(root, factory){
+  if (typeof module === 'object' && module.exports) module.exports = factory(null);
+  else if (root) root.PSLModuleLoader = factory(root);
+})(typeof window === 'object' ? window : null, function(root){
+  'use strict';
+
+  // Keep this list explicit: view state is user-controlled, but it must never
+  // become an arbitrary script URL.
+  const MODULES = Object.freeze({
+    history: Object.freeze(['/app/history.js']),
+    prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/prediction-panels.js', '/app/football-predictions.js']),
+    profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
+    match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
+  });
+  const VIEW_MODULE = Object.freeze({
+    history: 'history',
+    health: 'history',
+    predictions: 'prediction',
+    player: 'profile',
+    match: 'match',
+  });
+  const modulePromises = new Map();
+  const scriptPromises = new Map();
+
+  function versionedSource(src){
+    const version = root?.document?.querySelector('meta[name="asset-version"]')?.content;
+    return version ? `${src}?v=${encodeURIComponent(version)}` : src;
+  }
+
+  function loadScript(src){
+    if (scriptPromises.has(src)) return scriptPromises.get(src);
+    const promise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = versionedSource(src);
+      script.async = false;
+      script.dataset.appModule = 'true';
+      script.onload = () => resolve(src);
+      script.onerror = () => reject(new Error(`Could not load browser module ${src}`));
+      document.head.appendChild(script);
+    });
+    scriptPromises.set(src, promise);
+    return promise;
+  }
+
+  function loadAppModule(name){
+    if (!Object.prototype.hasOwnProperty.call(MODULES, name)) {
+      return Promise.reject(new Error(`Unknown browser module: ${name}`));
+    }
+    if (!modulePromises.has(name)) {
+      modulePromises.set(name, MODULES[name].reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve()).then(() => name));
+    }
+    return modulePromises.get(name);
+  }
+
+  function loadForView(view){
+    const name = VIEW_MODULE[view];
+    return name ? loadAppModule(name) : Promise.resolve(null);
+  }
+
+  const api = {MODULES, VIEW_MODULE, loadAppModule, loadForView};
+  if (root) return api;
+  return {MODULES, VIEW_MODULE};
+});

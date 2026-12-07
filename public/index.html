@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="asset-version" content="__PSL_ASSET_VERSION__">
+<title>Player Stat Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script>
+(function(){try{var t=localStorage.getItem('psl-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();
+(function(){try{var q=new URLSearchParams(location.search),s=q.get('sport'),v=q.get('view');window.__PSL_INITIAL_SPORT__=s==='basketball'||(v==='match'&&s!=='football')||(v==='predictions'&&s!=='football')?'basketball':'football';}catch(e){window.__PSL_INITIAL_SPORT__='football';}})();
+</script>
+<link rel="stylesheet" href="/styles/theme.css">
+<link rel="stylesheet" href="/styles/app.css">
+<link rel="stylesheet" href="/styles/components.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="mark" aria-hidden="true">PS</span><span>Player Stat Lab<small>Football and basketball, live and historical data</small></span></div>
+    <button type="button" class="cmdk" id="cmdk" aria-keyshortcuts="Control+K Meta+K"><span>Search players or clubs</span><kbd>⌘K</kbd></button>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Sport">
+      <button type="button" data-sport="football" aria-pressed="false">Football</button>
+      <button type="button" data-sport="basketball" aria-pressed="false">Basketball</button>
+    </div>
+    <label class="dataset-picker">Dataset
+      <select id="dataset" class="field" aria-label="Dataset" disabled><option>Loading datasets…</option></select>
+    </label>
+    <span id="datasetMeta" class="dataset-meta"></span>
+    <label class="switch"><input type="checkbox" id="adv"> Advanced metrics</label>
+    <button type="button" class="btn theme-toggle" id="themeToggle" aria-pressed="false">Dark mode</button>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <div class="wrap">
+    <div class="tabs-main" role="tablist">
+      <button type="button" role="tab" data-tab="players" aria-selected="true" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Players</button>
+      <button type="button" role="tab" data-tab="teams" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Teams</button>
+      <button type="button" role="tab" data-tab="compare" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Compare <span id="cmpCount"></span></button>
+      <button type="button" role="tab" data-tab="predictions" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>Predictions</button>
+      <button type="button" role="tab" class="tab-extra" data-tab="leaders" aria-selected="false">Leaders</button>
+      <button type="button" role="tab" class="tab-extra" data-tab="history" aria-selected="false">History compare</button>
+      <button type="button" role="tab" class="tab-extra" data-tab="match" aria-selected="false">Match Center</button>
+      <button type="button" role="tab" class="tab-extra" data-tab="health" aria-selected="false">Data health</button>
+      <div class="more">
+        <button type="button" data-more-toggle aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
+        <div id="moreMenu" class="more-menu" hidden>
+          <button type="button" data-tab="leaders">Leaders</button>
+          <button type="button" data-tab="history">History compare</button>
+          <button type="button" data-tab="match">Match Center</button>
+          <button type="button" data-tab="health">Data health</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</nav>
+<script>
+(function(){var s=window.__PSL_INITIAL_SPORT__||'football';document.querySelectorAll('[data-sport]').forEach(function(button){button.setAttribute('aria-pressed',String(button.dataset.sport===s));});})();
+</script>
+
+<main>
+  <div class="wrap">
+
+    <section id="view-players">
+      <section id="highlights" class="highlights" aria-label="Season highlights" hidden></section>
+      <div class="filters">
+        <input id="q" class="field search" type="search" placeholder="Search by player or team" aria-label="Search by player or team" autocomplete="off">
+        <div id="pos" class="chips" role="group" aria-label="Position"></div>
+        <select id="team" class="field" aria-label="Team"></select>
+        <select id="vsP" class="field vsSel" aria-label="Against opponent"></select>
+        <label class="range">Min. minutes
+          <input id="minMin" type="range" min="0" max="3000" step="50" value="0" aria-label="Minimum minutes">
+          <output id="minMinOut" for="minMin">0</output>
+        </label>
+      </div>
+      <div class="chips" id="grp" role="group" aria-label="Stat group" style="margin-top:14px"></div>
+      <p class="count" id="count"></p>
+      <div id="table"><div class="empty">Loading statistics…</div></div>
+      <p class="note" id="cmpNote"></p>
+    </section>
+
+    <section id="view-teams" hidden>
+      <div class="chips" id="tgrp" role="group" aria-label="Team stat group"></div>
+      <p class="count" id="teamNote"></p>
+      <div id="teamTable"></div>
+      <div class="grid2 gap teams-grid">
+        <section class="card" id="teamBars"></section>
+        <section class="card" id="teamDetail"></section>
+      </div>
+    </section>
+
+    <section id="view-leaders" hidden>
+      <div class="toolbar">
+        <div class="chips" id="lstat" role="group" aria-label="Leader stat"></div>
+        <div id="lbasisWrap"></div>
+        <select id="vsL" class="field vsSel" aria-label="Against opponent"></select>
+      </div>
+      <div id="leaders"></div>
+    </section>
+
+    <section id="view-player" hidden>
+      <div id="profile"></div>
+    </section>
+
+    <section id="view-match" hidden>
+      <div class="filters" id="footballFilters" hidden>
+        <select id="fmDataset" class="field" aria-label="Football competition and season"></select>
+        <input id="fmQ" class="field search" type="search" placeholder="Filter by team" aria-label="Filter football matches by team" autocomplete="off">
+        <div id="fmDate" class="date-strip-host"></div>
+      </div>
+      <div id="match-center"></div>
+    </section>
+
+    <section id="view-predictions" hidden>
+      <div class="phead">
+        <div>
+          <h2 id="predictionTitle">Player predictions</h2>
+          <p class="meta" id="predictionMeta">Forecasts for each player’s next one or two games.</p>
+        </div>
+        <button type="button" class="btn" data-predictions-retry>Refresh</button>
+      </div>
+      <nav class="prediction-sections" role="tablist" aria-label="Prediction sections">
+        <button type="button" role="tab" data-prediction-section="today" aria-selected="true">Today</button>
+        <button type="button" role="tab" data-prediction-section="forecasts" aria-selected="false">Forecasts</button>
+        <button type="button" role="tab" data-prediction-section="accuracy" aria-selected="false">Accuracy</button>
+        <button type="button" role="tab" data-prediction-section="health" aria-selected="false">Model health</button>
+        <button type="button" role="tab" data-prediction-section="streaks" aria-selected="false">Streaks</button>
+      </nav>
+      <div class="range-switch" role="group" aria-label="Range shown under each forecast">
+        <span class="range-switch-label">Range</span>
+        <div class="range-seg">
+          <button type="button" data-range-basis="band50" aria-pressed="true">50%</button>
+          <button type="button" data-range-basis="middle" aria-pressed="false">Middle half</button>
+          <button type="button" data-range-basis="band80" aria-pressed="false">80%</button>
+        </div>
+        <p class="range-switch-note" id="rangeBasisNote"></p>
+      </div>
+      <div class="prediction-panel" role="tabpanel" data-prediction-panel="today">
+        <p class="prediction-section-intro">Games on the chosen day, with player forecasts and the injury report.</p>
+        <div id="predictionSlate"><div class="empty">Open this tab to load the daily research slate.</div></div>
+        <div id="predictionInjuries"><div class="empty">Open this tab to load today's ESPN injury report.</div></div>
+      </div>
+      <div class="prediction-panel" role="tabpanel" data-prediction-panel="forecasts" hidden>
+        <p class="prediction-section-intro">Every forecast in the latest run. After a game, ▲ beat the forecast and ▼ fell short.</p>
+        <div class="filters prediction-filters" aria-label="Prediction filters">
+          <div id="predictionDate" class="date-strip-host" aria-label="Prediction date"></div>
+          <input id="predictionQ" class="field search" type="search" placeholder="Search player, team or matchup" aria-label="Search predictions" autocomplete="off">
+          <select id="predictionFixture" class="field" aria-label="Prediction fixture"><option value="ALL">All fixtures</option></select>
+          <select id="predictionTeam" class="field" aria-label="Prediction team"><option value="ALL">All teams</option></select>
+          <select id="predictionStatus" class="field" aria-label="Prediction status">
+            <option value="ALL">All statuses</option><option value="pending">Pending actual</option><option value="settled">Settled actual</option>
+          </select>
+          <label class="range">Min. expected minutes
+            <input id="predictionMinMinutes" type="range" min="0" max="48" step="1" value="0" aria-label="Minimum expected minutes">
+            <output id="predictionMinMinutesOut" for="predictionMinMinutes">0</output>
+          </label>
+          <button type="button" class="btn" data-prediction-clear>Reset filters</button>
+        </div>
+        <div id="predictions"><div class="empty">Open this tab to load player forecasts.</div></div>
+      </div>
+      <div class="prediction-panel" role="tabpanel" data-prediction-panel="accuracy" hidden>
+        <p class="prediction-section-intro">How close past forecasts landed. MAE is the average miss, so lower is better.</p>
+        <div id="predictionEvaluation"><div class="empty">Open this tab to load prediction performance.</div></div>
+      </div>
+      <div class="prediction-panel" role="tabpanel" data-prediction-panel="health" hidden>
+        <p class="prediction-section-intro">How the active model is holding up, and whether a challenger is ready.</p>
+        <div id="predictionHealth"><div class="empty">Open this tab to load model health.</div></div>
+        <div id="predictionReadiness"></div>
+      </div>
+      <div class="prediction-panel" role="tabpanel" data-prediction-panel="streaks" hidden>
+        <p class="prediction-section-intro">Repeatable production thresholds from completed games. Stake lines are comparison evidence, not automatic bets.</p>
+        <div id="predictionStreaks"><div class="empty">Open this tab to load prediction streaks.</div></div>
+      </div>
+      <div id="footballPredictions" hidden>
+        <div class="empty">Open this tab to load football forecasts.</div>
+      </div>
+    </section>
+
+    <section id="view-compare" hidden>
+      <div class="filters"><select id="vsC" class="field vsSel" aria-label="Against opponent"></select></div>
+      <div id="compare"></div>
+    </section>
+
+    <section id="view-history" hidden>
+      <div class="phead">
+        <div>
+          <h2>Historical comparison</h2>
+          <p class="meta">Player performance across seasons.</p>
+        </div>
+      </div>
+      <section class="card">
+        <div class="cardhead">
+          <h3>Datasets</h3>
+          <span class="dataset-meta" id="historySelectionNote"></span>
+        </div>
+        <div id="historyDatasets" class="history-picks"></div>
+        <p class="note">Pick 2 to 6 seasons to compare.</p>
+      </section>
+      <div class="filters gap">
+        <input id="historyQ" class="field search" type="search" placeholder="Filter players" aria-label="Filter historical players" autocomplete="off">
+        <select id="historyMetric" class="field" aria-label="Historical comparison metric"></select>
+      </div>
+      <p class="count" id="historyCount"></p>
+      <div id="historyTable"><div class="empty">Open this tab to load historical comparisons.</div></div>
+      <div id="historyTrend"></div>
+    </section>
+
+    <section id="view-health" hidden>
+      <div class="phead">
+        <div>
+          <h2>Data health</h2>
+          <p class="meta">Coverage, source freshness, unresolved identities, and recent import runs.</p>
+        </div>
+        <button type="button" class="btn" data-health-retry>Refresh</button>
+      </div>
+      <div id="health"><div class="empty">Open this tab to load data health.</div></div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap" id="foot"></div>
+</footer>
+
+<script src="/prediction-sort.js" defer></script>
+<script src="/view-state.js" defer></script>
+<script src="/player-views.js" defer></script>
+<script src="/controls.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/motion-adapter.js" defer></script>
+<script src="/interaction-scheduler.js" defer></script>
+<script src="/app/core.js" defer></script>
+<script src="/app/prediction-ticket.js" defer></script>
+<script src="/app/views.js" defer></script>
+<script src="/app/module-loader.js" defer></script>
+<script src="/app/runtime.js" defer></script>
+<script src="/app/bootstrap.js" defer></script>
+</body>
+</html>

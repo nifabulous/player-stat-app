@@ -1,0 +1,143 @@
+'use strict';
+
+const DEFAULT_TICKET_LIMITS = {
+  maxLegs: 3,
+  maxMultiLegs: 3,
+  maxSameGameLegs: 3,
+  maxPerPlayer: 1,
+  maxSingles: 8,
+  minProbability: 0.55,
+  minEdge: 0.03,
+  minExpectedValue: 0,
+};
+
+function finite(value) {
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function boundedInteger(value, fallback, minimum, maximum) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? Math.min(maximum, Math.max(minimum, parsed)) : fallback;
+}
+
+function normalizeLeg(raw, index) {
+  const leg = raw && typeof raw === 'object' ? {...raw} : {};
+  return {
+    ...leg,
+    id: String(leg.id || `leg-${index + 1}`),
+    gameId: leg.gameId ? String(leg.gameId) : null,
+    playerId: leg.playerId ? String(leg.playerId) : null,
+    market: leg.market ? String(leg.market) : null,
+    side: leg.side ? String(leg.side) : null,
+    line: finite(leg.line),
+    odds: finite(leg.odds),
+    modelProbability: finite(leg.modelProbability ?? leg.probability),
+    edge: finite(leg.edge),
+    expectedValue: finite(leg.expectedValue),
+    stale: Boolean(leg.stale),
+  };
+}
+
+function rejectionReasons(leg, limits) {
+  if (!leg.gameId) return ['missing-game'];
+  if (leg.stale) return ['stale-market'];
+  if (leg.odds === null || leg.odds <= 1) return ['missing-price'];
+  if (leg.modelProbability === null || leg.modelProbability < limits.minProbability) return ['probability-below-floor'];
+  if (leg.edge === null || leg.edge < limits.minEdge) return ['edge-below-floor'];
+  if (leg.expectedValue === null || leg.expectedValue < limits.minExpectedValue) return ['expected-value-below-floor'];
+  return [];
+}
+
+function sortLegs(left, right) {
+  return (right.edge ?? -Infinity) - (left.edge ?? -Infinity)
+    || (right.expectedValue ?? -Infinity) - (left.expectedValue ?? -Infinity)
+    || (right.modelProbability ?? -Infinity) - (left.modelProbability ?? -Infinity)
+    || String(left.gameId).localeCompare(String(right.gameId))
+    || String(left.playerId).localeCompare(String(right.playerId))
+    || String(left.id).localeCompare(String(right.id));
+}
+
+function distinctPlayerLegs(legs, maxPerPlayer) {
+  const counts = new Map();
+  return legs.filter(leg => {
+    const key = leg.playerId || `leg:${leg.id}`;
+    const count = counts.get(key) || 0;
+    if (count >= maxPerPlayer) return false;
+    counts.set(key, count + 1);
+    return true;
+  });
+}
+
+function buildTicketPlan(rawLegs, options = {}) {
+  if (!Array.isArray(rawLegs) || !rawLegs.length) throw new Error('at least one leg is required');
+  if (rawLegs.length > 100) throw new Error('at most 100 legs are supported');
+  const limits = {
+    ...DEFAULT_TICKET_LIMITS,
+    maxLegs: boundedInteger(options.maxLegs, DEFAULT_TICKET_LIMITS.maxLegs, 2, 3),
+    maxMultiLegs: boundedInteger(options.maxMultiLegs, DEFAULT_TICKET_LIMITS.maxMultiLegs, 2, 3),
+    maxSameGameLegs: boundedInteger(options.maxSameGameLegs, DEFAULT_TICKET_LIMITS.maxSameGameLegs, 2, 3),
+    maxPerPlayer: boundedInteger(options.maxPerPlayer, DEFAULT_TICKET_LIMITS.maxPerPlayer, 1, 3),
+    maxSingles: boundedInteger(options.maxSingles, DEFAULT_TICKET_LIMITS.maxSingles, 1, 50),
+    minProbability: finite(options.minProbability) ?? DEFAULT_TICKET_LIMITS.minProbability,
+    minEdge: finite(options.minEdge) ?? DEFAULT_TICKET_LIMITS.minEdge,
+    minExpectedValue: finite(options.minExpectedValue) ?? DEFAULT_TICKET_LIMITS.minExpectedValue,
+  };
+  const normalized = rawLegs.map(normalizeLeg);
+  const ids = new Set();
+  const eligible = [];
+  const rejected = [];
+  for (const [index, leg] of normalized.entries()) {
+    if (ids.has(leg.id)) {
+      rejected.push({...leg, reasons: ['duplicate-id']});
+      continue;
+    }
+    ids.add(leg.id);
+    const reasons = rejectionReasons(leg, limits);
+    if (reasons.length) rejected.push({...leg, reasons});
+    else eligible.push(leg);
+  }
+  eligible.sort(sortLegs);
+  rejected.sort((left, right) => String(left.id).localeCompare(String(right.id)));
+
+  const singles = distinctPlayerLegs(eligible, limits.maxPerPlayer).slice(0, limits.maxSingles);
+  const byGame = new Map();
+  for (const leg of eligible) {
+    if (!byGame.has(leg.gameId)) byGame.set(leg.gameId, []);
+    byGame.get(leg.gameId).push(leg);
+  }
+  const sameGameMultis = [...byGame.entries()]
+    .map(([gameId, gameLegs]) => ({gameId, legs: distinctPlayerLegs(gameLegs, limits.maxPerPlayer).slice(0, limits.maxSameGameLegs)}))
+    .filter(group => group.legs.length >= 2)
+    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)));
+
+  const multiLegs = [];
+  const gamesUsed = new Set();
+  for (const leg of distinctPlayerLegs(eligible, limits.maxPerPlayer)) {
+    if (gamesUsed.has(leg.gameId)) continue;
+    gamesUsed.add(leg.gameId);
+    multiLegs.push(leg);
+    if (multiLegs.length >= Math.min(limits.maxLegs, limits.maxMultiLegs)) break;
+  }
+  const shortLegs = distinctPlayerLegs(eligible, limits.maxPerPlayer).filter((leg, index, list) => {
+    const firstForGame = list.findIndex(candidate => candidate.gameId === leg.gameId);
+    return firstForGame === index;
+  });
+  const twoLegs = shortLegs.slice(0, 2);
+  const threeLegs = shortLegs.slice(0, 3);
+  return {
+    limits,
+    eligible,
+    rejected,
+    singles,
+    sameGameMultis,
+    multiGame: {legs: multiLegs, gameCount: new Set(multiLegs.map(leg => leg.gameId)).size},
+    shortCombos: {
+      twoLeg: {legs: twoLegs, gameCount: new Set(twoLegs.map(leg => leg.gameId)).size},
+      threeLeg: {legs: threeLegs, gameCount: new Set(threeLegs.map(leg => leg.gameId)).size},
+    },
+    risk: {mode: 'flat-stake-research', singlesFirst: true, maxComboLegs: 3, recommendedSingles: singles.length},
+  };
+}
+
+module.exports = {DEFAULT_TICKET_LIMITS, buildTicketPlan};
+

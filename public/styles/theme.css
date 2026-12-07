@@ -1,0 +1,39 @@
+/* Design tokens for Player Stat Lab. Spec: docs/superpowers/specs/2026-11-25-ui-redesign-design.md, section 4.
+   Light values are the default. Dark values apply when the OS asks for dark (unless data-theme="light") or when data-theme="dark" is set. */
+:root{
+  --page:#FAF9F5; --surface:#FFFFFF; --surface-2:#F0EEE6; --row-sel:#F5F4ED;
+  --line:#E8E6DC; --line-strong:#DEDCD1;
+  --text:#141413; --text-2:#5E5D59;
+  --hero:#141413; --hero-text:#FFFFFF;
+  --primary:#D97757; --secondary:#6A9BCC; --tertiary:#788C5D; --accent:#C46686;
+  --oat:#E3DACC; --cactus:#BCD1CA; --text-on-hue:#141413;
+  /* Heat ramp, all greens: lite green (bottom third of a column), green (middle third), dark green (top third). Spec 4.3. Same in both modes. */
+  --heat-low:#C9D1BE; --heat-mid:#788C5D; --heat-high:#4F6234; --heat-low-text:#141413; --heat-high-text:#FFFFFF;
+  --primary-text:#A4482B; --tertiary-text:#4F6234; --accent-text:#953A5E;
+  /* Legacy names read by the existing JavaScript (COLORS in index.html). Remove once that code uses the new names. */
+  --s1:var(--primary); --s2:var(--secondary); --s3:var(--tertiary);
+  --display:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --body:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --page:#141413; --surface:#1F1E1D; --surface-2:#262624; --row-sel:#262624;
+    --line:#30302E; --line-strong:#3D3D3A;
+    --text:#FFFFFF; --text-2:#A8A8A8;
+    --hero:#262624; --hero-text:#FFFFFF;
+    --primary-text:#E38A6A; --tertiary-text:#B4C78F; --accent-text:#EC9FBB;
+    --heat-low:#C9D1BE; --heat-mid:#788C5D; --heat-high:#4F6234; --heat-low-text:#141413; --heat-high-text:#FFFFFF;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --page:#141413; --surface:#1F1E1D; --surface-2:#262624; --row-sel:#262624;
+  --line:#30302E; --line-strong:#3D3D3A;
+  --text:#FFFFFF; --text-2:#A8A8A8;
+  --hero:#262624; --hero-text:#FFFFFF;
+  --primary-text:#E38A6A; --tertiary-text:#B4C78F; --accent-text:#EC9FBB;
+  --heat-low:#C9D1BE; --heat-mid:#788C5D; --heat-high:#4F6234; --heat-low-text:#141413; --heat-high-text:#FFFFFF;
+  color-scheme:dark;
+}

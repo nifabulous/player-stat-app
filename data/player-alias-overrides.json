@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "aliases": [
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5107199",
+      "season": "2026/27",
+      "canonicalPlayerId": "b39f4fc7-42ed-4f19-b54f-df4485b6bc3d",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/5107199/daniss-jenkins"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5239561",
+      "season": "2026/27",
+      "canonicalPlayerId": "5cf0fc37-078a-4825-b682-9cf8c046e9ff"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4433134",
+      "season": "2026/27",
+      "canonicalPlayerId": "79cef7e0-990e-450d-bd20-5444ea69afc3"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4870562",
+      "season": "2026/27",
+      "canonicalPlayerId": "47681544-e886-4685-b58c-f308d3fc3813"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4592435",
+      "season": "2026/27",
+      "canonicalPlayerId": "bab9c7ce-fa36-4c25-90f7-ca07001e70e7"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4873138",
+      "season": "2026/27",
+      "canonicalPlayerId": "042dd82d-bdf6-462b-a9f2-d18f422804f1",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4873138/ace-bailey"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4592492",
+      "season": "2026/27",
+      "canonicalPlayerId": "75a4a9ef-6144-410c-befc-4f324f036ef0",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4592492/bones-hyland"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "3133602",
+      "season": "2026/27",
+      "canonicalPlayerId": "b7c602aa-f25d-44c7-a2ea-9326149edc0b",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/3133602/svi-mykhailiuk"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5160992",
+      "season": "2026/27",
+      "canonicalPlayerId": "b389db54-ea7f-4092-a34f-eea719f603e4",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/5160992/alex-sarr"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4845374",
+      "season": "2026/27",
+      "canonicalPlayerId": "68db05f6-d4f2-4054-a482-e3393f00045e",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4845374/bub-carrington"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5124612",
+      "season": "2026/27",
+      "canonicalPlayerId": "aaf79e59-90d7-434e-a438-e3bef94e8ad0",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/5124612/vj-edgecombe"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "3934719",
+      "season": "2026/27",
+      "canonicalPlayerId": "07fae486-80be-4b7f-a31d-b8dfd9ddd286",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/3934719/og-anunoby"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4277919",
+      "season": "2026/27",
+      "canonicalPlayerId": "761c8e3b-aae3-4492-a882-d3f2c29677fe",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4277919/mo-bamba"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5105550",
+      "season": "2026/27",
+      "canonicalPlayerId": "463f5a71-0a85-409e-9f0e-ab37f21a8dbf",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/5105550/gg-jackson"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4397251",
+      "season": "2026/27",
+      "canonicalPlayerId": "761e96dc-de99-4e3d-9b4f-e1e7c2d46b8e",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4397251/ron-harper-jr"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4278067",
+      "season": "2026/27",
+      "canonicalPlayerId": "c3095421-798a-426e-8d36-3811e94b77ad",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4278067/nic-claxton"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "4592714",
+      "season": "2026/27",
+      "canonicalPlayerId": "a1fac822-5ea3-4b85-9bf7-21bd6da6d1de",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/4592714/pat-spencer"
+    },
+    {
+      "provider": "espn-schedule",
+      "providerPlayerId": "5108024",
+      "season": "2026/27",
+      "canonicalPlayerId": "c4066db3-2e64-40fd-8eed-1cf07037928c",
+      "sourceUrl": "https://www.espn.com/nba/player/_/id/5108024/yanic-niederhauser"
+    }
+  ]
+}
