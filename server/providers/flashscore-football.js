@@ -1,6 +1,7 @@
 'use strict';
 
 const {fetchWithTimeout} = require('./fetch-utils');
+const {parseFlashscoreTeamStats} = require('../football-team-stats');
 
 // Flashscore's public tournament pages expose a compact results feed. Finished
 // events also have a player-match-stat GraphQL feed. This adapter deliberately
@@ -416,6 +417,7 @@ async function fetchFlashscoreFootballCompetition({
   for (const event of events) for (const team of event.teams) teamsById.set(stableTeamId(team.id), {id: stableTeamId(team.id), name: team.name});
   const matches = await mapWithConcurrency(events, matchConcurrency, async (event, index) => {
     let lines = [];
+    let teamStats;
     let lineups;
     let lineupsObservedAt;
     if (includePlayerStats && event.status === 'finished') {
@@ -423,12 +425,22 @@ async function fetchFlashscoreFootballCompetition({
       const reusable = existing?.lines?.length > 0 && (!refreshAfter || String(event.date) < String(refreshAfter));
       if (reusable) {
         lines = existing.lines;
+        teamStats = existing.teamStats;
       } else {
         const settingsUrl = `${GRAPHQL_HOST}/pq_graphql?_hash=epmsse&eventId=${encodeURIComponent(event.id)}&projectId=2`;
         const statsUrl = `${GRAPHQL_HOST}/pq_graphql?_hash=epmsd&eventId=${encodeURIComponent(event.id)}&providerId=7`;
+        const teamStatsUrl = `${FEED_HOST}/2/x/feed/df_st_1_${encodeURIComponent(event.id)}`;
         try {
-          const [settings, stats] = await Promise.all([fetchJson(settingsUrl, fetchImpl), fetchJson(statsUrl, fetchImpl)]);
+          const [settings, stats, rawTeamStats] = await Promise.all([
+            fetchJson(settingsUrl, fetchImpl),
+            fetchJson(statsUrl, fetchImpl),
+            fetchText(teamStatsUrl, fetchImpl).catch(err => {
+              if (err?.status === 403 || err?.status === 429) throw err;
+              return null;
+            }),
+          ]);
           lines = parseFlashscorePlayerStats(settings, stats);
+          teamStats = rawTeamStats ? parseFlashscoreTeamStats(rawTeamStats) : undefined;
         } catch (error) {
           if (error?.status === 403 || error?.status === 429) throw error;
           // Keep the score and fixture even if a provider has not published its
@@ -461,6 +473,7 @@ async function fetchFlashscoreFootballCompetition({
       kickoffTime: event.kickoffTime,
       teams: event.teams.map(team => stableTeamId(team.id)),
       lines,
+      ...(teamStats ? {teamStats} : {}),
       ...(lineups ? {lineups, lineupsObservedAt} : {}),
       status: event.status,
       score: event.score,

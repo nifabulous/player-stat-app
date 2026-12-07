@@ -2,169 +2,61 @@
 
 const crypto = require('node:crypto');
 const {competitionId: lookupCompetitionId, normalizeSeason} = require('./football-normalize');
-const {getUpcomingFootballAvailability} = require('./football-availability');
+const {getTeamMatchAvailability} = require('./football-availability');
 const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
+const {
+  DEFAULT_WINDOW, DIXON_COLES_RHO,
+  number, round, dateValue, matchTime, poisson, negativeBinomialPmf,
+  teamSummary, leagueSummary, expectedGoals, expectedRatePair,
+  marketProbabilities, goalLineProbabilities, overUnderFromPmf,
+} = require('./football-model');
 
 const MODEL_NAME = 'football-poisson-form';
-const MODEL_VERSION = '1.1';
-const DEFAULT_WINDOW = 8;
-const MAX_GOALS = 12;
+const MODEL_VERSION = '2.0';
 const DEFAULT_ODDS_MAX_AGE_HOURS = 36;
 
-function number(value, fallback = null) {
-  if (value === null || value === undefined || value === '') return fallback;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function round(value, digits = 4) {
-  if (value === null || value === undefined || value === '') return null;
-  return Number.isFinite(Number(value)) ? Number(Number(value).toFixed(digits)) : null;
-}
-
-function dateValue(value, fallback = null) {
-  const parsed = Date.parse(String(value || ''));
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function matchTime(row) {
-  const time = dateValue(row.kickoffTime);
-  if (time !== null) return time;
-  const date = dateValue(row.matchDate || row.date);
-  return date === null ? null : Date.parse(`${new Date(date).toISOString().slice(0, 10)}T12:00:00.000Z`);
-}
-
-function poisson(lambda, goals) {
-  let factorial = 1;
-  for (let index = 2; index <= goals; index += 1) factorial *= index;
-  return Math.exp(-lambda) * (lambda ** goals) / factorial;
-}
-
-function normalizeDistribution(lambda) {
-  const values = Array.from({length: MAX_GOALS + 1}, (_, goals) => poisson(lambda, goals));
-  const total = values.reduce((sum, value) => sum + value, 0);
-  return values.map(value => value / (total || 1));
-}
-
-function teamSummary(matches, teamId, cutoff, windowSize) {
-  const eligible = matches.filter(row => {
-    const time = matchTime(row);
-    return time !== null && time < cutoff && row.status === 'finished'
-      && (row.homeTeamId === teamId || row.awayTeamId === teamId);
-  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-windowSize);
-  let goalsFor = 0;
-  let goalsAgainst = 0;
-  let homeMatches = 0;
-  let awayMatches = 0;
-  let homeFor = 0;
-  let homeAgainst = 0;
-  let awayFor = 0;
-  let awayAgainst = 0;
-  for (const row of eligible) {
-    const isHome = row.homeTeamId === teamId;
-    const scored = isHome ? row.homeScore : row.awayScore;
-    const conceded = isHome ? row.awayScore : row.homeScore;
-    if (!Number.isFinite(Number(scored)) || !Number.isFinite(Number(conceded))) continue;
-    goalsFor += Number(scored);
-    goalsAgainst += Number(conceded);
-    if (isHome) {
-      homeMatches += 1;
-      homeFor += Number(scored);
-      homeAgainst += Number(conceded);
-    } else {
-      awayMatches += 1;
-      awayFor += Number(scored);
-      awayAgainst += Number(conceded);
+function loadTeamStatsByMatch(db, matchIds) {
+  const map = new Map();
+  if (!matchIds.length) return map;
+  const rows = db.prepare(`SELECT match_id AS matchId, team_id AS teamId, corners, yellow_cards AS yellowCards,
+      red_cards AS redCards, xg
+    FROM football_match_team_stats
+    WHERE match_id IN (${matchIds.map(() => '?').join(',')})
+    ORDER BY CASE source WHEN 'flashscore' THEN 0 WHEN 'football-data.co.uk' THEN 1 WHEN 'fbref' THEN 2 ELSE 3 END, source`)
+    .all(...matchIds);
+  for (const row of rows) {
+    const key = `${row.matchId}|${row.teamId}`;
+    const existing = map.get(key) || {corners: null, cards: null, xg: null};
+    if (existing.corners === null && row.corners !== null && row.corners !== undefined) existing.corners = Number(row.corners);
+    if (existing.cards === null && row.yellowCards !== null && row.yellowCards !== undefined) {
+      existing.cards = Number(row.yellowCards) + Number(row.redCards ?? 0);
     }
+    if (existing.xg === null && row.xg !== null && row.xg !== undefined) existing.xg = Number(row.xg);
+    map.set(key, existing);
   }
-  return {
-    matches: eligible.length,
-    goalsFor,
-    goalsAgainst,
-    homeMatches,
-    homeFor,
-    homeAgainst,
-    awayMatches,
-    awayFor,
-    awayAgainst,
-  };
-}
-
-function leagueSummary(matches, cutoff, windowSize) {
-  const eligible = matches.filter(row => {
-    const time = matchTime(row);
-    return time !== null && time < cutoff && row.status === 'finished'
-      && Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore));
-  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-Math.max(20, windowSize * 20));
-  if (!eligible.length) return {matches: 0, homeGoals: 1.35, awayGoals: 1.1};
-  return {
-    matches: eligible.length,
-    homeGoals: eligible.reduce((sum, row) => sum + Number(row.homeScore), 0) / eligible.length,
-    awayGoals: eligible.reduce((sum, row) => sum + Number(row.awayScore), 0) / eligible.length,
-  };
-}
-
-function shrink(value, sample, prior, strength = 5) {
-  const weight = sample / (sample + strength);
-  return weight * value + (1 - weight) * prior;
-}
-
-function expectedGoals({home, away, longHome = home, longAway = away, league}) {
-  const calculate = (homeSummary, awaySummary) => {
-    const homeFor = homeSummary.homeMatches ? homeSummary.homeFor / homeSummary.homeMatches : homeSummary.matches ? homeSummary.goalsFor / homeSummary.matches : league.homeGoals;
-    const homeAgainst = homeSummary.homeMatches ? homeSummary.homeAgainst / homeSummary.homeMatches : homeSummary.matches ? homeSummary.goalsAgainst / homeSummary.matches : league.awayGoals;
-    const awayFor = awaySummary.awayMatches ? awaySummary.awayFor / awaySummary.awayMatches : awaySummary.matches ? awaySummary.goalsFor / awaySummary.matches : league.awayGoals;
-    const awayAgainst = awaySummary.awayMatches ? awaySummary.awayAgainst / awaySummary.awayMatches : awaySummary.matches ? awaySummary.goalsAgainst / awaySummary.matches : league.homeGoals;
-    const homeAttack = shrink(homeFor, homeSummary.homeMatches || homeSummary.matches, league.homeGoals);
-    const homeDefence = shrink(homeAgainst, homeSummary.homeMatches || homeSummary.matches, league.awayGoals);
-    const awayAttack = shrink(awayFor, awaySummary.awayMatches || awaySummary.matches, league.awayGoals);
-    const awayDefence = shrink(awayAgainst, awaySummary.awayMatches || awaySummary.matches, league.homeGoals);
-    return {
-      home: league.homeGoals * (homeAttack / Math.max(0.05, league.homeGoals)) * (awayDefence / Math.max(0.05, league.homeGoals)),
-      away: league.awayGoals * (awayAttack / Math.max(0.05, league.awayGoals)) * (homeDefence / Math.max(0.05, league.awayGoals)),
-    };
-  };
-  const recent = calculate(home, away);
-  const long = calculate(longHome, longAway);
-  const blend = (recentValue, longValue) => Math.min(4.5, Math.max(0.15, 0.6 * recentValue + 0.4 * longValue));
-  const homeLambda = blend(recent.home, long.home);
-  const awayLambda = blend(recent.away, long.away);
-  return {home: round(homeLambda), away: round(awayLambda), total: round(homeLambda + awayLambda)};
-}
-
-function marketProbabilities(expected) {
-  const home = normalizeDistribution(expected.home);
-  const away = normalizeDistribution(expected.away);
-  let homeWin = 0;
-  let draw = 0;
-  let awayWin = 0;
-  let over25 = 0;
-  let bttsYes = 0;
-  for (let homeGoals = 0; homeGoals <= MAX_GOALS; homeGoals += 1) {
-    for (let awayGoals = 0; awayGoals <= MAX_GOALS; awayGoals += 1) {
-      const probability = home[homeGoals] * away[awayGoals];
-      if (homeGoals > awayGoals) homeWin += probability;
-      else if (homeGoals === awayGoals) draw += probability;
-      else awayWin += probability;
-      if (homeGoals + awayGoals >= 3) over25 += probability;
-      if (homeGoals > 0 && awayGoals > 0) bttsYes += probability;
-    }
-  }
-  return {
-    homeWin: round(homeWin), draw: round(draw), awayWin: round(awayWin),
-    over25: round(over25), under25: round(1 - over25), bttsYes: round(bttsYes), bttsNo: round(1 - bttsYes),
-  };
+  return map;
 }
 
 function loadMatches(db, {competition, season}) {
   const competitionKey = lookupCompetitionId(competition);
   const normalized = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: season});
-  return db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
+  const matches = db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
       m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.home_score AS homeScore, m.away_score AS awayScore,
       home.name AS homeTeamName, away.name AS awayTeamName
     FROM football_matches m JOIN football_seasons s ON s.id = m.season_id
       JOIN football_teams home ON home.id = m.home_team_id JOIN football_teams away ON away.id = m.away_team_id
     WHERE s.competition_id = ? AND s.label = ? ORDER BY COALESCE(m.kickoff_time, m.match_date), m.id`).all(competitionKey, normalized.label);
+  const stats = loadTeamStatsByMatch(db, matches.filter(m => m.status === 'finished').map(m => m.id));
+  return matches.map(match => {
+    const h = stats.get(`${match.id}|${match.homeTeamId}`);
+    const a = stats.get(`${match.id}|${match.awayTeamId}`);
+    return {
+      ...match,
+      homeXg: h?.xg ?? null, awayXg: a?.xg ?? null,
+      homeCorners: h?.corners ?? null, awayCorners: a?.corners ?? null,
+      homeCards: h?.cards ?? null, awayCards: a?.cards ?? null,
+    };
+  });
 }
 
 function marketOdds(db, matchId, cutoffAt, {maxAgeHours = DEFAULT_ODDS_MAX_AGE_HOURS} = {}) {
@@ -239,25 +131,16 @@ function selectExclusiveFootballRecommendations(recommendations, {minEdge = 0.05
   return rows;
 }
 
-function availabilitySummary(db, {teamId, season = '2026/27', cutoffAt} = {}) {
-  const unknown = {source: null, capturedAt: null, stale: true, players: 0, available: 0, questionable: 0, out: 0,
-    unknown: 0, chanceOfPlaying: null, status: 'unknown'};
-  if (!teamId) return unknown;
-  try {
-    const result = getUpcomingFootballAvailability(db, {seasonLabel: season, cutoffAt, now: cutoffAt, teamIds: [teamId]});
-    const players = Array.isArray(result.players) ? result.players : [];
-    const chances = players.map(player => number(player.chanceOfPlaying)).filter(value => value !== null);
-    const status = !players.length ? 'unknown' : result.freshness.stale ? 'stale' : players.some(player => player.status === 'out') ? 'out-risk' : 'tracked';
-    return {
-      source: result.source, capturedAt: result.capturedAt, stale: result.freshness.stale,
-      players: result.coverage.players, available: result.coverage.available, questionable: result.coverage.questionable,
-      out: result.coverage.out, unknown: result.coverage.unknown,
-      chanceOfPlaying: chances.length ? round(chances.reduce((sum, value) => sum + value, 0) / chances.length) : null,
-      status,
-    };
-  } catch {
-    return unknown;
-  }
+function availabilitySummary(db, {matchId = null, teamId, season = '2026/27', cutoffAt} = {}) {
+  return getTeamMatchAvailability(db, {matchId, teamId, seasonLabel: season, cutoffAt: cutoffAt || new Date().toISOString()});
+}
+
+function availabilityGoalFactor(summary) {
+  if (!summary || summary.status === 'unknown') return 1;
+  const penalty = Math.min(0.08, (summary.missingRegularStarters || 0) * 0.025
+    + (summary.suspendedCount || 0) * 0.025
+    + (summary.stale ? 0 : Math.min(4, summary.out || 0) * 0.005));
+  return round(1 - penalty, 4);
 }
 
 function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = {}) {
@@ -269,13 +152,29 @@ function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = 
   const longWindow = Math.max(window * 3, window + 8);
   const longHome = teamSummary(matches, match.homeTeamId, cutoff, longWindow);
   const longAway = teamSummary(matches, match.awayTeamId, cutoff, longWindow);
-  const expected = expectedGoals({home, away, longHome, longAway, league});
-  const probabilities = marketProbabilities(expected);
-  const odds = marketOdds(db, match.id, cutoffAt);
   const availability = {
-    home: availabilitySummary(db, {teamId: match.homeTeamId, season: match.season || '2026/27', cutoffAt}),
-    away: availabilitySummary(db, {teamId: match.awayTeamId, season: match.season || '2026/27', cutoffAt}),
+    home: availabilitySummary(db, {matchId: match.id, teamId: match.homeTeamId, season: match.season || '2026/27', cutoffAt}),
+    away: availabilitySummary(db, {matchId: match.id, teamId: match.awayTeamId, season: match.season || '2026/27', cutoffAt}),
   };
+  const availabilityFactor = {
+    home: availabilityGoalFactor(availability.home),
+    away: availabilityGoalFactor(availability.away),
+  };
+  const expected = expectedGoals({home, away, longHome, longAway, league, availabilityFactor});
+  const expectedCorners = league.cornersMatches >= 2 ? expectedRatePair({
+    home, away, longHome, longAway,
+    leagueHome: league.homeCorners, leagueAway: league.awayCorners,
+    countKey: 'cornersMatches', weightKey: 'weightedCornersMatches',
+    forKey: 'cornersFor', againstKey: 'cornersAgainst', minValue: 1, maxValue: 12,
+  }) : null;
+  const expectedCards = league.cardsMatches >= 2 ? expectedRatePair({
+    home, away, longHome, longAway,
+    leagueHome: league.homeCards, leagueAway: league.awayCards,
+    countKey: 'cardsMatches', weightKey: 'weightedCardsMatches',
+    forKey: 'cardsFor', againstKey: 'cardsAgainst', minValue: 0.4, maxValue: 6,
+  }) : null;
+  const probabilities = marketProbabilities(expected, {rho: DIXON_COLES_RHO});
+  const odds = marketOdds(db, match.id, cutoffAt);
   const fair1x2 = normalizeThreeWayOdds(odds.result.home, odds.result.draw, odds.result.away);
   const fairTotal25 = normalizeTwoWayOdds(odds.total25.over, odds.total25.under);
   const recommendations = selectExclusiveFootballRecommendations([
@@ -286,14 +185,16 @@ function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = 
     recommendation('total25', 'under', probabilities.under25, odds.total25.under, fairTotal25?.underProbability),
   ]);
   return {
-    model: {name: MODEL_NAME, version: MODEL_VERSION},
+    model: {name: MODEL_NAME, version: MODEL_VERSION, rho: DIXON_COLES_RHO, xgUsed: expected.xgUsed},
     fixture: {id: match.id, scheduledAt: match.kickoffTime || match.matchDate, homeTeamId: match.homeTeamId,
       awayTeamId: match.awayTeamId, homeTeamName: match.homeTeamName, awayTeamName: match.awayTeamName},
     expectedGoals: expected,
+    ...(expectedCorners ? {expectedCorners} : {}),
+    ...(expectedCards ? {expectedCards} : {}),
     probabilities,
     marketOdds: odds,
     recommendations,
-    features: {cutoffAt: new Date(cutoff).toISOString(), window, longWindow, league, home, away, longHome, longAway, availability},
+    features: {cutoffAt: new Date(cutoff).toISOString(), window, longWindow, league, home, away, longHome, longAway, availability, availabilityFactor},
   };
 }
 
@@ -505,6 +406,7 @@ function listFootballPredictions(db, {competition = null, season = null, runId =
   };
 }
 
-module.exports = {MODEL_NAME, MODEL_VERSION, poisson, marketProbabilities, availabilitySummary, forecastFootballMatch,
+module.exports = {MODEL_NAME, MODEL_VERSION, poisson, marketProbabilities, goalLineProbabilities,
+  overUnderFromPmf, negativeBinomialPmf, loadMatches, availabilitySummary, forecastFootballMatch,
   selectExclusiveFootballRecommendations, footballProbabilityCalibration,
   generateFootballPredictions, settleFootballPredictions, evaluateFootballPredictions, listFootballPredictions};

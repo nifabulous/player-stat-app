@@ -36,7 +36,7 @@ test('football prediction routes expose persisted forecasts and evaluation', asy
     assert.equal(body.predictions[0].forecast.probabilities.homeWin > 0, true);
     const evaluation = await fetch(`${base}/api/football/predictions/evaluation?competition=Premier%20League&season=2026%2F27`);
     assert.equal(evaluation.status, 200);
-    assert.equal((await evaluation.json()).totals.predictions, 2);
+    assert.equal((await evaluation.json()).totals.predictions, 1);
     assert.equal((await fetch(`${base}/api/football/predictions?competition=Unknown`)).status, 400);
   } finally {
     await new Promise(resolve => server.close(resolve));

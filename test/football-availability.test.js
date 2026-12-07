@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
-const {getUpcomingFootballAvailability, getConfirmedFootballLineup} = require('../server/football-availability');
+const {getUpcomingFootballAvailability, getConfirmedFootballLineup, getTeamMatchAvailability} = require('../server/football-availability');
 
 function fixtureDb() {
   const db = openDb(':memory:');
@@ -94,5 +94,33 @@ test('confirmed football lineup exposes source, capture time, and roles at a poi
   assert.equal(result.observedAt, '2026-11-20T14:00:00.000Z');
   assert.deepEqual(result.teams.home.starters.map(player => player.playerId), ['player-1']);
   assert.deepEqual(result.teams.away.starters, []);
+  db.close();
+});
+
+test('multi-league team availability detects confirmed lineups and recent red-card suspensions without FPL', () => {
+  const db = openDb(':memory:');
+  const {importSourceSeason} = require('../server/football-linking');
+  importSourceSeason(db, {
+    source: 'flashscore', competition: 'La Liga', seasonLabel: '2026/27',
+    matches: [
+      {sourceMatchId: 'll-1', date: '2026-11-29', kickoffTime: '2026-11-29T18:00:00.000Z', status: 'finished',
+        home: {sourceTeamId: 'll-home', name: 'Home CF', score: 1}, away: {sourceTeamId: 'll-away', name: 'Away CF', score: 0},
+        lines: [{sourcePlayerId: 'll-p1', sourceTeamId: 'll-home', name: 'Red Carded', minutes: 60, stats: {red_cards: 1, yellow_cards: 0}}]},
+      {sourceMatchId: 'll-2', date: '2026-12-06', kickoffTime: '2026-12-06T18:00:00.000Z', status: 'scheduled',
+        home: {sourceTeamId: 'll-home', name: 'Home CF'}, away: {sourceTeamId: 'll-away', name: 'Away CF'},
+        lineups: [{sourcePlayerId: 'll-p2', sourceTeamId: 'll-home', name: 'Starter Two', role: 'starter'}],
+        lineupsObservedAt: '2026-12-06T17:00:00.000Z'},
+    ],
+  }, {now: () => '2026-12-06T17:15:00.000Z'});
+  const upcoming = db.prepare("SELECT id, home_team_id AS homeTeamId FROM football_matches WHERE status = 'scheduled'").get();
+  const preLineup = getTeamMatchAvailability(db, {matchId: upcoming.id, teamId: upcoming.homeTeamId, seasonLabel: '2026/27', cutoffAt: '2026-12-06T15:00:00.000Z'});
+  assert.equal(preLineup.status, 'suspension-risk');
+  assert.equal(preLineup.suspendedCount, 1);
+  assert.equal(preLineup.lineupConfirmed, false);
+
+  const postLineup = getTeamMatchAvailability(db, {matchId: upcoming.id, teamId: upcoming.homeTeamId, seasonLabel: '2026/27', cutoffAt: '2026-12-06T17:15:00.000Z'});
+  assert.equal(postLineup.status, 'lineup-confirmed');
+  assert.equal(postLineup.lineupConfirmed, true);
+  assert.equal(postLineup.suspendedCount, 1);
   db.close();
 });

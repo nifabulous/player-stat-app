@@ -105,7 +105,8 @@ test('football forecast exposes a longer-history blend and bounds extreme expect
     FROM football_matches m JOIN football_teams h ON h.id = m.home_team_id JOIN football_teams a ON a.id = m.away_team_id
     WHERE m.status = 'scheduled' LIMIT 1`).get();
   const forecast = forecastFootballMatch(db, match, {cutoffAt: NOW, window: 8});
-  assert.equal(forecast.model.version, '1.1');
+  assert.equal(forecast.model.version, '2.0');
+  assert.equal(forecast.model.rho, -0.1);
   assert.equal(forecast.features.longWindow, 24);
   assert.ok(forecast.expectedGoals.home >= 0.15 && forecast.expectedGoals.home <= 4.5);
   assert.ok(forecast.expectedGoals.away >= 0.15 && forecast.expectedGoals.away <= 4.5);
@@ -185,5 +186,28 @@ test('football forecast rejects stale match odds older than 36 hours from trigge
   const forecast = forecastFootballMatch(db, match, {cutoffAt: NOW});
   assert.equal(forecast.marketOdds.stale, true);
   assert.equal(forecast.recommendations.some(item => item.recommended), false);
+  db.close();
+});
+
+test('football v2.0 uses Dixon-Coles draw correlation, xG from team stats, and projects corners/cards', () => {
+  const db = openDb(':memory:');
+  importFixture(db);
+  const finished = db.prepare(`SELECT id, home_team_id AS homeTeamId, away_team_id AS awayTeamId
+    FROM football_matches WHERE status = 'finished' ORDER BY match_date`).all();
+  const insertStats = db.prepare(`INSERT INTO football_match_team_stats
+    (match_id, team_id, source, shots, shots_on_target, corners, fouls, yellow_cards, red_cards, xg)
+    VALUES (?, ?, 'flashscore', 12, 5, ?, 10, ?, 0, ?)`);
+  for (const row of finished) {
+    insertStats.run(row.id, row.homeTeamId, 7, 2, 1.9);
+    insertStats.run(row.id, row.awayTeamId, 4, 3, 0.8);
+  }
+  const match = db.prepare(`SELECT m.id, m.kickoff_time AS kickoffTime, m.home_team_id AS homeTeamId,
+      m.away_team_id AS awayTeamId, h.name AS homeTeamName, a.name AS awayTeamName
+    FROM football_matches m JOIN football_teams h ON h.id = m.home_team_id JOIN football_teams a ON a.id = m.away_team_id
+    WHERE m.status = 'scheduled' LIMIT 1`).get();
+  const forecast = forecastFootballMatch(db, match, {cutoffAt: NOW});
+  assert.equal(forecast.model.xgUsed, true);
+  assert.ok(forecast.expectedCorners.total > 5);
+  assert.ok(forecast.expectedCards.total > 2);
   db.close();
 });

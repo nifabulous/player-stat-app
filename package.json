@@ -22,6 +22,7 @@
     "import-flashscore-football": "node --disable-warning=ExperimentalWarning server/import-flashscore-football.js",
     "refresh-flashscore-football": "node --disable-warning=ExperimentalWarning server/refresh-flashscore-football.js",
     "backfill-flashscore-football": "node --disable-warning=ExperimentalWarning server/backfill-flashscore-football.js",
+    "backfill-football-team-stats": "node --disable-warning=ExperimentalWarning server/backfill-football-team-stats.js",
     "import-transfermarkt": "node --disable-warning=ExperimentalWarning server/import-transfermarkt.js",
     "snapshot-fpl-status": "node --disable-warning=ExperimentalWarning server/snapshot-fpl-status.js",
     "bridge-football-identities": "node --disable-warning=ExperimentalWarning server/football-identity-bridge.js",

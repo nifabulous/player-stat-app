@@ -10,6 +10,7 @@ const FAMILY_ALIASES = Object.freeze({
 const SUPPORTED_FAMILIES = Object.freeze([...new Set(Object.values(FAMILY_ALIASES))]);
 
 function finite(value) {
+  if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -22,6 +23,7 @@ function selectionFor(value) {
   const text = String(value || '').trim().toLowerCase();
   if (text === 'yes' || text === 'gg' || text.includes('btts yes')) return 'yes';
   if (text === 'no' || text === 'ng' || text.includes('btts no')) return 'no';
+  if (/^\d+\+$/.test(text)) return 'over';
   if (text.includes('over') || /^o(?:\s|\d)/.test(text)) return 'over';
   if (text.includes('under') || /^u(?:\s|\d)/.test(text)) return 'under';
   if (text === 'home' || text === '1') return 'home';
@@ -30,15 +32,38 @@ function selectionFor(value) {
   return null;
 }
 
+function effectiveLineForQuote(quote) {
+  const text = String(quote?.selection || '').trim();
+  const plus = text.match(/^(\d+)\+$/);
+  if (plus) return Number(plus[1]) - 0.5;
+  return finite(quote?.line);
+}
+
 function emptyFamily() {
   return {quoted: 0, settled: 0, skipped: 0, wins: 0, losses: 0, pushes: 0, hitRate: null, profit: 0, roi: null,
     clv: {count: 0, average: null}};
 }
 
 function statsForMatch(db, matchId) {
-  const rows = db.prepare(`SELECT team_id AS teamId, corners, yellow_cards AS yellowCards, red_cards AS redCards
-    FROM football_match_team_stats WHERE match_id = ? ORDER BY source, team_id`).all(matchId);
-  return new Map(rows.map(row => [row.teamId, row]));
+  const rows = db.prepare(`SELECT team_id AS teamId, source, shots, shots_on_target AS shotsOnTarget,
+      corners, fouls, yellow_cards AS yellowCards, red_cards AS redCards, xg
+    FROM football_match_team_stats
+    WHERE match_id = ?
+    ORDER BY CASE source
+      WHEN 'flashscore' THEN 0
+      WHEN 'football-data.co.uk' THEN 1
+      WHEN 'fbref' THEN 2
+      ELSE 3
+    END, source, team_id`).all(matchId);
+  const byTeam = new Map();
+  for (const row of rows) {
+    const existing = byTeam.get(row.teamId) || {teamId: row.teamId, shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null};
+    for (const key of ['shots', 'shotsOnTarget', 'corners', 'fouls', 'yellowCards', 'redCards', 'xg']) {
+      if (existing[key] === null && row[key] !== null && row[key] !== undefined) existing[key] = row[key];
+    }
+    byTeam.set(row.teamId, existing);
+  }
+  return byTeam;
 }
 
 function actualOutcome({family, selection, line, match, stats}) {
@@ -98,33 +123,38 @@ function listEvaluationQuotes(db, {competition = null, season = null, from = nul
     WHERE ${where.join(' AND ')} ORDER BY q.match_id, q.market, q.line, q.selection, q.captured_at, q.id`).all(...params);
 }
 
-function evaluateFootballMarketQuotes(db, {competition = null, season = null, from = null, to = null, market = null} = {}) {
+function evaluateFootballMarketQuotes(db, {competition = null, season = null, from = null, to = null, market = null, minEdge = 0.03, minProbability = 0.50} = {}) {
   const quotes = listEvaluationQuotes(db, {competition, season, from, to});
   const latest = new Map();
   const history = new Map();
   for (const quote of quotes) {
     const family = familyFor(quote); if (!family) continue;
-    const key = [quote.matchId, family, quote.line ?? '', selectionFor(quote.selection), quote.bookmaker || ''].join('|');
+    const effectiveLine = effectiveLineForQuote(quote);
+    const key = [quote.matchId, family, effectiveLine ?? '', selectionFor(quote.selection), quote.bookmaker || ''].join('|');
     const current = history.get(key) || {opening: quote, closing: quote};
     if (quote.capturedAt < current.opening.capturedAt) current.opening = quote;
     if (quote.capturedAt > current.closing.capturedAt) current.closing = quote;
     history.set(key, current);
-    latest.set(key, quote);
+    latest.set(key, {...quote, effectiveLine});
   }
   const families = {};
-    let quoted = 0; let settled = 0; let skipped = 0; let wins = 0; let pushes = 0; let profit = 0;
+  const settledEntries = [];
+  let quoted = 0; let settled = 0; let skipped = 0; let wins = 0; let pushes = 0; let profit = 0;
   for (const [key, quote] of latest) {
     const family = familyFor(quote); const selection = selectionFor(quote.selection);
     if (!families[family]) families[family] = emptyFamily();
     const summary = families[family]; summary.quoted += 1; quoted += 1;
     const match = quote;
-    const outcome = actualOutcome({family, selection, line: quote.line, match, stats: statsForMatch(db, quote.matchId)});
+    const outcome = actualOutcome({family, selection, line: quote.effectiveLine, match, stats: statsForMatch(db, quote.matchId)});
     const prices = history.get(key); const openingOdds = finite(prices?.opening?.odds); const closingOdds = finite(prices?.closing?.odds);
+    let clvValue = null;
     if (openingOdds !== null && closingOdds !== null && prices.opening !== prices.closing) {
-      summary.clv.count += 1; summary.clv.average = Number((((summary.clv.average || 0) * (summary.clv.count - 1) + openingOdds - closingOdds) / summary.clv.count).toFixed(4));
+      clvValue = Number((openingOdds - closingOdds).toFixed(4));
+      summary.clv.count += 1; summary.clv.average = Number((((summary.clv.average || 0) * (summary.clv.count - 1) + clvValue) / summary.clv.count).toFixed(4));
     }
     if (outcome.skip) { summary.skipped += 1; skipped += 1; continue; }
     settled += 1; summary.settled += 1;
+    settledEntries.push({quote, family, selection, line: quote.effectiveLine, outcome, clv: clvValue});
     if (outcome.push) { pushes += 1; summary.pushes += 1; continue; }
     if (outcome.win) { wins += 1; summary.wins += 1; const odds = finite(quote.odds); if (odds !== null) { profit += odds - 1; summary.profit += odds - 1; } }
     else { summary.losses += 1; profit -= 1; summary.profit -= 1; }
@@ -135,8 +165,17 @@ function evaluateFootballMarketQuotes(db, {competition = null, season = null, fr
     summary.roi = summary.settled ? Number((summary.profit / summary.settled).toFixed(4)) : null;
     if (summary.clv.count) summary.clv.average = Number(summary.clv.average.toFixed(4));
   }
+  const {evaluateModelSelectedQuotes} = require('./football-quote-model');
+  const modelBacktest = evaluateModelSelectedQuotes(db, settledEntries, {minEdge, minProbability});
+  for (const [family, modelSummary] of Object.entries(modelBacktest.families)) {
+    if (families[family]) families[family].modelSelected = modelSummary;
+  }
   const outputFamilies = market ? {[market]: families[market] || emptyFamily()} : families;
+  const outputModelFamilies = market
+    ? (modelBacktest.families[market] ? {[market]: modelBacktest.families[market]} : {})
+    : modelBacktest.families;
   return {competition, season, from, to, market: market || null, families: outputFamilies,
+    modelSelected: {families: outputModelFamilies, totals: modelBacktest.totals},
     totals: {quoted, settled, skipped, wins, pushes, profit: Number(profit.toFixed(4)), roi: settled ? Number((profit / settled).toFixed(4)) : null}};
 }
 

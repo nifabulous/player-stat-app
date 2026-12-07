@@ -223,6 +223,115 @@ function getUpcomingFootballAvailability(db, {
   };
 }
 
+function recentTeamRedCardSuspensions(db, {teamId, cutoffAt}) {
+  const cutoffDate = String(cutoffAt || '').slice(0, 10);
+  const lastMatch = db.prepare(`SELECT m.id AS matchId, m.match_date AS matchDate
+    FROM football_matches m
+    WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'finished'
+      AND m.match_date < ?
+    ORDER BY m.match_date DESC, COALESCE(m.kickoff_time, '') DESC, m.id DESC LIMIT 1`).get(teamId, teamId, cutoffDate);
+  if (!lastMatch) return [];
+  return db.prepare(`SELECT l.player_id AS playerId, p.display_name AS playerName, l.minutes
+    FROM football_player_lines l JOIN football_players p ON p.id = l.player_id
+    WHERE l.match_id = ? AND l.team_id = ? AND COALESCE(l.red_cards, 0) > 0
+    GROUP BY l.player_id`).all(lastMatch.matchId, teamId);
+}
+
+function recentRegularStarterCount(db, {teamId, cutoffAt, minStarts = 3}) {
+  const cutoffDate = String(cutoffAt || '').slice(0, 10);
+  const recentMatches = db.prepare(`SELECT m.id
+    FROM football_matches m
+    WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'finished'
+      AND m.lineups_source IS NOT NULL AND m.match_date < ?
+    ORDER BY m.match_date DESC, COALESCE(m.kickoff_time, '') DESC, m.id DESC LIMIT 5`).all(teamId, teamId, cutoffDate);
+  if (recentMatches.length < 3) return [];
+  const ids = recentMatches.map(row => row.id);
+  return db.prepare(`SELECT l.player_id AS playerId, COUNT(*) AS starts
+    FROM football_lineups l
+    JOIN football_matches m ON m.id = l.match_id AND l.source = m.lineups_source
+    WHERE l.match_id IN (${ids.map(() => '?').join(',')}) AND l.team_id = ? AND l.role = 'starter'
+    GROUP BY l.player_id HAVING COUNT(*) >= ?`).all(...ids, teamId, minStarts);
+}
+
+function getTeamMatchAvailability(db, {matchId = null, teamId, seasonLabel = '2026/27', cutoffAt = new Date().toISOString()} = {}) {
+  const unknown = {
+    source: null, capturedAt: null, stale: true, players: 0, available: 0, questionable: 0, out: 0, unknown: 0,
+    chanceOfPlaying: null, status: 'unknown', lineupConfirmed: false, suspendedCount: 0, missingRegularStarters: 0,
+  };
+  if (!teamId) return unknown;
+  const asOf = validCutoff(cutoffAt, 'cutoffAt');
+
+  let lineupConfirmed = false;
+  let lineupObservedAt = null;
+  let lineupSource = null;
+  let missingRegularStarters = 0;
+  if (matchId) {
+    const lineup = getConfirmedFootballLineup(db, {matchId, cutoffAt: asOf});
+    if (lineup.confirmed) {
+      const side = lineup.teams.home.teamId === teamId ? lineup.teams.home
+        : lineup.teams.away.teamId === teamId ? lineup.teams.away : null;
+      if (side && side.starters.length) {
+        lineupConfirmed = true;
+        lineupObservedAt = lineup.observedAt;
+        lineupSource = lineup.source;
+        const starterSet = new Set(side.starters.map(player => player.playerId));
+        const regulars = recentRegularStarterCount(db, {teamId, cutoffAt: asOf});
+        missingRegularStarters = regulars.filter(row => !starterSet.has(row.playerId)).length;
+      }
+    }
+  }
+
+  let fpl = null;
+  try {
+    const candidate = getUpcomingFootballAvailability(db, {seasonLabel, cutoffAt: asOf, now: asOf, teamIds: [teamId]});
+    if (candidate.players.length) fpl = candidate;
+  } catch {
+    fpl = null;
+  }
+
+  const redCarded = recentTeamRedCardSuspensions(db, {teamId, cutoffAt: asOf});
+  if (fpl) {
+    const fplOutIds = new Set(fpl.players.filter(p => p.status === 'out').map(p => p.playerId));
+    const extraSuspended = redCarded.filter(p => !fplOutIds.has(p.playerId)).length;
+    const out = fpl.coverage.out + extraSuspended;
+    const chances = fpl.players.map(p => p.chanceOfPlaying).filter(v => v !== null && v !== undefined);
+    return {
+      source: lineupConfirmed ? `${fpl.source}+${lineupSource}` : fpl.source,
+      capturedAt: lineupObservedAt || fpl.capturedAt,
+      stale: lineupConfirmed ? false : fpl.freshness.stale,
+      players: fpl.coverage.players,
+      available: fpl.coverage.available,
+      questionable: fpl.coverage.questionable,
+      out,
+      unknown: fpl.coverage.unknown,
+      chanceOfPlaying: chances.length ? Number((chances.reduce((s, v) => s + v, 0) / chances.length).toFixed(4)) : null,
+      status: lineupConfirmed ? 'lineup-confirmed' : fpl.freshness.stale ? 'stale' : out > 0 ? 'out-risk' : 'tracked',
+      lineupConfirmed,
+      suspendedCount: redCarded.length,
+      missingRegularStarters,
+    };
+  }
+
+  if (lineupConfirmed || redCarded.length > 0) {
+    return {
+      source: lineupConfirmed ? lineupSource : 'recent-match-discipline',
+      capturedAt: lineupObservedAt || asOf,
+      stale: false,
+      players: lineupConfirmed ? 11 : redCarded.length,
+      available: lineupConfirmed ? 11 : 0,
+      questionable: 0,
+      out: lineupConfirmed ? missingRegularStarters : redCarded.length,
+      unknown: 0,
+      chanceOfPlaying: null,
+      status: lineupConfirmed ? 'lineup-confirmed' : 'suspension-risk',
+      lineupConfirmed,
+      suspendedCount: redCarded.length,
+      missingRegularStarters,
+    };
+  }
+  return unknown;
+}
+
 function latestFplSeason(db) {
   return db.prepare(`SELECT season_label AS season
     FROM football_player_status_snapshots WHERE source = 'fpl'
@@ -272,6 +381,6 @@ function handleFootballLineupRequest(db, url, send, cacheControl) {
 
 module.exports = {
   STATUS_MAP, normalizedStatus, chanceOfPlaying, latestStatusRows, latestFplSeason,
-  getUpcomingFootballAvailability, getConfirmedFootballLineup, handleFootballAvailabilityRequest,
-  handleFootballLineupRequest,
+  getUpcomingFootballAvailability, getConfirmedFootballLineup, getTeamMatchAvailability,
+  handleFootballAvailabilityRequest, handleFootballLineupRequest,
 };

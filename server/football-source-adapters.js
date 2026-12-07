@@ -35,6 +35,7 @@ function canonicalFlashscoreInput(input) {
           sourcePlayerId: String(line.playerId), sourceTeamId: String(line.teamId), name: line.name,
           position: line.pos, minutes: Number(line.counts?.min ?? 0), stats: {...canonicalStats(line.counts), rating: line.rating ?? null},
         })),
+        ...(match.teamStats ? {teamStats: match.teamStats} : {}),
         ...(Array.isArray(match.lineups) ? {
           lineups: match.lineups.map(lineup => ({
             sourcePlayerId: String(lineup.sourcePlayerId), sourceTeamId: String(lineup.sourceTeamId),

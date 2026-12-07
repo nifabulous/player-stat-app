@@ -80,3 +80,29 @@ test('grades integer-line exact landings as pushes rather than under wins', () =
   assert.equal(result.families.total_goals.profit, 0);
   db.close();
 });
+
+test('supports N+ card thresholds and computes model-selected backtest results', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  db.exec(`
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score)
+      VALUES ('fm_prev', 1000001, '2026-11-28', '2026-11-28T12:00:00.000Z', 'ft_home', 'ft_away', 'finished', 3, 0);
+    INSERT INTO football_match_team_stats (match_id, team_id, source, corners, yellow_cards, red_cards)
+      VALUES ('fm_prev', 'ft_home', 'fixture', 6, 1, 0), ('fm_prev', 'ft_away', 'fixture', 3, 2, 0);
+  `);
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T11:00:00.000Z', quotes: [
+    quote('cards_total', '3+', 1.5, 3),
+    quote('cards_total', '5+', 3.2, 5),
+    quote('result', 'Home', 2.4),
+    quote('result', 'Draw', 3.4),
+    quote('result', 'Away', 3.1),
+  ]});
+  const result = evaluateFootballMarketQuotes(db, {competition: 'Premier League', season: '2026/27'});
+  assert.equal(result.families.cards_total.settled, 2);
+  assert.equal(result.families.cards_total.wins, 1);
+  assert.equal(result.families.cards_total.losses, 1);
+  assert.ok(result.modelSelected);
+  assert.equal(result.modelSelected.families.result.selected, 1);
+  assert.equal(result.modelSelected.families.result.wins, 1);
+  db.close();
+});

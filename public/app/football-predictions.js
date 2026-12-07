@@ -26,8 +26,10 @@ function renderFootballBacktest(){
   const rows = Object.entries(markets).map(([key, value]) => `<tr><td class="l">${esc(key)}</td><td>${fmtInt(value.settled || 0)}</td><td>${footballPredictionPercent(value.hitRate)}</td><td>${predictionNumber(value.brier)}</td></tr>`).join('') || '<tr><td colspan="4" class="l">No settled model outcomes yet.</td></tr>';
   const quoteRows = Object.entries(data.data.marketFamilies || {}).filter(([, value]) => (value.settled || 0) > 0)
     .map(([key, value]) => `<tr><td class="l">${esc(key)}</td><td>${fmtInt(value.settled || 0)}</td><td>${footballPredictionPercent(value.hitRate)}</td><td>${predictionNumber(value.roi)}</td><td>${predictionNumber(value.clv?.average)}</td></tr>`).join('') || '<tr><td colspan="5" class="l">No settled quote families yet.</td></tr>';
+  const modelRows = Object.entries(data.data.modelSelected?.families || {}).filter(([, value]) => (value.selected || 0) > 0)
+    .map(([key, value]) => `<tr><td class="l">${esc(key)}</td><td>${fmtInt(value.selected || 0)}</td><td>${footballPredictionPercent(value.hitRate)}</td><td>${predictionNumber(value.roi)}</td><td>${footballPredictionPercent(value.averageEdge)}</td><td>${predictionNumber(value.clv?.average)}</td></tr>`).join('') || '<tr><td colspan="6" class="l">No model-selected picks cleared the edge gate yet.</td></tr>';
   const ready = Object.values(calibration.thresholdReadiness || {}).filter(item => item.ready).length;
-  return `<section class="card football-backtest"><div class="cardhead"><div><h3>Market-family backtest</h3><p class="note">Settled outcomes only. Thresholds remain unchanged until the sample gate is ready.</p></div><span class="dataset-meta">${fmtInt(ready)} calibration families ready</span></div><details open><summary>Model calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Settled</th><th>Hit rate</th><th>Brier</th></tr></thead><tbody>${rows}</tbody></table></div></details><details><summary>Captured quote families</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Settled</th><th>Hit rate</th><th>ROI</th><th>CLV</th></tr></thead><tbody>${quoteRows}</tbody></table></div></details></section>`;
+  return `<section class="card football-backtest"><div class="cardhead"><div><h3>Market-family backtest</h3><p class="note">Settled outcomes only. Thresholds remain unchanged until the sample gate is ready.</p></div><span class="dataset-meta">${fmtInt(ready)} calibration families ready</span></div><details open><summary>Model calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Settled</th><th>Hit rate</th><th>Brier</th></tr></thead><tbody>${rows}</tbody></table></div></details><details open><summary>Model-selected quote backtest</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Picks</th><th>Hit rate</th><th>ROI</th><th>Avg edge</th><th>CLV</th></tr></thead><tbody>${modelRows}</tbody></table></div></details><details><summary>Captured quote families (all sides)</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Settled</th><th>Hit rate</th><th>ROI</th><th>CLV</th></tr></thead><tbody>${quoteRows}</tbody></table></div></details></section>`;
 }
 
 function renderFootballPredictions(){
@@ -91,6 +93,7 @@ async function loadFootballPredictions({force = false} = {}){
       data: {
         prediction: evaluationResponse.ok ? evaluationBody : null,
         marketFamilies: marketResponse.ok ? marketBody.families : {},
+        modelSelected: marketResponse.ok ? marketBody.modelSelected : null,
       },
       loading: false,
       error: evaluationResponse.ok && marketResponse.ok ? null : (evaluationBody.error || marketBody.error || 'backtest request failed'),

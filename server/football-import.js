@@ -11,6 +11,7 @@ const {
 } = require('./football-entities');
 const {stageSourceMatch, attachSourceMatch, recomputeMatch, dedupeCanonicalMatches} = require('./football-match-linking');
 const {linkSourceTeams} = require('./football-team-linking');
+const {writeMatchTeamStats} = require('./football-team-stats');
 
 const STAT_COLUMNS = Object.freeze([
   'goals', 'own_goals', 'assists', 'shots', 'shots_on_target', 'shots_outside_box', 'key_passes', 'passes',
@@ -153,6 +154,18 @@ function importSourceSeason(db, input, {now = () => new Date().toISOString()} = 
         }
         matchesWritten += 1;
         if (match.lines) linesWritten += writeLines(db, {source, matchId: attached.matchId, lines: match.lines, now});
+        if (match.teamStats) {
+          const canonical = db.prepare('SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId FROM football_matches WHERE id = ?').get(attached.matchId);
+          if (canonical) {
+            writeMatchTeamStats(db, {
+              matchId: attached.matchId,
+              homeTeamId: canonical.homeTeamId,
+              awayTeamId: canonical.awayTeamId,
+              source,
+              teamStats: match.teamStats,
+            });
+          }
+        }
         if (match.lineups) lineupsWritten += writeLineups(db, {
           source, matchId: attached.matchId, lineups: match.lineups, now,
           // Only a provider-captured timestamp can support point-in-time confirmation.
