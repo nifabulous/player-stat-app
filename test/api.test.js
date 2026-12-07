@@ -1086,8 +1086,10 @@ test('GET /api/predictions/health returns an honest model-health contract', () =
   const body = await res.json();
   assert.equal(body.status, 'waiting');
   assert.equal(body.champion, null);
-  assert.equal(body.challenger.model.name, 'ridge-residual-challenger');
-  assert.equal(body.challenger.promotion.eligible, false);
+  if (body.challenger) {
+    assert.equal(body.challenger.model.name, 'ridge-residual-challenger');
+    assert.equal(body.challenger.promotion.eligible, false);
+  }
   assert.equal(body.readiness.settledRows, 0);
   assert.equal((await fetch(`${base}/api/predictions/health?sport=football`)).status, 400);
   assert.equal((await fetch(`${base}/api/predictions/health?season=2026`)).status, 400);

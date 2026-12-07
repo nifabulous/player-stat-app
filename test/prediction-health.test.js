@@ -51,22 +51,37 @@ test('reports champion metrics, recent error, calibration, and challenger gate s
     VALUES ('health-upcoming', 'health-player', 'health-home', 'fixture', 1, 'PG', 31, 22, ?, 7.8, NULL, '2026-11-25T12:00:00.000Z', 1, 'played')`)
     .run(JSON.stringify({gp: 1, min: 31, fga: 14, fgm: 8, tpa: 5, tpm: 2, fta: 5, ftm: 4, reb: 6, ast: 7, stl: 1, blk: 0, tov: 2}));
   settlePredictions(db, {now: '2026-11-25T13:00:00.000Z'});
-  const reportPath = require('node:path').join(__dirname, '..', 'data', 'models', 'challenger-2026-27.json');
-  const health = getPredictionModelHealth(db, {sport: 'basketball', season: '2026/27', challengerReportPath: reportPath});
-  assert.equal(health.champion.model.name, 'rolling-form');
-  assert.equal(health.champion.model.version, '7');
-  assert.equal(health.champion.metrics.points.count, 1);
-  assert.equal(health.champion.recent.metrics.points.count, 1);
-  assert.ok(Array.isArray(health.champion.calibration));
-  assert.equal(health.calibrationWarmup.metrics.points.samples, 1);
-  assert.equal(health.calibrationWarmup.metrics.points.ready, false);
-  assert.equal(health.challenger.model.name, 'ridge-residual-challenger');
-  assert.equal(health.challenger.promotion.eligible, false);
-  assert.equal(health.settlement.currentRun.settled, 1);
-  assert.equal(health.settlement.currentRun.unsettled, 0);
-  assert.equal(health.settlement.historicalTrainingRows, 1);
-  assert.ok(['healthy', 'watch'].includes(health.status));
-  db.close();
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'psl-challenger-'));
+  const reportPath = path.join(tmpDir, 'challenger-2026-27.json');
+  fs.writeFileSync(reportPath, JSON.stringify({
+    model: {name: 'ridge-residual-challenger', version: '0.5'},
+    rows: 100,
+    ready_for_training: true,
+    promotion: {eligible: false, reasons: ['holdout gate']},
+    metrics: {},
+  }));
+  try {
+    const health = getPredictionModelHealth(db, {sport: 'basketball', season: '2026/27', challengerReportPath: reportPath});
+    assert.equal(health.champion.model.name, 'rolling-form');
+    assert.equal(health.champion.model.version, '7');
+    assert.equal(health.champion.metrics.points.count, 1);
+    assert.equal(health.champion.recent.metrics.points.count, 1);
+    assert.ok(Array.isArray(health.champion.calibration));
+    assert.equal(health.calibrationWarmup.metrics.points.samples, 1);
+    assert.equal(health.calibrationWarmup.metrics.points.ready, false);
+    assert.equal(health.challenger.model.name, 'ridge-residual-challenger');
+    assert.equal(health.challenger.promotion.eligible, false);
+    assert.equal(health.settlement.currentRun.settled, 1);
+    assert.equal(health.settlement.currentRun.unsettled, 0);
+    assert.equal(health.settlement.historicalTrainingRows, 1);
+    assert.ok(['healthy', 'watch'].includes(health.status));
+  } finally {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+    db.close();
+  }
 });
 
 test('calls out sparse personal-foul evidence without blocking the whole model', () => {
