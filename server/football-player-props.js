@@ -4,7 +4,7 @@
 // Combines point-in-time `football_player_lines`, confirmed lineups, availability snapshots,
 // and latest pre-cutoff `football_market_quotes` (`entity_type = 'player'`).
 
-const {normalizeText, significantTokens, sameTokenSet, teamKey, competitionId} = require('./football-normalize');
+const {normalizeText, significantTokens, teamKey, competitionId} = require('./football-normalize');
 const {getConfirmedFootballLineup, normalizedStatus, chanceOfPlaying} = require('./football-availability');
 const {poissonProbabilityAtLeast, negativeBinomialProbabilityAtLeast, round, clamp} = require('./prediction-core');
 
@@ -102,14 +102,22 @@ function parseQuoteProp(quote) {
   return {side: 'over', threshold: 1};
 }
 
+function recentHistoryFloorDate(cutoffAt, days = 730) {
+  const ms = Date.parse(cutoffAt || '');
+  const base = Number.isFinite(ms) ? ms : Date.now();
+  return new Date(base - days * 86_400_000).toISOString().slice(0, 10);
+}
+
 function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt}) {
+  const floorDate = recentHistoryFloorDate(cutoffAt, 730);
   const rows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId
     FROM football_player_lines l
     JOIN football_players p ON p.id = l.player_id
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.team_id IN (?, ?)
       AND m.status = 'finished'
-      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?`).all(homeTeamId, awayTeamId, cutoffAt);
+      AND m.match_date >= ?
+      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?`).all(homeTeamId, awayTeamId, floorDate, cutoffAt);
   const lineupRows = matchId
     ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId
         FROM football_lineups lu
@@ -122,12 +130,14 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
   const byId = new Map();
   for (const row of [...rows, ...lineupRows]) {
     const folded = foldSpecialLatin(row.displayName);
+    const tokens = significantTokens(folded);
     const entry = byId.get(row.playerId) || {
       playerId: row.playerId,
       displayName: row.displayName,
       foldedName: folded,
       normalized: normalizeText(folded),
-      tokens: significantTokens(folded),
+      tokens,
+      sortedTokenKey: [...new Set(tokens)].sort().join(' '),
       teamIds: new Set(),
     };
     entry.teamIds.add(row.teamId);
@@ -152,7 +162,8 @@ function matchQuotePlayer(quote, squad, teamNames) {
   const exact = pool.filter(p => p.normalized === parsed.normalized);
   if (exact.length === 1) return exact[0];
 
-  const tokenMatches = pool.filter(p => sameTokenSet(p.foldedName, parsed.cleaned));
+  const parsedTokenKey = [...new Set(parsed.tokens)].sort().join(' ');
+  const tokenMatches = parsedTokenKey ? pool.filter(p => p.sortedTokenKey === parsedTokenKey) : [];
   if (tokenMatches.length === 1) return tokenMatches[0];
 
   if (parsed.tokens.length >= 2) {
@@ -188,19 +199,42 @@ function latestPreCutoffPlayerQuotes(db, {matchId, market, cutoffAt}) {
   return [...latest.values()];
 }
 
-function playerHistoryBefore(db, playerId, cutoffAt) {
-  return db.prepare(`SELECT l.position, l.minutes, l.goals, l.assists, l.shots, l.shots_on_target,
-      l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
-      lu.role AS lineupRole, COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt
+function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
+  const byPlayer = new Map(playerIds.map(id => [id, []]));
+  if (!playerIds.length) return byPlayer;
+  const floorDate = recentHistoryFloorDate(cutoffAt, 730);
+  const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
+      l.shots_on_target, l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
+      COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt, m.id AS matchId
     FROM football_player_lines l
     JOIN football_matches m ON m.id = l.match_id
-    LEFT JOIN football_lineups lu ON lu.match_id = l.match_id AND lu.player_id = l.player_id AND lu.team_id = l.team_id
-    WHERE l.player_id = ?
+    WHERE l.player_id IN (${playerIds.map(() => '?').join(', ')})
       AND m.status = 'finished'
+      AND m.match_date >= ?
       AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
       AND l.minutes > 0
-    ORDER BY playedAt DESC, m.id DESC
-    LIMIT 20`).all(playerId, cutoffAt);
+    ORDER BY l.player_id, playedAt DESC, m.id DESC`).all(...playerIds, floorDate, cutoffAt);
+  for (const row of rows) {
+    const list = byPlayer.get(row.playerId);
+    if (list && list.length < 20) list.push(row);
+  }
+  return byPlayer;
+}
+
+function batchAvailabilityBefore(db, playerIds, cutoffAt) {
+  const byPlayer = new Map();
+  if (!playerIds.length) return byPlayer;
+  const rows = db.prepare(`SELECT player_id AS playerId, status,
+      chance_of_playing_next_round AS chanceOfPlayingNextRound,
+      chance_of_playing_this_round AS chanceOfPlayingThisRound,
+      captured_at AS capturedAt, source_player_id AS sourcePlayerId
+    FROM football_player_status_snapshots
+    WHERE player_id IN (${playerIds.map(() => '?').join(', ')}) AND captured_at <= ?
+    ORDER BY captured_at DESC, source_player_id DESC`).all(...playerIds, cutoffAt);
+  for (const row of rows) {
+    if (!byPlayer.has(row.playerId)) byPlayer.set(row.playerId, row);
+  }
+  return byPlayer;
 }
 
 function projectExpectedMinutes(history, {confirmedLineup, playerId, availabilityRow}) {
@@ -298,23 +332,36 @@ function evaluateMatchPlayerProps(db, match, {market = null, cutoffAt = new Date
 
   const squad = indexSquadPlayers(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, cutoffAt});
   const confirmedLineup = getConfirmedFootballLineup(db, {matchId: match.id, cutoffAt});
-  const availStmt = db.prepare(`SELECT status,
-      chance_of_playing_next_round AS chanceOfPlayingNextRound,
-      chance_of_playing_this_round AS chanceOfPlayingThisRound
-    FROM football_player_status_snapshots
-    WHERE player_id = ? AND captured_at <= ? ORDER BY captured_at DESC, source_player_id DESC LIMIT 1`);
-  const cache = new Map();
+  const matchedQuotes = [];
+  const matchedPlayerIds = new Set();
+  const resolvedPlayerByKey = new Map();
   let unmatchedQuotes = 0;
-  const props = [];
 
   for (const quote of quotes) {
-    const player = matchQuotePlayer(quote, squad, teamNames);
+    const cacheKey = `${quote.entityKey || ''}|${quote.entityName || quote.selection || ''}`;
+    let player;
+    if (resolvedPlayerByKey.has(cacheKey)) {
+      player = resolvedPlayerByKey.get(cacheKey);
+    } else {
+      player = matchQuotePlayer(quote, squad, teamNames);
+      resolvedPlayerByKey.set(cacheKey, player);
+    }
     if (!player) { unmatchedQuotes++; continue; }
+    matchedQuotes.push({quote, player});
+    matchedPlayerIds.add(player.playerId);
+  }
+  const uniqueIds = [...matchedPlayerIds];
+  const histories = batchPlayerHistoryBefore(db, uniqueIds, cutoffAt);
+  const availabilities = batchAvailabilityBefore(db, uniqueIds, cutoffAt);
 
+  const cache = new Map();
+  const props = [];
+
+  for (const {quote, player} of matchedQuotes) {
     let ctx = cache.get(player.playerId);
     if (!ctx) {
-      const history = playerHistoryBefore(db, player.playerId, cutoffAt);
-      const availabilityRow = availStmt.get(player.playerId, cutoffAt);
+      const history = histories.get(player.playerId) || [];
+      const availabilityRow = availabilities.get(player.playerId) || null;
       const mins = projectExpectedMinutes(history, {confirmedLineup, playerId: player.playerId, availabilityRow});
       ctx = {history, mins, byMarket: new Map()};
       cache.set(player.playerId, ctx);

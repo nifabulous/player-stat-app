@@ -20,10 +20,11 @@ async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, 
       return reply(400, {error: 'cutoff must be an ISO timestamp'});
     }
     const cutoffAt = cutoffText || new Date().toISOString();
-    const cacheKey = `edges|${JSON.stringify([sport, season, minEdgeText, limitText, cutoffText || 'live'])}`;
-    const payload = cutoffText
-      ? memoByDbVersion(db, cacheKey, () => listUnifiedEdges(db, {sport, season, minEdge: Number(minEdgeText), limit: Number(limitText), cutoffAt}))
-      : listUnifiedEdges(db, {sport, season, minEdge: Number(minEdgeText), limit: Number(limitText), cutoffAt});
+    const bucket = cutoffText || `m:${Math.floor(Date.now() / 60000)}`;
+    const cacheKey = `edges|${JSON.stringify([sport, season, minEdgeText, limitText, bucket])}`;
+    const payload = memoByDbVersion(db, cacheKey, () => listUnifiedEdges(db, {
+      sport, season, minEdge: Number(minEdgeText), limit: Number(limitText), cutoffAt,
+    }));
     return reply(200, payload, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
   }
 

@@ -132,12 +132,14 @@ function renderAll({syncUrl = true} = {}){
       renderPredictionStreaks();
       renderRangeSwitch();
     }
+    if (typeof renderEdgeWorkbench === 'function') renderEdgeWorkbench();
   }
   if (state.view === 'health') renderDataHealth();
   MOTION?.animateCharts(document.querySelector('#view-' + state.view));
   if (state.view === 'health' && !state.health.loading && !state.health.data && !state.health.error) void loadDataHealth();
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
+  if (state.view === 'predictions' && predictionAvailable && typeof loadEdgeWorkbench === 'function' && !state.edgeWorkbench?.loading && !state.edgeWorkbench?.data && !state.edgeWorkbench?.error) void loadEdgeWorkbench();
   if (state.view === 'predictions' && predictionAvailable && !state.predictionSlate.loading && !state.predictionSlate.data && !state.predictionSlate.error) void loadPredictionSlate();
   if (state.view === 'predictions' && predictionAvailable && !state.predictionHealth.loading && !state.predictionHealth.data && !state.predictionHealth.error) void loadPredictionHealth();
   if (state.view === 'predictions' && predictionAvailable && !state.predictionEvaluation.loading && !state.predictionEvaluation.data && !state.predictionEvaluation.error) void loadPredictionEvaluation();

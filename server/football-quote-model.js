@@ -51,7 +51,7 @@ function modelProbabilityForQuote({forecast, family, selection, line}) {
   if (family.includes('cards') && forecast.expectedCards) {
     const lambda = family === 'home_cards_total' ? forecast.expectedCards.home
       : family === 'away_cards_total' ? forecast.expectedCards.away : forecast.expectedCards.total;
-    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, 6, 20), threshold);
+    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, 3.5, 20), threshold);
     if (!dist) return null;
     const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
     return p === null ? null : {probability: p, pushProbability: dist.push || 0};
@@ -74,7 +74,7 @@ function fairProbabilitiesForGroup(family, entries) {
   return null;
 }
 
-function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.03, minProbability = 0.50} = {}) {
+function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.05, minProbability = 0.55, modelWeight = 0.60} = {}) {
   const seasonCache = new Map();
   const forecastCache = new Map();
   const groups = new Map();
@@ -126,11 +126,15 @@ function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.03, minProbabilit
       const modeled = modelProbabilityForQuote({forecast, family, selection: item.selection, line: item.line});
       if (!modeled) continue;
       const push = modeled.pushProbability || 0;
-      const decisionProb = push > 0 && push < 1 ? modeled.probability / (1 - push) : modeled.probability;
+      const rawDecisionProb = push > 0 && push < 1 ? modeled.probability / (1 - push) : modeled.probability;
       const implied = fair?.[item.selection] ?? (1 / odds);
+      const decisionProb = fair?.[item.selection] != null
+        ? modelWeight * rawDecisionProb + (1 - modelWeight) * implied
+        : rawDecisionProb;
       const edge = decisionProb - implied;
-      const ev = modeled.probability * odds + push - 1;
-      if (edge >= minEdge && ev > 0 && decisionProb >= minProbability) {
+      const ev = (decisionProb * (1 - push)) * odds + push - 1;
+      const familyMinEdge = (family === 'btts' || family.includes('cards')) ? Math.max(minEdge, 0.08) : minEdge;
+      if (edge >= familyMinEdge && ev > 0 && decisionProb >= minProbability) {
         candidates.push({...item, odds, edge, expectedValue: ev, modelProbability: decisionProb});
       }
     }

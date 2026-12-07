@@ -123,7 +123,7 @@ function listEvaluationQuotes(db, {competition = null, season = null, from = nul
     WHERE ${where.join(' AND ')} ORDER BY q.match_id, q.market, q.line, q.selection, q.captured_at, q.id`).all(...params);
 }
 
-function evaluateFootballMarketQuotes(db, {competition = null, season = null, from = null, to = null, market = null, minEdge = 0.03, minProbability = 0.50} = {}) {
+function evaluateFootballMarketQuotes(db, {competition = null, season = null, from = null, to = null, market = null, minEdge = 0.05, minProbability = 0.55} = {}) {
   const quotes = listEvaluationQuotes(db, {competition, season, from, to});
   const latest = new Map();
   const history = new Map();
