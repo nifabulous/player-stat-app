@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const {openDb} = require('../server/db');
 const {buildTicketPlan} = require('../server/ticket-plan');
 
 function leg(id, overrides = {}) {
@@ -75,16 +76,53 @@ test('ticket planning is deterministic and refuses oversized input', () => {
   assert.throws(() => buildTicketPlan(Array.from({length: 101}, (_, index) => leg(String(index)))), /at most 100/);
 });
 
-test('ticket planning deduplicates non-player match markets within the same game', () => {
+test('ticket planning deduplicates non-player match markets within the same game and simulates joint odds', () => {
   const plan = buildTicketPlan([
     leg('m1-result-home', {gameId: 'fm-1', playerId: null, market: 'result', side: 'home', edge: 0.14}),
     leg('m1-result-draw', {gameId: 'fm-1', playerId: null, market: 'result', side: 'draw', edge: 0.08}),
     leg('m1-total-over', {gameId: 'fm-1', playerId: null, market: 'total25', side: 'over', edge: 0.10}),
   ]);
-  assert.deepEqual(plan.sameGameMultis, [{
-    gameId: 'fm-1',
-    legs: plan.sameGameMultis[0].legs,
-  }]);
+  assert.equal(plan.sameGameMultis.length, 1);
+  assert.equal(plan.sameGameMultis[0].gameId, 'fm-1');
   assert.deepEqual(plan.sameGameMultis[0].legs.map(item => item.id), ['m1-result-home', 'm1-total-over']);
+  assert.ok(plan.sameGameMultis[0].simulation.jointProbability > 0);
+  assert.ok(plan.sameGameMultis[0].simulation.fairOdds > 1);
+  assert.equal(plan.sameGameMultis[0].simulation.correlationSource, 'conservative-fallback');
+});
+
+test('ticket planning learns cross-season empirical SGM correlations when db is supplied', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('sgm-home', 'basketball', 'NBA', 'SGM Home', 1),
+      ('sgm-away', 'basketball', 'NBA', 'SGM Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES
+      ('sgm-p1', 'basketball', 'Guard One', '2026-01-01T00:00:00.000Z'),
+      ('sgm-p2', 'basketball', 'Forward Two', '2026-01-01T00:00:00.000Z');
+  `);
+  const insertGame = db.prepare(`INSERT INTO games
+    (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+    VALUES (?, 'basketball', 'NBA', ?, ?, 'final', 'sgm-home', 'sgm-away', 105, 100, 'fixture', ?)`);
+  const insertLine = db.prepare(`INSERT INTO player_game_lines
+    (game_id, player_id, team_id, provider, minutes, points, counts_json, updated_at, played)
+    VALUES (?, ?, 'sgm-home', 'fixture', 32, ?, ?, ?, 1)`);
+  for (let i = 1; i <= 6; i++) {
+    const d1 = `2026-03-${String(i).padStart(2, '0')}T10:00:00.000Z`;
+    insertGame.run(`g25-${i}`, '2025/26', d1, d1);
+    insertLine.run(`g25-${i}`, 'sgm-p1', 15 + i * 2, JSON.stringify({reb: 5, ast: 6}), d1);
+    insertLine.run(`g25-${i}`, 'sgm-p2', 12 + i * 2, JSON.stringify({reb: 7, ast: 3}), d1);
+  }
+  const d2 = '2026-11-05T10:00:00.000Z';
+  insertGame.run('g26-1', '2026/27', d2, d2);
+  insertLine.run('g26-1', 'sgm-p1', 20, JSON.stringify({reb: 5, ast: 6}), d2);
+  insertLine.run('g26-1', 'sgm-p2', 18, JSON.stringify({reb: 7, ast: 3}), d2);
+
+  const plan = buildTicketPlan([
+    leg('leg-p1', {gameId: 'upcoming-sgm', playerId: 'sgm-p1', metric: 'points', side: 'over'}),
+    leg('leg-p2', {gameId: 'upcoming-sgm', playerId: 'sgm-p2', metric: 'points', side: 'over'}),
+  ], {db, season: '2026/27', before: '2026-11-20T00:00:00.000Z', minSamples: 5});
+  assert.equal(plan.sameGameMultis[0].simulation.correlationSource, 'settled player-game box scores (cross-season fallback)');
+  assert.ok(plan.sameGameMultis[0].simulation.pairCorrelations[0].correlation > 0);
+  db.close();
 });
 

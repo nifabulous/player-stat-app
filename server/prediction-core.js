@@ -5,9 +5,9 @@
 // required whenever the forecast algorithm or one of its defaults changes so
 // historical scorecards never mix incompatible forecasts.
 const MODEL_NAME = 'rolling-form';
-const MODEL_VERSION = '6';
-const MODEL_ALGORITHM = 'rolling-form-v6';
-const MODEL_CONFIG_FINGERPRINT = 'rolling-form-v6:recent10:weighted-per-minute:possession-context:h2h:prior-season:residual-bias-interval-calibration:alias-name-match:availability-freshness:market-scopes:recommendation-gate:sparse-pf-interval:market-freshness-36h:ticket-plan';
+const MODEL_VERSION = '7';
+const MODEL_ALGORITHM = 'rolling-form-v7';
+const MODEL_CONFIG_FINGERPRINT = 'rolling-form-v7:recent10:weighted-per-minute:possession-context:h2h:prior-season:residual-bias-interval-calibration:alias-name-match:availability-freshness:market-scopes:recommendation-gate:sparse-pf-interval:market-freshness-36h:ticket-plan:negbin-counts:teammate-absence-usage';
 const DEFAULT_HORIZON = 2;
 const DEFAULT_THRESHOLDS = {
   points: 10, rebounds: 5, assists: 5, threes: 2, turnovers: 2, blocks: 1,
@@ -101,6 +101,50 @@ function poissonOverUnderProbabilities(average, line) {
   const underProbability = round(clamp(1 - atLeastCeil, 0, 1), 4);
   const pushProbability = round(clamp(1 - overProbability - underProbability, 0, 1), 4);
   return {overProbability, underProbability, pushProbability};
+}
+
+function negativeBinomialOverUnderProbabilities(average, variance, line) {
+  if (!Number.isFinite(average) || !Number.isFinite(line)) return null;
+  const mu = Math.max(0, average);
+  const varNum = Number.isFinite(variance) ? Math.max(0, variance) : mu;
+  if (mu === 0 || varNum <= mu * 1.05) return poissonOverUnderProbabilities(mu, line);
+  const k = clamp((mu * mu) / (varNum - mu), 0.25, 200);
+  const p = k / (k + mu);
+  const ceilLine = Math.ceil(line);
+  const overStart = Math.floor(line) + 1;
+  const limit = Math.max(overStart + 1, ceilLine + 1);
+  let prob = p ** k;
+  let ltCeil = 0;
+  let ltOverStart = 0;
+  let exactAtCeil = 0;
+  for (let count = 0; count <= limit; count++) {
+    if (count < ceilLine) ltCeil += prob;
+    if (count < overStart) ltOverStart += prob;
+    if (count === ceilLine && Number.isInteger(line)) exactAtCeil = prob;
+    prob *= ((count + k) / (count + 1)) * (1 - p);
+  }
+  const underProbability = round(clamp(ltCeil, 0, 1), 4);
+  const overProbability = round(clamp(1 - ltOverStart, 0, 1), 4);
+  const pushProbability = round(clamp(Number.isInteger(line) ? exactAtCeil : (1 - overProbability - underProbability), 0, 1), 4);
+  return {overProbability, underProbability, pushProbability};
+}
+
+function negativeBinomialProbabilityAtLeast(average, variance, threshold) {
+  if (!Number.isFinite(average) || !Number.isFinite(threshold)) return null;
+  const mu = Math.max(0, average);
+  const varNum = Number.isFinite(variance) ? Math.max(0, variance) : mu;
+  if (mu === 0 || varNum <= mu * 1.05) return poissonProbabilityAtLeast(mu, threshold);
+  const k = clamp((mu * mu) / (varNum - mu), 0.25, 200);
+  const p = k / (k + mu);
+  const firstCount = Math.max(0, Math.ceil(threshold));
+  if (firstCount === 0) return 1;
+  let prob = p ** k;
+  let cumulative = 0;
+  for (let count = 0; count < firstCount; count++) {
+    cumulative += prob;
+    prob *= ((count + k) / (count + 1)) * (1 - p);
+  }
+  return round(clamp(1 - cumulative, 0, 1), 4);
 }
 
 function countsFromJson(json) {
@@ -247,6 +291,7 @@ function compactFeatureSnapshot(snapshot) {
     gameMarkets: snapshot?.gameMarkets || null,
     teamMarkets: snapshot?.teamMarkets || null,
     personalFoulsEvidence: snapshot?.personalFoulsEvidence || null,
+    teammateAbsence: snapshot?.teammateAbsence || null,
     historicalPrior: snapshot?.historicalPrior ? {
       season: snapshot.historicalPrior.season || null,
       source: snapshot.historicalPrior.source || null,
@@ -293,6 +338,7 @@ function mapPrediction(row, {compact = false} = {}) {
 module.exports = {
   parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, normalCdf, probabilityAtLeast,
   poissonProbabilityAtLeast, poissonOverUnderProbabilities,
+  negativeBinomialProbabilityAtLeast, negativeBinomialOverUnderProbabilities,
   countsFromJson, mapRun, RANGE_BASES, rangeBasesFor, attachRangeBases, compactFeatureSnapshot, mapPrediction,
   MODEL_NAME, MODEL_VERSION, MODEL_ALGORITHM, MODEL_CONFIG_FINGERPRINT, DEFAULT_HORIZON, DEFAULT_THRESHOLDS,
 };

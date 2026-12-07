@@ -54,13 +54,13 @@ test('reports champion metrics, recent error, calibration, and challenger gate s
   const reportPath = require('node:path').join(__dirname, '..', 'data', 'models', 'challenger-2026-27.json');
   const health = getPredictionModelHealth(db, {sport: 'basketball', season: '2026/27', challengerReportPath: reportPath});
   assert.equal(health.champion.model.name, 'rolling-form');
-  assert.equal(health.champion.model.version, '6');
+  assert.equal(health.champion.model.version, '7');
   assert.equal(health.champion.metrics.points.count, 1);
   assert.equal(health.champion.recent.metrics.points.count, 1);
   assert.ok(Array.isArray(health.champion.calibration));
   assert.equal(health.calibrationWarmup.metrics.points.samples, 1);
   assert.equal(health.calibrationWarmup.metrics.points.ready, false);
-  assert.equal(health.challenger.model.name, 'ridge-challenger');
+  assert.equal(health.challenger.model.name, 'ridge-residual-challenger');
   assert.equal(health.challenger.promotion.eligible, false);
   assert.equal(health.settlement.currentRun.settled, 1);
   assert.equal(health.settlement.currentRun.unsettled, 0);

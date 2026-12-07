@@ -80,7 +80,7 @@ test('generates versioned rolling-form forecasts with immutable features and ran
   });
   assert.equal(result.run.status, 'succeeded');
   assert.equal(result.run.modelName, 'rolling-form');
-  assert.equal(result.run.modelVersion, '6');
+  assert.equal(result.run.modelVersion, '7');
   assert.equal(result.predictions.length, 4);
   const forecast = result.predictions.find(row => row.playerId === 'pred-player-1' && row.gameId === 'pred-upcoming-1');
   assert.ok(forecast);
@@ -587,7 +587,7 @@ test('lists a player prediction history with pending, played, and DNP outcomes p
   assert.equal(played.generatedAt, '2026-11-24T09:00:00.000Z');
   assert.equal(played.cutoffAt, '2026-11-24T09:00:00.000Z');
   assert.equal(played.model.name, 'rolling-form');
-  assert.equal(played.model.version, '6');
+  assert.equal(played.model.version, '7');
   assert.deepEqual(played.team, {id: 'pred-home', name: 'Prediction Home'});
   assert.deepEqual(played.opponent, {id: 'pred-away', name: 'Prediction Away'});
   assert.deepEqual(played.actual, {played: true, status: 'played', reason: null, minutes: 30, points: 26, rebounds: 7, assists: 8, threes: 3, turnovers: 2, blocks: 0, steals: 1, pointsRebounds: 33, pra: 41, assistsRebounds: 15, stealsBlocks: 1, firstQuarterPoints: null, personalFouls: null});
@@ -647,7 +647,7 @@ test('summarizes player prediction errors by metric and compares distinct model 
   assert.equal(history.summary.metrics.points.count, 2);
   assert.equal(history.summary.metrics.pra.count, 2);
   assert.equal(history.summary.models.length, 2);
-  assert.deepEqual(history.summary.models.map(model => `${model.name} v${model.version}`).sort(), ['ridge v0.1', 'rolling-form v6']);
+  assert.deepEqual(history.summary.models.map(model => `${model.name} v${model.version}`).sort(), ['ridge v0.1', 'rolling-form v7']);
   assert.equal(history.summary.disagreement.groups, 1);
   assert.equal(history.summary.disagreement.comparisons[0].gameId, baseline.gameId);
   assert.equal(history.summary.disagreement.comparisons[0].differences.points, 4);
@@ -919,7 +919,7 @@ test('filters cumulative evaluation by player, date, model, confidence, and sett
     playerId: 'pred-player-1',
     from: '2026-11-25',
     to: '2026-11-25',
-    modelVersion: '6',
+    modelVersion: '7',
     confidenceBand: '70 to 79%',
     status: 'unsettled',
   });
@@ -927,7 +927,7 @@ test('filters cumulative evaluation by player, date, model, confidence, and sett
     playerId: 'pred-player-1',
     from: '2026-11-25',
     to: '2026-11-25',
-    modelVersion: '6',
+    modelVersion: '7',
     confidenceBand: '70 to 79%',
     status: 'unsettled',
   });
@@ -1009,5 +1009,47 @@ test('keeps questionable-player minutes conditional on playing and blocks 10h-ol
   assert.equal(forecast.featureSnapshot.recommendationGuard.allowed, false);
   assert.equal(forecast.featureSnapshot.recommendationGuard.reason, 'low-play-probability');
   assert.deepEqual(forecast.recommendedMarkets, []);
+  db.close();
+});
+
+test('applies bounded teammate-absence usage and minutes boost only on fresh pre-cutoff out evidence', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, birth_date, created_at)
+    VALUES ('pred-teammate', 'basketball', 'Star Teammate', NULL, '2026-11-24T08:00:00.000Z')`).run();
+  const insertLine = db.prepare(`INSERT INTO player_game_lines
+    (game_id, player_id, team_id, provider, started, position, minutes, points, counts_json, rating, source_url, updated_at)
+    VALUES (?, 'pred-teammate', 'pred-home', 'fixture-provider', 1, 'SG', 34, 24, ?, 8.0, NULL, ?)`);
+  for (let i = 1; i <= 3; i++) {
+    const date = `2026-11-${String(20 + i).padStart(2, '0')}T10:00:00.000Z`;
+    insertLine.run(`pred-final-${i}`, JSON.stringify({gp: 1, min: 34, fga: 16, fgm: 8, tpa: 6, tpm: 3, fta: 5, ftm: 5, reb: 4, ast: 5, stl: 1, blk: 0, tov: 2}), date);
+  }
+
+  const healthyRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T18:00:00.000Z'});
+  const healthyForecast = healthyRun.predictions.find(row => row.playerId === 'pred-player-1');
+
+  putAvailabilityEvidence(db, {
+    gameId: 'pred-upcoming-1', playerId: 'pred-teammate', status: 'out',
+    expectedRole: 'starter', starterStatus: 'not_expected', source: 'fixture-injury',
+    observedAt: '2026-11-24T16:00:00.000Z', confidence: 0.95,
+  });
+  const boostedRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T18:00:00.000Z'});
+  const boostedForecast = boostedRun.predictions.find(row => row.playerId === 'pred-player-1');
+  assert.equal(boostedForecast.featureSnapshot.teammateAbsence.outCount, 1);
+  assert.ok(boostedForecast.featureSnapshot.teammateAbsence.minutesFactor > 1);
+  assert.ok(boostedForecast.featureSnapshot.teammateAbsence.usageFactor > 1);
+  assert.ok(boostedForecast.minutes.estimate > healthyForecast.minutes.estimate);
+  assert.ok(boostedForecast.production.points.estimate > healthyForecast.production.points.estimate);
+
+  putAvailabilityEvidence(db, {
+    gameId: 'pred-upcoming-1', playerId: 'pred-teammate', status: 'out',
+    expectedRole: 'starter', starterStatus: 'not_expected', source: 'fixture-injury-stale',
+    observedAt: '2026-11-20T00:00:00.000Z', confidence: 0.95,
+  });
+  db.prepare(`DELETE FROM player_availability_evidence WHERE player_id = 'pred-teammate' AND source = 'fixture-injury'`).run();
+  const staleRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T18:00:00.000Z'});
+  const staleForecast = staleRun.predictions.find(row => row.playerId === 'pred-player-1');
+  assert.equal(staleForecast.featureSnapshot.teammateAbsence.outCount, 0);
+  assert.equal(staleForecast.production.points.estimate, healthyForecast.production.points.estimate);
   db.close();
 });

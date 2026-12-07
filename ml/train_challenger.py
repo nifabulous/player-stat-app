@@ -26,8 +26,8 @@ except ImportError:  # Keep the learning handoff dependency-free on clean instal
     fit_ridge_numpy = None
 
 SCHEMA_VERSION = 3
-MODEL_NAME = "ridge-challenger"
-MODEL_VERSION = "0.4"
+MODEL_NAME = "ridge-residual-challenger"
+MODEL_VERSION = "0.5"
 STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "turnovers", "blocks", "pointsRebounds", "pra", "assistsRebounds", "stealsBlocks", "firstQuarterPoints", "personalFouls")
 PRODUCTION_KEYS = tuple(key for key in STAT_KEYS if key != "minutes")
 REQUIRED_STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "pra")
@@ -389,18 +389,51 @@ def bootstrap_delta_ci(actuals, challenger, baseline, groups, samples=1000, seed
     upper = deltas[min(len(deltas) - 1, int(len(deltas) * 0.975))]
     return {"samples": len(deltas), "delta_mae": round(mean(deltas), 4), "lower": round(lower, 4), "upper": round(upper, 4), "unit": "game"}
 
+def fit_residual_model(train_rows, train_features, key, alpha):
+    pairs = []
+    for features, row in zip(train_features, train_rows):
+        actual = target_value(row, key)
+        if actual is None:
+            continue
+        base = forecast_value(row, key)
+        if base is None:
+            continue
+        pairs.append((features, actual - base, actual))
+    if len(pairs) >= 2:
+        model = fit_ridge([p[0] for p in pairs], [p[1] for p in pairs], max(float(alpha), 250.0))
+        return {"mode": "residual", "model": model, "pairs": pairs}
+    direct_pairs = [(features, target_value(row, key), target_value(row, key)) for features, row in zip(train_features, train_rows) if target_value(row, key) is not None]
+    model = fit_ridge([p[0] for p in direct_pairs], [p[1] for p in direct_pairs], alpha)
+    return {"mode": "direct", "model": model, "pairs": direct_pairs}
+
+
+def predict_stat(fitted, features, baseline_est):
+    model = fitted.get("model")
+    if model is None:
+        return None
+    if fitted.get("mode") == "residual" and baseline_est is not None:
+        # Unclipped residual added to baseline, clamped >= 0.
+        standardized = [(value - mean_value) / scale for value, mean_value, scale in zip(features, model["means"], model["scales"])]
+        residual = model["weights"][0] + sum(weight * value for weight, value in zip(model["weights"][1:], standardized))
+        return max(0.0, baseline_est + residual)
+    return predict(model, features)
+
+
 def evaluate_fold(train, validation, args):
     feature_names, train_features = stable_feature_vectors(train + validation)
     validation_features = [feature_vector(row, market_feature_names(train + validation))[1] for row in validation]
     result = {}
     for key in STAT_KEYS:
-        pairs = [(features, target_value(row, key)) for features, row in zip(train_features, train) if target_value(row, key) is not None]
-        model = fit_ridge([pair[0] for pair in pairs], [pair[1] for pair in pairs], args.alpha)
-        estimates = [predict(model, features) for features in validation_features]
-        actuals = [target_value(row, key) for row in validation]
+        fitted = fit_residual_model(train, train_features, key, args.alpha)
         baseline = [forecast_value(row, key) for row in validation]
+        estimates = [predict_stat(fitted, features, base) for features, base in zip(validation_features, baseline)]
+        actuals = [target_value(row, key) for row in validation]
         baseline_intervals = [forecast_interval(row, key) for row in validation]
-        residuals = [target - prediction for target, prediction in zip([pair[1] for pair in pairs], [predict(model, pair[0]) for pair in pairs]) if prediction is not None]
+        residuals = [
+            pair[2] - pred
+            for pair, pred in zip(fitted["pairs"], [predict_stat(fitted, pair[0], pair[2] - pair[1]) for pair in fitted["pairs"]])
+            if pred is not None
+        ]
         deviation = max(standard_deviation(residuals, 1.0), 0.5)
         lower = [max(0.0, estimate - 1.25 * max(deviation, abs(estimate or 0) * 0.15, 0.5)) if estimate is not None else None for estimate in estimates]
         upper = [estimate + 1.25 * max(deviation, abs(estimate or 0) * 0.15, 0.5) if estimate is not None else None for estimate in estimates]
@@ -425,14 +458,13 @@ def train_report(rows, args):
     metrics = {}
     artifacts = {}
     for key in STAT_KEYS:
-        train_pairs = [(features, target_value(row, key)) for features, row in zip(train_features, train) if target_value(row, key) is not None]
-        model = fit_ridge([pair[0] for pair in train_pairs], [pair[1] for pair in train_pairs], args.alpha)
-        estimates = [predict(model, features) for features in holdout_features]
-        actuals = [target_value(row, key) for row in holdout]
+        fitted = fit_residual_model(train, train_features, key, args.alpha)
         baseline = [forecast_value(row, key) for row in holdout]
+        estimates = [predict_stat(fitted, features, base) for features, base in zip(holdout_features, baseline)]
+        actuals = [target_value(row, key) for row in holdout]
         baseline_intervals = [forecast_interval(row, key) for row in holdout]
-        train_predictions = [predict(model, pair[0]) for pair in train_pairs]
-        residuals = [target - prediction for target, prediction in zip([pair[1] for pair in train_pairs], train_predictions) if prediction is not None]
+        train_predictions = [predict_stat(fitted, pair[0], pair[2] - pair[1]) for pair in fitted["pairs"]]
+        residuals = [pair[2] - prediction for pair, prediction in zip(fitted["pairs"], train_predictions) if prediction is not None]
         deviation = max(standard_deviation(residuals, 1.0), 0.5)
         lower = [max(0.0, estimate - 1.25 * max(deviation, abs(estimate or 0) * 0.15, 0.5)) if estimate is not None else None for estimate in estimates]
         upper = [estimate + 1.25 * max(deviation, abs(estimate or 0) * 0.15, 0.5) if estimate is not None else None for estimate in estimates]
@@ -440,7 +472,7 @@ def train_report(rows, args):
             "baseline": metric(actuals, baseline, [item[0] for item in baseline_intervals], [item[1] for item in baseline_intervals]),
             "challenger": metric(actuals, estimates, lower, upper),
         }
-        artifacts[key] = {"model": model, "residual_std": round(deviation, 6)}
+        artifacts[key] = {"mode": fitted["mode"], "model": fitted["model"], "residual_std": round(deviation, 6)}
 
     folds = []
     for fold in walk_forward_splits(usable, args.holdout_fraction, args.minimum_train_groups,

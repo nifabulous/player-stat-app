@@ -1,0 +1,442 @@
+'use strict';
+
+// Live football player prop projection and sportsbook quote evaluator.
+// Combines point-in-time `football_player_lines`, confirmed lineups, availability snapshots,
+// and latest pre-cutoff `football_market_quotes` (`entity_type = 'player'`).
+
+const {normalizeText, significantTokens, sameTokenSet, teamKey, competitionId} = require('./football-normalize');
+const {getConfirmedFootballLineup, normalizedStatus, chanceOfPlaying} = require('./football-availability');
+const {poissonProbabilityAtLeast, negativeBinomialProbabilityAtLeast, round, clamp} = require('./prediction-core');
+
+const PROP_MARKET_SPECS = Object.freeze({
+  player_goals: {
+    distribution: 'poisson', priorPer90: 0.14, priorMinutes: 360,
+    rate: row => {
+      const emp = row.goals || 0;
+      return row.xg !== null && row.xg !== undefined ? 0.6 * emp + 0.4 * Number(row.xg) : emp;
+    },
+  },
+  player_assists: {
+    distribution: 'poisson', priorPer90: 0.11, priorMinutes: 360,
+    rate: row => {
+      const emp = row.assists || 0;
+      return row.xa !== null && row.xa !== undefined ? 0.6 * emp + 0.4 * Number(row.xa) : emp;
+    },
+  },
+  player_score_or_assist: {
+    distribution: 'poisson', priorPer90: 0.24, priorMinutes: 360,
+    rate: row => {
+      const emp = (row.goals || 0) + (row.assists || 0);
+      const x = row.xg !== null && row.xa !== null ? Number(row.xg) + Number(row.xa) : null;
+      return x !== null ? 0.6 * emp + 0.4 * x : emp;
+    },
+  },
+  player_shots: {distribution: 'negbin', priorPer90: 1.4, priorMinutes: 270, rate: row => row.shots || 0},
+  player_shots_on_goal: {distribution: 'negbin', priorPer90: 0.48, priorMinutes: 270, rate: row => row.shots_on_target || 0},
+  player_carded: {distribution: 'poisson', priorPer90: 0.17, priorMinutes: 360, rate: row => (row.yellow_cards || 0) + (row.red_cards || 0)},
+  player_fouls: {distribution: 'negbin', priorPer90: 1.05, priorMinutes: 270, rate: row => row.fouls || 0},
+  player_passes: {distribution: 'negbin', priorPer90: 42, priorMinutes: 180, rate: row => row.passes || 0},
+  player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => row.tackles || 0},
+});
+
+const SUPPORTED_PROP_MARKETS = Object.freeze(Object.keys(PROP_MARKET_SPECS));
+
+function matchTimestamp(row) {
+  if (row.kickoff_time) return row.kickoff_time;
+  return row.match_date ? `${row.match_date}T23:59:59.000Z` : '';
+}
+
+function foldSpecialLatin(text) {
+  return String(text || '')
+    .replace(/[øØ]/g, 'o')
+    .replace(/[łŁ]/g, 'l')
+    .replace(/[đĐ]/g, 'd')
+    .replace(/[ß]/g, 'ss')
+    .replace(/[æÆ]/g, 'ae')
+    .replace(/[œŒ]/g, 'oe');
+}
+
+function canonicalizeQuotePlayerName(raw) {
+  let text = String(raw || '').trim();
+  text = text.replace(/\s+(?:\d+\+|(?:Over|Under)\s+\d+(?:\.\d+)?)\s*$/i, '').trim();
+  const teamMatch = text.match(/\(([^)]+)\)\s*$/);
+  const teamHint = teamMatch ? teamKey(teamMatch[1]) : '';
+  if (teamMatch) text = text.slice(0, teamMatch.index).trim();
+  if (text.includes(',')) {
+    const idx = text.indexOf(',');
+    const last = text.slice(0, idx).trim();
+    const first = text.slice(idx + 1).trim();
+    if (first && last) text = `${first} ${last}`;
+  }
+  const folded = foldSpecialLatin(text);
+  return {
+    cleaned: folded,
+    normalized: normalizeText(folded),
+    tokens: significantTokens(folded),
+    teamHint,
+  };
+}
+
+function parseQuoteProp(quote) {
+  const selection = String(quote.selection || '').trim();
+  const plusMatch = selection.match(/(\d+)\+\s*$/);
+  if (plusMatch) {
+    return {side: 'over', threshold: Math.max(1, Number(plusMatch[1]))};
+  }
+  const ouMatch = selection.match(/\b(Over|Under)\s+(\d+(?:\.\d+)?)\s*$/i);
+  if (ouMatch) {
+    const side = ouMatch[1].toLowerCase();
+    const num = Number(ouMatch[2]);
+    return {
+      side,
+      threshold: side === 'over' ? Math.floor(num) + 1 : Math.floor(num),
+    };
+  }
+  if (quote.line !== null && quote.line !== undefined && Number.isFinite(Number(quote.line))) {
+    const num = Number(quote.line);
+    return {
+      side: 'over',
+      threshold: Number.isInteger(num) ? Math.max(1, num) : Math.floor(num) + 1,
+    };
+  }
+  return {side: 'over', threshold: 1};
+}
+
+function indexSquadPlayers(db, {homeTeamId, awayTeamId, cutoffAt}) {
+  const rows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId
+    FROM football_player_lines l
+    JOIN football_players p ON p.id = l.player_id
+    JOIN football_matches m ON m.id = l.match_id
+    WHERE l.team_id IN (?, ?)
+      AND m.status = 'finished'
+      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?`).all(homeTeamId, awayTeamId, cutoffAt);
+  const lineupRows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId
+    FROM football_lineups lu
+    JOIN football_players p ON p.id = lu.player_id
+    JOIN football_matches m ON m.id = lu.match_id
+    WHERE (lu.team_id IN (?, ?) OR m.home_team_id IN (?, ?) OR m.away_team_id IN (?, ?))
+      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') <= ?`)
+    .all(homeTeamId, awayTeamId, homeTeamId, awayTeamId, homeTeamId, awayTeamId, cutoffAt);
+
+  const byId = new Map();
+  for (const row of [...rows, ...lineupRows]) {
+    const folded = foldSpecialLatin(row.displayName);
+    const entry = byId.get(row.playerId) || {
+      playerId: row.playerId,
+      displayName: row.displayName,
+      foldedName: folded,
+      normalized: normalizeText(folded),
+      tokens: significantTokens(folded),
+      teamIds: new Set(),
+    };
+    entry.teamIds.add(row.teamId);
+    byId.set(row.playerId, entry);
+  }
+  return [...byId.values()];
+}
+
+function matchQuotePlayer(quote, squad, teamNames) {
+  const parsed = canonicalizeQuotePlayerName(quote.entityName || quote.selection);
+  if (!parsed.normalized) return null;
+
+  let preferredTeamId = null;
+  if (parsed.teamHint) {
+    if (teamNames.homeKey.includes(parsed.teamHint) || parsed.teamHint.includes(teamNames.homeKey)) preferredTeamId = teamNames.homeTeamId;
+    else if (teamNames.awayKey.includes(parsed.teamHint) || parsed.teamHint.includes(teamNames.awayKey)) preferredTeamId = teamNames.awayTeamId;
+  }
+
+  const scoped = preferredTeamId ? squad.filter(p => p.teamIds.has(preferredTeamId)) : squad;
+  const pool = scoped.length ? scoped : squad;
+
+  const exact = pool.filter(p => p.normalized === parsed.normalized);
+  if (exact.length === 1) return exact[0];
+
+  const tokenMatches = pool.filter(p => sameTokenSet(p.foldedName, parsed.cleaned));
+  if (tokenMatches.length === 1) return tokenMatches[0];
+
+  if (parsed.tokens.length >= 2) {
+    const firstInitial = parsed.tokens[0][0];
+    const lastToken = parsed.tokens[parsed.tokens.length - 1];
+    const fuzzy = pool.filter(p => p.tokens.length >= 2
+      && p.tokens[0][0] === firstInitial
+      && p.tokens[p.tokens.length - 1] === lastToken);
+    if (fuzzy.length === 1) return fuzzy[0];
+  }
+  return null;
+}
+
+function latestPreCutoffPlayerQuotes(db, {matchId, market, cutoffAt}) {
+  const marketClause = market ? ' AND market = ?' : '';
+  const params = [matchId, ...SUPPORTED_PROP_MARKETS, cutoffAt, ...(market ? [market] : [])];
+  const rows = db.prepare(`SELECT id, match_id AS matchId, bookmaker, market, line, selection,
+      odds, entity_key AS entityKey, entity_name AS entityName, captured_at AS capturedAt
+    FROM football_market_quotes
+    WHERE match_id = ?
+      AND entity_type = 'player'
+      AND market IN (${SUPPORTED_PROP_MARKETS.map(() => '?').join(',')})
+      AND odds > 1.01
+      AND captured_at <= ?${marketClause}
+    ORDER BY captured_at DESC, id DESC`).all(...params);
+
+  const latest = new Map();
+  for (const row of rows) {
+    const prop = parseQuoteProp(row);
+    const key = [row.matchId, row.market, row.entityKey || normalizeText(row.entityName || row.selection), row.bookmaker, prop.side, prop.threshold].join('|');
+    if (!latest.has(key)) latest.set(key, {...row, ...prop});
+  }
+  return [...latest.values()];
+}
+
+function playerHistoryBefore(db, playerId, cutoffAt) {
+  return db.prepare(`SELECT l.position, l.minutes, l.goals, l.assists, l.shots, l.shots_on_target,
+      l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
+      lu.role AS lineupRole, COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt
+    FROM football_player_lines l
+    JOIN football_matches m ON m.id = l.match_id
+    LEFT JOIN football_lineups lu ON lu.match_id = l.match_id AND lu.player_id = l.player_id AND lu.team_id = l.team_id
+    WHERE l.player_id = ?
+      AND m.status = 'finished'
+      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
+      AND l.minutes > 0
+    ORDER BY playedAt DESC, m.id DESC
+    LIMIT 20`).all(playerId, cutoffAt);
+}
+
+function projectExpectedMinutes(history, {confirmedLineup, playerId, availabilityRow}) {
+  if (confirmedLineup && confirmedLineup.confirmed) {
+    const allLineup = [confirmedLineup.teams.home, confirmedLineup.teams.away]
+      .flatMap(t => [...(t.starters || []), ...(t.subUsed || []), ...(t.subUnused || [])]);
+    const entry = allLineup.find(p => p.playerId === playerId);
+    if (!entry) return {expectedMinutes: 0, lineupRole: 'absent_confirmed', playProbability: 0};
+    if (entry.role === 'sub_unused') return {expectedMinutes: 0, lineupRole: 'sub_unused', playProbability: 0};
+    if (entry.role === 'sub_used') return {expectedMinutes: 24, lineupRole: 'sub_used', playProbability: 0.92};
+    const starterMins = history.filter(r => r.lineupRole === 'starter' || Number(r.minutes) >= 60).slice(0, 10);
+    const avg = starterMins.length
+      ? starterMins.reduce((s, r) => s + Number(r.minutes), 0) / starterMins.length
+      : 78;
+    return {expectedMinutes: round(clamp(avg, 58, 92), 1), lineupRole: 'starter', playProbability: 0.99};
+  }
+
+  const availStatus = availabilityRow ? normalizedStatus(availabilityRow.status) : 'available';
+  if (availStatus === 'out') return {expectedMinutes: 0, lineupRole: 'availability_out', playProbability: 0.05};
+  if (!history.length) return {expectedMinutes: 0, lineupRole: 'no_history', playProbability: 0};
+
+  const recent = history.slice(0, 8);
+  let weightedMins = 0;
+  let totalWeight = 0;
+  for (let i = 0; i < recent.length; i++) {
+    const w = Math.pow(0.85, i);
+    weightedMins += Number(recent[i].minutes) * w;
+    totalWeight += w;
+  }
+  const baseMins = totalWeight > 0 ? weightedMins / totalWeight : 0;
+  const playProb = availStatus === 'questionable'
+    ? clamp(chanceOfPlaying(availabilityRow) ?? 0.65, 0.25, 0.85)
+    : 0.95;
+  return {expectedMinutes: round(clamp(baseMins, 0, 92), 1), lineupRole: 'projected', playProbability: round(playProb, 2)};
+}
+
+function isGoalkeeperHistory(history) {
+  const withPos = history.filter(r => r.position);
+  if (!withPos.length) return false;
+  return withPos.filter(r => /^g(?:k)?$/i.test(String(r.position).trim())).length >= withPos.length / 2;
+}
+
+function projectPropStats(history, expectedMinutes, market) {
+  const spec = PROP_MARKET_SPECS[market];
+  if (!spec || !history.length || expectedMinutes <= 0) return null;
+
+  const isGk = isGoalkeeperHistory(history);
+  const effectivePrior = isGk && market !== 'player_passes' ? spec.priorPer90 * 0.05 : spec.priorPer90;
+  const recent = history.slice(0, 8);
+  const sumStat = rows => rows.reduce((s, r) => s + spec.rate(r), 0);
+  const sumMins = rows => rows.reduce((s, r) => s + Number(r.minutes || 0), 0);
+  const allMins = sumMins(history);
+  const recMins = sumMins(recent);
+  if (allMins <= 0) return null;
+
+  const allPer90 = ((sumStat(history) + (effectivePrior * spec.priorMinutes) / 90) / (allMins + spec.priorMinutes)) * 90;
+  const recPer90 = recMins > 0
+    ? ((sumStat(recent) + (effectivePrior * (spec.priorMinutes * 0.5)) / 90) / (recMins + spec.priorMinutes * 0.5)) * 90
+    : allPer90;
+  const blendedPer90 = 0.65 * recPer90 + 0.35 * allPer90;
+  const mean = Math.max(0.01, blendedPer90 * (expectedMinutes / 90));
+
+  const perGameScaled = history.map(r => (spec.rate(r) / Math.max(1, Number(r.minutes))) * expectedMinutes);
+  const avgScaled = perGameScaled.reduce((s, v) => s + v, 0) / perGameScaled.length;
+  const rawVar = perGameScaled.length >= 2
+    ? perGameScaled.reduce((s, v) => s + (v - avgScaled) ** 2, 0) / (perGameScaled.length - 1)
+    : mean;
+  const minVar = spec.distribution === 'negbin' ? mean * 1.15 : mean;
+  const variance = Math.max(minVar, rawVar);
+
+  return {per90: round(blendedPer90, 3), mean: round(mean, 4), variance: round(variance, 4), distribution: spec.distribution};
+}
+
+function thresholdProbability(proj, side, threshold) {
+  if (side === 'under') {
+    const overOrEqual = proj.distribution === 'negbin'
+      ? negativeBinomialProbabilityAtLeast(proj.mean, proj.variance, threshold + 1)
+      : poissonProbabilityAtLeast(proj.mean, threshold + 1);
+    return clamp(1 - overOrEqual, 0, 1);
+  }
+  return proj.distribution === 'negbin'
+    ? negativeBinomialProbabilityAtLeast(proj.mean, proj.variance, threshold)
+    : poissonProbabilityAtLeast(proj.mean, threshold);
+}
+
+function evaluateMatchPlayerProps(db, match, {market = null, cutoffAt = new Date().toISOString()} = {}) {
+  const teamNames = {
+    homeTeamId: match.homeTeamId,
+    awayTeamId: match.awayTeamId,
+    homeKey: teamKey(match.homeTeamName),
+    awayKey: teamKey(match.awayTeamName),
+  };
+  const quotes = latestPreCutoffPlayerQuotes(db, {matchId: match.id, market, cutoffAt});
+  if (!quotes.length) return {props: [], unmatchedQuotes: 0};
+
+  const squad = indexSquadPlayers(db, {homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, cutoffAt});
+  const confirmedLineup = getConfirmedFootballLineup(db, {matchId: match.id, cutoffAt});
+  const availStmt = db.prepare(`SELECT status,
+      chance_of_playing_next_round AS chanceOfPlayingNextRound,
+      chance_of_playing_this_round AS chanceOfPlayingThisRound
+    FROM football_player_status_snapshots
+    WHERE player_id = ? AND captured_at <= ? ORDER BY captured_at DESC, source_player_id DESC LIMIT 1`);
+  const cache = new Map();
+  let unmatchedQuotes = 0;
+  const props = [];
+
+  for (const quote of quotes) {
+    const player = matchQuotePlayer(quote, squad, teamNames);
+    if (!player) { unmatchedQuotes++; continue; }
+
+    let ctx = cache.get(player.playerId);
+    if (!ctx) {
+      const history = playerHistoryBefore(db, player.playerId, cutoffAt);
+      const availabilityRow = availStmt.get(player.playerId, cutoffAt);
+      const mins = projectExpectedMinutes(history, {confirmedLineup, playerId: player.playerId, availabilityRow});
+      ctx = {history, mins, byMarket: new Map()};
+      cache.set(player.playerId, ctx);
+    }
+    if (!ctx.history.length || ctx.mins.expectedMinutes <= 0) continue;
+
+    let proj = ctx.byMarket.get(quote.market);
+    if (!proj) {
+      proj = projectPropStats(ctx.history, ctx.mins.expectedMinutes, quote.market);
+      ctx.byMarket.set(quote.market, proj);
+    }
+    if (!proj) continue;
+
+    const rawProb = thresholdProbability(proj, quote.side, quote.threshold);
+    const modelProbability = round(rawProb * ctx.mins.playProbability + (quote.side === 'under' ? (1 - ctx.mins.playProbability) : 0), 4);
+    const odds = Number(quote.odds);
+    const impliedProbability = round(1 / odds, 4);
+    const edge = round(modelProbability - impliedProbability, 4);
+    const expectedValue = round(modelProbability * odds - 1, 4);
+    const recommendable = ctx.history.length >= 4
+      && !isGoalkeeperHistory(ctx.history)
+      && ctx.mins.expectedMinutes >= 45
+      && ctx.mins.playProbability >= 0.85
+      && modelProbability >= 0.18
+      && odds <= 10
+      && (confirmedLineup.confirmed ? ctx.mins.lineupRole === 'starter' : true);
+
+    props.push({
+      matchId: match.id,
+      competition: match.competition,
+      season: match.season,
+      matchDate: match.matchDate,
+      kickoffTime: match.kickoffTime,
+      homeTeamName: match.homeTeamName,
+      awayTeamName: match.awayTeamName,
+      playerId: player.playerId,
+      playerName: player.displayName,
+      market: quote.market,
+      side: quote.side,
+      threshold: quote.threshold,
+      selection: quote.selection,
+      bookmaker: quote.bookmaker,
+      odds,
+      capturedAt: quote.capturedAt,
+      sampleMatches: ctx.history.length,
+      expectedMinutes: ctx.mins.expectedMinutes,
+      lineupRole: ctx.mins.lineupRole,
+      playProbability: ctx.mins.playProbability,
+      per90: proj.per90,
+      modelMean: proj.mean,
+      distribution: proj.distribution,
+      modelProbability,
+      impliedProbability,
+      edge,
+      expectedValue,
+      recommendable,
+    });
+  }
+  return {props, unmatchedQuotes};
+}
+
+function listFootballPlayerProps(db, {
+  matchId = null,
+  competition = null,
+  season = null,
+  market = null,
+  minEdge = -1,
+  recommendationMinEdge = 0.03,
+  limit = 100,
+  cutoffAt = new Date().toISOString(),
+} = {}) {
+  const filters = [`EXISTS (SELECT 1 FROM football_market_quotes q WHERE q.match_id = m.id AND q.entity_type = 'player' AND q.captured_at <= ?)`];
+  const params = [cutoffAt];
+  if (matchId) { filters.push('m.id = ?'); params.push(matchId); }
+  if (competition) { filters.push('c.id = ?'); params.push(competitionId(competition)); }
+  if (season) { filters.push('s.label = ?'); params.push(season); }
+
+  const matches = db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
+      m.home_team_id AS homeTeamId, ht.name AS homeTeamName,
+      m.away_team_id AS awayTeamId, at.name AS awayTeamName,
+      c.name AS competition, s.label AS season
+    FROM football_matches m
+    JOIN football_seasons s ON s.id = m.season_id
+    JOIN football_competitions c ON c.id = s.competition_id
+    JOIN football_teams ht ON ht.id = m.home_team_id
+    JOIN football_teams at ON at.id = m.away_team_id
+    WHERE ${filters.join(' AND ')}
+    ORDER BY COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') ASC
+    LIMIT 100`).all(...params);
+
+  const allProps = [];
+  let unmatchedQuotes = 0;
+  for (const match of matches) {
+    const matchCutoff = match.kickoffTime && match.kickoffTime < cutoffAt ? match.kickoffTime : cutoffAt;
+    const result = evaluateMatchPlayerProps(db, match, {market, cutoffAt: matchCutoff});
+    allProps.push(...result.props);
+    unmatchedQuotes += result.unmatchedQuotes;
+  }
+
+  const filtered = allProps
+    .filter(p => p.edge >= minEdge)
+    .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge);
+  const recommendations = allProps
+    .filter(p => p.recommendable && p.edge >= recommendationMinEdge && p.expectedValue > 0)
+    .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge)
+    .slice(0, limit);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    cutoffAt,
+    matchesEvaluated: matches.length,
+    matchedProps: allProps.length,
+    unmatchedQuotes,
+    props: filtered.slice(0, limit),
+    recommendations,
+  };
+}
+
+module.exports = {
+  PROP_MARKET_SPECS,
+  SUPPORTED_PROP_MARKETS,
+  canonicalizeQuotePlayerName,
+  parseQuoteProp,
+  matchQuotePlayer,
+  listFootballPlayerProps,
+};

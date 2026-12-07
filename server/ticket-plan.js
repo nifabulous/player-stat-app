@@ -1,5 +1,7 @@
 'use strict';
 
+const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
+
 const DEFAULT_TICKET_LIMITS = {
   maxLegs: 3,
   maxMultiLegs: 3,
@@ -111,7 +113,37 @@ function buildTicketPlan(rawLegs, options = {}) {
   const sameGameMultis = [...byGame.entries()]
     .map(([gameId, gameLegs]) => ({gameId, legs: distinctPlayerLegs(gameLegs, limits.maxPerPlayer).slice(0, limits.maxSameGameLegs)}))
     .filter(group => group.legs.length >= 2)
-    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)));
+    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)))
+    .map(group => {
+      const simLegs = group.legs.map(leg => ({
+        ...leg,
+        probability: Math.min(0.999, Math.max(0.001, leg.modelProbability)),
+      }));
+      const correlationModel = options.db
+        ? learnSameGameCorrelations(options.db, {
+          season: options.season || '2026/27',
+          before: options.before || new Date().toISOString(),
+          legs: simLegs,
+          ...(options.minSamples !== undefined ? {minSamples: options.minSamples} : {}),
+        })
+        : null;
+      const simulated = simulateSameGameMulti(simLegs, {
+        iterations: options.iterations || 5000,
+        seed: 1,
+        correlationMatrix: correlationModel ? correlationModel.correlationMatrix : (options.correlationMatrix || null),
+        correlationModel,
+      });
+      return {
+        ...group,
+        simulation: {
+          jointProbability: simulated.jointProbability,
+          fairOdds: simulated.fairOdds,
+          qualityGate: simulated.qualityGate,
+          pairCorrelations: simulated.pairCorrelations,
+          correlationSource: correlationModel ? correlationModel.source : 'conservative-fallback',
+        },
+      };
+    });
 
   const multiLegs = [];
   const gamesUsed = new Set();

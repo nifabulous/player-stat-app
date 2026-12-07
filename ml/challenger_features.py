@@ -96,6 +96,12 @@ def feature_vector(row, market_names_override=None):
     team_market = snapshot.get("teamMarkets") or {}
     add("team_market_line", team_market.get("line"))
     for side in ("over", "under"): add(f"team_market_{side}_odds", (team_market.get(side) or {}).get("odds"))
+
+    absence = snapshot.get("teammateAbsence") or {}
+    add("teammate_absence_out_count", absence.get("outCount"))
+    add("teammate_absence_missing_minutes", absence.get("missingMinutes"))
+    add("teammate_absence_minutes_factor", absence.get("minutesFactor") if absence.get("minutesFactor") is not None else 1.0)
+    add("teammate_absence_usage_factor", absence.get("usageFactor") if absence.get("usageFactor") is not None else 1.0)
     return names, values
 
 

@@ -136,3 +136,35 @@ test('flips pair correlation signs when pairing an over leg with an under leg an
   assert.equal(fallbackMixed.pairCorrelations[0].correlation, -0.25);
   db.close();
 });
+
+test('falls back across prior NBA seasons when current-season sample is below minSamples', () => {
+  const db = seedCorrelationDb();
+  const game = db.prepare(`INSERT INTO games
+    (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+    VALUES (?, 'basketball', 'NBA', '2025/26', ?, 'final', 'corr-home', 'corr-away', 100, 100, 'fixture', ?)`);
+  const line = db.prepare(`INSERT INTO player_game_lines
+    (game_id, player_id, team_id, provider, minutes, points, counts_json, updated_at, played)
+    VALUES (?, ?, ?, 'fixture', 30, ?, ?, ?, 1)`);
+  for (let index = 1; index <= 12; index++) {
+    const date = `2026-02-${String(index).padStart(2, '0')}T10:00:00.000Z`;
+    const gameId = `prior-game-${index}`;
+    game.run(gameId, date, date);
+    line.run(gameId, 'corr-player-a', 'corr-home', 10 + index, JSON.stringify({reb: 5, ast: 4, tov: 2}), date);
+    line.run(gameId, 'corr-player-b', 'corr-home', 22 - index, JSON.stringify({reb: 4, ast: 5, tov: 2}), date);
+  }
+  const learned = learnSameGameCorrelations(db, {
+    season: '2026/27',
+    before: '2026-11-20T00:00:00.000Z',
+    minSamples: 15,
+    legs: [
+      {id: 'a-pts', playerId: 'corr-player-a', metric: 'points', side: 'over'},
+      {id: 'b-pts', playerId: 'corr-player-b', metric: 'points', side: 'over'},
+    ],
+  });
+  assert.equal(learned.pairs[0].seasonSamples, 10);
+  assert.equal(learned.pairs[0].samples, 22);
+  assert.equal(learned.pairs[0].ready, true);
+  assert.ok(learned.pairs[0].correlation < 0);
+  assert.equal(learned.source, 'settled player-game box scores (cross-season fallback)');
+  db.close();
+});

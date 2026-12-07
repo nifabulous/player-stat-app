@@ -2,9 +2,11 @@
 
 const crypto = require('node:crypto');
 const {
-  parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, probabilityAtLeast, poissonProbabilityAtLeast, countsFromJson,
+  parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, probabilityAtLeast,
+  negativeBinomialProbabilityAtLeast, countsFromJson,
   MODEL_NAME, MODEL_VERSION, MODEL_ALGORITHM, MODEL_CONFIG_FINGERPRINT, DEFAULT_HORIZON, DEFAULT_THRESHOLDS,
 } = require('./prediction-core');
+const {teammateAbsenceAdjustment} = require('./prediction-teammates');
 const {loadHistoricalPriors, lookupHistoricalPrior, previousSeasonLabel} = require('./prediction-history');
 const {playerNameKeys} = require('./player-names');
 const {marketComparisons, marketCoverageSummary, gameMarketSnapshot, teamMarketSnapshot, selectMarketRecommendations, DEFAULT_MARKET_MAX_AGE_HOURS} = require('./market-lines');
@@ -210,6 +212,7 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
   const calibrationAdjustment = residualMean === null ? 0 : round(clamp(-residualMean, -correctionCap, correctionCap));
   const adjustedEstimate = Math.max(0, rawEstimate + calibrationAdjustment);
   const deviation = Math.max(standardDeviation(observed, 0), adjustedEstimate * 0.15, 0.5, finite(usableCalibration?.deviationFloor) || 0, finite(minimumDeviation) || 0);
+  const variance = deviation * deviation;
   return {
     estimate: round(adjustedEstimate),
     rawEstimate: round(rawEstimate),
@@ -218,7 +221,7 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
     upper: round(adjustedEstimate + 1.25 * deviation),
     deviation: round(deviation),
     probabilityAtLeastThreshold: distribution === 'poisson'
-      ? poissonProbabilityAtLeast(adjustedEstimate, threshold)
+      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, threshold)
       : probabilityAtLeast(adjustedEstimate, deviation, threshold),
   };
 }
@@ -284,10 +287,15 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     : priorMinutes === null || priorWeight === 0
       ? currentMinutes
       : currentMinutes * (1 - priorWeight) + priorMinutes * priorWeight;
+  const evidenceStatus = availability.effectiveStatus || availability.status;
+  const teammateAbsence = teammateAbsenceAdjustment(db, {
+    gameId: game.gameId, playerId: player.playerId, teamId, season, cutoffAt,
+    baseMinutes: minutesBase, playerStatus: evidenceStatus,
+  });
+  const adjustedMinutesBase = minutesBase * teammateAbsence.minutesFactor;
   // The current production model is a conservative two-stage approximation:
   // availability determines the probability of appearing, then the rolling
   // minutes mean is the conditional minutes-if-play estimate.
-  const evidenceStatus = availability.effectiveStatus || availability.status;
   const basePlayProbability = evidenceStatus === 'out' ? 0 : evidenceStatus === 'questionable' ? 0.8 : 1;
   const freshnessScore = finite(availability.freshnessScore);
   const playProbability = evidenceStatus === 'unknown' || freshnessScore === null || freshnessScore >= 0.95
@@ -297,8 +305,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   // non-out forecasts remain conditional on playing rather than taking a 20%
   // unconditional playProbability haircut that creates false Under edges.
   const minutesEstimate = evidenceStatus === 'out'
-    ? Math.max(0, minutesBase * playProbability)
-    : Math.max(0, minutesBase);
+    ? Math.max(0, adjustedMinutesBase * playProbability)
+    : Math.max(0, adjustedMinutesBase);
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
@@ -339,7 +347,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
         ? currentRate
         : currentRate * (1 - priorWeight) + priorRate * priorWeight;
     const blendedRate = versusRate === null ? baseRate : baseRate * (1 - historyWeight) + versusRate * historyWeight;
-    estimates[key] = blendedRate * minutesEstimate * (matchup.adjustment[key] || 1);
+    const usageBoost = ['points', 'assists', 'rebounds', 'threes'].includes(key) ? teammateAbsence.usageFactor : 1;
+    estimates[key] = blendedRate * minutesEstimate * usageBoost * (matchup.adjustment[key] || 1);
   }
   estimates.pointsRebounds = estimates.points !== null && estimates.rebounds !== null ? estimates.points + estimates.rebounds : null;
   estimates.pra = estimates.points !== null && estimates.rebounds !== null && estimates.assists !== null
@@ -403,6 +412,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     },
     gameMarkets,
     teamMarkets,
+    teammateAbsence,
     intervalCalibration: intervalCalibration?.ready ? intervalCalibration : null,
     historicalPrior: historicalPrior ? {
       season: historicalPriors.season,
@@ -585,30 +595,16 @@ function settlePredictions(db, {now = new Date().toISOString(), missingLineGrace
         const reason = injury
           ? (injury.detail ? `ESPN injury report: ${injury.detail.split(/\s*\u00b7\s*/).filter(Boolean).join(', ')}` : `ESPN injury report: ${injury.reportedStatus || 'out'}`)
           : 'No player line in final provider box score';
-        update.run(JSON.stringify({
-          played: false,
-          status: 'did-not-play',
-          reason,
-          minutes: 0,
-          points: 0,
-          rebounds: 0,
-          assists: 0,
-          threes: 0,
-          turnovers: 0,
-          blocks: 0,
-          steals: 0,
-          pointsRebounds: 0,
-          assistsRebounds: 0,
-          stealsBlocks: 0,
-          pra: 0,
-          firstQuarterPoints: 0,
-          personalFouls: 0,
-        }), now, row.id);
+        const zeroStats = {
+          played: false, status: 'did-not-play', reason, minutes: 0,
+          points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0,
+          blocks: 0, steals: 0, pointsRebounds: 0, assistsRebounds: 0,
+          stealsBlocks: 0, pra: 0, firstQuarterPoints: 0, personalFouls: 0,
+        };
+        update.run(JSON.stringify(zeroStats), now, row.id);
         settled++;
         continue;
       }
-      const counts = countsFromJson(actual.countsJson);
-      const points = finite(actual.points);
       const played = actual.played === null || actual.played === undefined ? true : Boolean(actual.played);
       const status = actual.availabilityStatus || (played ? 'played' : 'did-not-play');
       const derived = lineValues(actual);

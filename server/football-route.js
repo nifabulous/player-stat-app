@@ -6,6 +6,7 @@ const {handleFootballAvailabilityRequest, handleFootballLineupRequest} = require
 const {listFootballPredictions, evaluateFootballPredictions} = require('./football-predictions');
 const {listFootballMarketQuotes} = require('./football-market-quotes');
 const {evaluateFootballMarketQuotes, SUPPORTED_FAMILIES} = require('./football-market-evaluation');
+const {listFootballPlayerProps, SUPPORTED_PROP_MARKETS} = require('./football-player-props');
 const {buildFootballCanaryReport} = require('./football-canary');
 const {SEASON_FLOOR, readFootballSeason, redirectSeasonId} = require('./football-table-store');
 
@@ -51,6 +52,32 @@ function handleFootballRequest({db, url, send, memoByDbVersion}) {
     }
     return send(200, evaluateFootballMarketQuotes(db, {competition, season, market, from, to}),
       'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
+  }
+  if (url.pathname === '/api/football/player-props') {
+    const matchId = url.searchParams.get('matchId');
+    const competition = url.searchParams.get('competition');
+    const season = url.searchParams.get('season');
+    const market = url.searchParams.get('market');
+    const minEdgeText = url.searchParams.get('minEdge');
+    const limitText = url.searchParams.get('limit') || '100';
+    const cutoffText = url.searchParams.get('cutoff');
+    if (matchId !== null && !/^[A-Za-z0-9._:~-]+$/.test(matchId)) return send(400, {error: 'match id is invalid'});
+    if (season !== null && !/^\d{4}(?:\/\d{2})?$/.test(season)) return send(400, {error: 'season is invalid'});
+    if (market !== null && !SUPPORTED_PROP_MARKETS.includes(market)) return send(400, {error: 'market is invalid'});
+    if (minEdgeText !== null && !Number.isFinite(Number(minEdgeText))) return send(400, {error: 'minEdge is invalid'});
+    if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 2000) return send(400, {error: 'limit must be between 1 and 2000'});
+    if (cutoffText !== null && !Number.isFinite(Date.parse(cutoffText))) return send(400, {error: 'cutoff must be an ISO timestamp'});
+    try {
+      const result = listFootballPlayerProps(db, {
+        matchId, competition, season, market,
+        minEdge: minEdgeText === null ? -1 : Number(minEdgeText),
+        limit: Number(limitText),
+        cutoffAt: cutoffText || new Date().toISOString(),
+      });
+      return send(200, result, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
+    } catch (error) {
+      return send(400, {error: error.message});
+    }
   }
   if (url.pathname === '/api/football/canary') {
     const competition = url.searchParams.get('competition') || 'Premier League';

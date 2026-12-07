@@ -252,7 +252,25 @@ function pearson(left, right) {
   return numerator / Math.sqrt(leftVariance * rightVariance);
 }
 
-function learnSameGameCorrelations(db, {season = '2026/27', before = new Date().toISOString(), legs = [], minSamples = 20, shrinkage = 20} = {}) {
+function collectLegGames(rows, specs, specsByPlayer) {
+  const byLeg = new Map(specs.map(spec => [spec.id, new Map()]));
+  for (const row of rows) {
+    for (const spec of specsByPlayer.get(row.playerId) || []) {
+      const value = statValue(row, spec.metric);
+      if (value !== null) byLeg.get(spec.id).set(row.gameId, value);
+    }
+  }
+  return byLeg;
+}
+
+function learnSameGameCorrelations(db, {
+  season = '2026/27',
+  before = new Date().toISOString(),
+  legs = [],
+  minSamples = 20,
+  shrinkage = 20,
+  crossSeasonFallback = true,
+} = {}) {
   const specs = legs.map((leg, index) => ({
     id: String(leg?.id || `leg-${index + 1}`),
     playerId: leg?.playerId || null,
@@ -261,20 +279,19 @@ function learnSameGameCorrelations(db, {season = '2026/27', before = new Date().
   }));
   const playerIds = [...new Set(specs.map(spec => spec.playerId).filter(Boolean))];
   if (specs.filter(spec => spec.playerId).length < 2) return {source: 'no player ids supplied', before, minSamples, pairs: [], correlationMatrix: {}};
-  const rows = db.prepare(`SELECT l.player_id AS playerId, l.game_id AS gameId, l.points, l.counts_json AS countsJson
+  const placeholders = playerIds.map(() => '?').join(', ');
+  const baseQuery = `SELECT l.player_id AS playerId, l.game_id AS gameId, l.points, l.counts_json AS countsJson
     FROM player_game_lines l JOIN games g ON g.id = l.game_id
-    WHERE l.player_id IN (${playerIds.map(() => '?').join(', ')}) AND g.sport = 'basketball'
-      AND g.league = 'NBA' AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ?
-      AND COALESCE(l.played, 1) = 1`).all(...playerIds, season, before);
+    WHERE l.player_id IN (${placeholders}) AND g.sport = 'basketball'
+      AND g.league = 'NBA' AND g.status = 'final' AND g.scheduled_at < ?
+      AND COALESCE(l.played, 1) = 1`;
+  const seasonRows = db.prepare(`${baseQuery} AND g.season = ?`).all(...playerIds, before, season);
   const specsByPlayer = new Map(playerIds.map(playerId => [playerId, []]));
   for (const spec of specs) if (spec.playerId) specsByPlayer.get(spec.playerId).push(spec);
-  const byLeg = new Map(specs.map(spec => [spec.id, new Map()]));
-  for (const row of rows) {
-    for (const spec of specsByPlayer.get(row.playerId) || []) {
-      const value = statValue(row, spec.metric);
-      if (value !== null) byLeg.get(spec.id).set(row.gameId, value);
-    }
-  }
+  const byLeg = collectLegGames(seasonRows, specs, specsByPlayer);
+
+  let crossLeg = null;
+  let usedCrossSeason = false;
   const correlationMatrix = {};
   const pairs = [];
   for (let left = 0; left < specs.length; left++) {
@@ -284,15 +301,29 @@ function learnSameGameCorrelations(db, {season = '2026/27', before = new Date().
       if (!one.playerId || !two.playerId || !byLeg.has(one.id) || !byLeg.has(two.id)) continue;
       const games = [...byLeg.get(one.id).keys()].filter(gameId => byLeg.get(two.id).has(gameId));
       const values = games.map(gameId => [byLeg.get(one.id).get(gameId), byLeg.get(two.id).get(gameId)]);
+      let seasonSamples = values.length;
+      if (values.length < minSamples && crossSeasonFallback) {
+        if (!crossLeg) {
+          const priorRows = db.prepare(`${baseQuery} AND g.season < ?`).all(...playerIds, before, season);
+          crossLeg = collectLegGames(priorRows, specs, specsByPlayer);
+        }
+        const seen = new Set(games);
+        for (const gameId of crossLeg.get(one.id).keys()) {
+          if (seen.has(gameId) || !crossLeg.get(two.id).has(gameId)) continue;
+          values.push([crossLeg.get(one.id).get(gameId), crossLeg.get(two.id).get(gameId)]);
+        }
+        if (values.length > seasonSamples) usedCrossSeason = true;
+      }
       const rawStat = pearson(values.map(value => value[0]), values.map(value => value[1]));
       const raw = rawStat === null ? null : rawStat * legSideSign(one.side) * legSideSign(two.side);
       const ready = raw !== null && values.length >= minSamples;
       const correlation = ready ? clamp(raw * values.length / (values.length + shrinkage), -0.95, 0.95) : null;
       if (correlation !== null) correlationMatrix[pairKey(one.id, two.id)] = correlation;
-      pairs.push({legs: [one.id, two.id], samples: values.length, rawCorrelation: raw, correlation, ready});
+      pairs.push({legs: [one.id, two.id], samples: values.length, seasonSamples, rawCorrelation: raw, correlation, ready});
     }
   }
-  return {source: 'settled player-game box scores', before, minSamples, shrinkage, pairs, correlationMatrix};
+  const source = usedCrossSeason ? 'settled player-game box scores (cross-season fallback)' : 'settled player-game box scores';
+  return {source, before, minSamples, shrinkage, pairs, correlationMatrix};
 }
 
 module.exports = {simulateSameGameMulti, sameGameQualityGate, learnSameGameCorrelations, pairKey};

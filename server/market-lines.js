@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const {normalizeTwoWayOdds, marketEdge, marketFreshness} = require('./market-math');
-const {probabilityAtLeast, poissonOverUnderProbabilities, finite, round} = require('./prediction-core');
+const {probabilityAtLeast, negativeBinomialOverUnderProbabilities, finite, round} = require('./prediction-core');
 const {normalizeCaptureWindow} = require('./market-capture');
 
 const POISSON_MARKETS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
@@ -235,7 +235,7 @@ function marketComparisons(db, {gameId, playerId = null, teamId = null, scope = 
       const deviation = finite(forecast?.deviation);
       const normalized = normalizeTwoWayOdds(row.overOdds, row.underOdds);
       const poissonOutcome = row.line !== null && estimate !== null && deviation !== null && POISSON_MARKETS.has(row.market)
-        ? poissonOverUnderProbabilities(estimate, row.line)
+        ? negativeBinomialOverUnderProbabilities(estimate, deviation * deviation, row.line)
         : null;
       const overProbability = row.line === null || estimate === null || deviation === null
         ? null
