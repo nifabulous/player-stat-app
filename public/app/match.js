@@ -95,7 +95,7 @@ function footballPredictionsCard(body){
     const totals = Number(probabilities.over25) >= Number(probabilities.under25) ? `Over 2.5 ${footballPredictionPercent(probabilities.over25)}` : `Under 2.5 ${footballPredictionPercent(probabilities.under25)}`;
     return `<tr><td class="l">${esc(forecast.fixture?.homeTeamName || 'n/a')} v ${esc(forecast.fixture?.awayTeamName || 'n/a')}</td><td>${esc(resultLabel || 'n/a')} <small>${footballPredictionPercent(result?.[1])}</small></td><td>${totals}</td><td>${footballPredictionPercent(probabilities.bttsYes)}</td></tr>`;
   }).join('');
-  return `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Poisson form model; probabilities are research outputs, not automatic bets.</p></div><span class="dataset-meta">${(body?.predictions || []).length.toLocaleString('en-GB')} fixtures</span></div>`
+  return `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Dixon-Coles xG model; probabilities are research outputs, not automatic bets.</p></div><span class="dataset-meta">${(body?.predictions || []).length.toLocaleString('en-GB')} fixtures</span></div>`
     + (rows ? `<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Fixture</th><th>Most likely result</th><th>Total goals</th><th>BTTS yes</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No football predictions have been generated for this competition and season yet.</div>')
     + `</section>`;
 }

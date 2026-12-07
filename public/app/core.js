@@ -407,6 +407,7 @@ const state = {
   match:{gameId:null, fromPlayerId:null, data:null, loading:false, error:null, lineupPlayerId:null},
   predictions:{data:null, loading:false, error:null},
   footballPredictions:{data:null, loading:false, error:null},
+  footballPlayerProps:{data:null, loading:false, error:null},
   footballEvaluation:{data:null, loading:false, error:null},
   predictionHistory:{playerId:null, season:null, data:null, loading:false, error:null},
   predictionHistoryMetric:'points',

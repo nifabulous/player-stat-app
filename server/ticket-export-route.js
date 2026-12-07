@@ -10,6 +10,7 @@ function handleTicketExportRequest({body, send} = {}) {
     const exported = buildTicketExport(body.legs, {
       provider: body.provider,
       generatedAt: body.generatedAt,
+      excludedTeams: body.excludedTeams,
     });
     return send(200, {researchOnly: true, export: exported});
   } catch (error) {

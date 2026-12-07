@@ -54,6 +54,34 @@ function footballTicketPlanLegs(){
   });
 }
 
+function footballPropTicketLegs(){
+  const rows = state.footballPlayerProps?.data?.recommendations || [];
+  return rows.map((prop, index) => ({
+    id: `fbp:${prop.matchId}:${prop.playerId}:${prop.market}:${prop.threshold}:${index}`,
+    sport: 'football',
+    gameId: prop.matchId,
+    playerId: prop.playerId,
+    playerName: prop.playerName,
+    market: prop.market,
+    side: prop.side || 'over',
+    selection: `${prop.threshold}+`,
+    line: prop.threshold,
+    odds: prop.odds,
+    modelProbability: prop.modelProbability,
+    edge: prop.edge,
+    expectedValue: prop.expectedValue,
+    stale: false,
+    provider: prop.bookmaker || 'sportybet',
+    homeTeam: prop.homeTeamName,
+    awayTeam: prop.awayTeamName,
+    fixture: `${prop.homeTeamName || 'Home'} v ${prop.awayTeamName || 'Away'}`,
+    marketLabel: `${prop.playerName} ${marketDisplayLabel(prop.market)}`,
+    selectionLabel: `${prop.threshold}+`,
+    capturedAt: prop.capturedAt || null,
+    group: 'football',
+  }));
+}
+
 function predictionTicketPlanLegs(){
   const rows = state.predictions.data?.predictions || [];
   const nbaLegs = rows.flatMap(prediction => (prediction.featureSnapshot?.recommendedMarkets || []).map((leg, index) => {
@@ -82,7 +110,9 @@ function predictionTicketPlanLegs(){
       group: 'basketball',
     };
   }));
-  return [...footballTicketPlanLegs(), ...nbaLegs].sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0)).slice(0, 100);
+  return [...footballTicketPlanLegs(), ...footballPropTicketLegs(), ...nbaLegs]
+    .sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0))
+    .slice(0, 100);
 }
 
 function marketDisplayLabel(market){
@@ -95,6 +125,15 @@ function marketDisplayLabel(market){
   return labels[market] || String(market || 'Market').replace(/[_.]+/g, ' ').replace(/\b\w/g, value => value.toUpperCase());
 }
 
+function legQuarterKellyUnits(leg){
+  const p = Number(leg?.modelProbability);
+  const o = Number(leg?.odds);
+  if (!Number.isFinite(p) || !Number.isFinite(o) || o <= 1 || p <= 0 || p >= 1) return null;
+  const b = o - 1;
+  const f = Math.min(0.05, Math.max(0, 0.25 * ((b * p - (1 - p)) / b)));
+  return Number((f * 100).toFixed(2));
+}
+
 function renderPredictionTicketPlan(){
   const data = state.predictionTicketPlan;
   if (data.loading) return '<section class="card prediction-ticket-plan"><h3>Ticket planner</h3><p class="note">Checking fresh, bounded ticket candidates…</p></section>';
@@ -104,11 +143,20 @@ function renderPredictionTicketPlan(){
   const plan = data.data.plan || {};
   const rejected = plan.rejected || [];
   const sameGame = plan.sameGameMultis || [];
-  const multiGame = plan.multiGame?.legs || [];
   const singles = plan.singles || [];
   const shortCombos = plan.shortCombos || {};
-  const candidates = (plan.eligible || []).slice(0, 6).map(leg => `<li>${esc(leg.playerName || leg.playerId || 'Player')} ${esc(leg.market || '')} ${esc(leg.side || '')} ${leg.line ?? 'n/a'} <span class="dataset-meta">EV ${predictionPercent(leg.expectedValue)}</span></li>`).join('') || '<li>No eligible legs.</li>';
-  return `<section class="card prediction-ticket-plan"><div class="cardhead"><h3>Ticket planner</h3><button class="btn btn-quiet" type="button" data-ticket-plan-refresh>Refresh plan</button></div><p class="note">Research-only suggestions from fresh V6 recommendations. Singles come first; combinations are capped at ${fmtInt(plan.risk?.maxComboLegs || plan.limits?.maxLegs || 3)} legs. No stale or negative-EV prices.</p><div class="tiles"><div class="tile"><div class="l">Eligible legs</div><div class="v">${fmtInt(plan.eligible?.length || 0)}</div></div><div class="tile"><div class="l">Singles</div><div class="v">${fmtInt(singles.length)}</div></div><div class="tile"><div class="l">2-leg combo</div><div class="v">${fmtInt(shortCombos.twoLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">3-leg combo</div><div class="v">${fmtInt(shortCombos.threeLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">Rejected</div><div class="v">${fmtInt(rejected.length)}</div></div><div class="tile"><div class="l">Same-game groups</div><div class="v">${fmtInt(sameGame.length)}</div></div></div><ul class="prediction-ticket-candidates">${candidates}</ul><p class="note">Flat-stake research output only. Review each current line before making any decision.</p></section>`;
+  const candidates = (plan.eligible || []).slice(0, 6).map(leg => {
+    const units = legQuarterKellyUnits(leg);
+    const unitTag = units == null ? '' : `, 0.25K ${units}u`;
+    return `<li>${esc(leg.playerName || leg.playerId || 'Player')} ${esc(leg.market || '')} ${esc(leg.side || '')} ${leg.line ?? 'n/a'} <span class="dataset-meta">EV ${predictionPercent(leg.expectedValue)}${esc(unitTag)}</span></li>`;
+  }).join('') || '<li>No eligible legs.</li>';
+  const sgmItems = sameGame.map(group => {
+    const sim = group.simulation;
+    const simMeta = sim ? `joint ${predictionPercent(sim.jointProbability)}, fair ${predictionNumber(sim.fairOdds)}, ${esc(sim.correlationSource || 'copula')}` : 'unsimulated';
+    return `<li>${esc(group.legs?.[0]?.fixture || group.gameId)}: ${fmtInt((group.legs || []).length)} legs (${simMeta})</li>`;
+  }).join('');
+  const sgmSummary = sameGame.length ? `<details open><summary>Same-game multi simulations (${fmtInt(sameGame.length)})</summary><ul>${sgmItems}</ul></details>` : '';
+  return `<section class="card prediction-ticket-plan"><div class="cardhead"><h3>Ticket planner</h3><button class="btn btn-quiet" type="button" data-ticket-plan-refresh>Refresh plan</button></div><p class="note">Research-only suggestions from fresh v7 NBA and football recommendations. Singles come first; combinations are capped at ${fmtInt(plan.risk?.maxComboLegs || plan.limits?.maxLegs || 3)} legs. No stale or negative-EV prices.</p><div class="tiles"><div class="tile"><div class="l">Eligible legs</div><div class="v">${fmtInt(plan.eligible?.length || 0)}</div></div><div class="tile"><div class="l">Singles</div><div class="v">${fmtInt(singles.length)}</div></div><div class="tile"><div class="l">2-leg combo</div><div class="v">${fmtInt(shortCombos.twoLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">3-leg combo</div><div class="v">${fmtInt(shortCombos.threeLeg?.legs?.length || 0)}</div></div><div class="tile"><div class="l">Rejected</div><div class="v">${fmtInt(rejected.length)}</div></div><div class="tile"><div class="l">Same-game groups</div><div class="v">${fmtInt(sameGame.length)}</div></div></div><ul class="prediction-ticket-candidates">${candidates}</ul>${sgmSummary}<p class="note">Flat-stake and quarter-Kelly research output only. Review each current line before making any decision.</p></section>`;
 }
 
 async function loadPredictionTicketPlan({force = false} = {}){

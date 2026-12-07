@@ -1,0 +1,390 @@
+'use strict';
+
+// Unified +EV Edge Screener, Opening-to-Latest CLV tracker, Quarter-Kelly sizer,
+// and SportyBet / Stake Slip X-Ray analyzer for personal research workflows.
+
+const {parseJson, finite, clamp, round} = require('./prediction-core');
+const {listFootballPlayerProps} = require('./football-player-props');
+const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
+
+function quarterKellyFraction(probability, odds, maxFraction = 0.05) {
+  const p = finite(probability);
+  const o = finite(odds);
+  if (p === null || o === null || o <= 1 || p <= 0 || p >= 1) {
+    return {fraction: 0, percent: 0, units: 0};
+  }
+  const b = o - 1;
+  const rawKelly = (b * p - (1 - p)) / b;
+  const fraction = clamp(rawKelly * 0.25, 0, maxFraction);
+  return {
+    fraction: round(fraction, 4),
+    percent: round(fraction * 100, 2),
+    units: round(fraction * 100, 2),
+  };
+}
+
+function nbaOpeningPrice(db, {gameId, playerId, market, side, cutoffAt}) {
+  if (!gameId || !market) return null;
+  const row = db.prepare(`SELECT line, over_odds AS overOdds, under_odds AS underOdds, captured_at AS capturedAt
+    FROM market_lines
+    WHERE scope = 'player' AND game_id = ? AND player_id = ? AND market = ? AND captured_at <= ?
+    ORDER BY captured_at ASC, id ASC LIMIT 1`).get(gameId, playerId, market, cutoffAt);
+  if (!row) return null;
+  const odds = side === 'under' ? finite(row.underOdds) : finite(row.overOdds);
+  return {line: finite(row.line), odds, capturedAt: row.capturedAt};
+}
+
+function footballOpeningQuote(db, {matchId, market, side, entityType = 'match'}) {
+  if (!matchId || !market) return null;
+  const mappedMarket = market === 'result' ? '1x2' : market === 'total25' ? 'ou25' : market;
+  const rows = db.prepare(`SELECT selection, odds, captured_at AS capturedAt
+    FROM football_market_quotes
+    WHERE match_id = ? AND entity_type = ? AND market = ? AND odds > 1.01
+    ORDER BY captured_at ASC, id ASC LIMIT 12`).all(matchId, entityType, mappedMarket);
+  if (!rows.length) return null;
+  const target = String(side || '').toLowerCase();
+  const match = rows.find(r => {
+    const sel = String(r.selection || '').toLowerCase();
+    if (target === 'home') return sel === '1' || sel === 'home';
+    if (target === 'draw') return sel === 'x' || sel === 'draw';
+    if (target === 'away') return sel === '2' || sel === 'away';
+    return sel.includes(target);
+  });
+  return match ? {odds: finite(match.odds), capturedAt: match.capturedAt} : null;
+}
+
+function nbaEdges(db, {season, cutoffAt, minEdge}) {
+  const rows = db.prepare(`WITH ranked AS (
+      SELECT pp.id, pp.game_id AS gameId, pp.player_id AS playerId,
+        COALESCE(cp.preferred_name, cp.display_name) AS playerName,
+        g.scheduled_at AS scheduledAt, ht.name AS homeTeamName, at.name AS awayTeamName,
+        pp.feature_snapshot_json AS snapshotJson, pp.cutoff_at AS cutoffAt,
+        ROW_NUMBER() OVER (PARTITION BY pp.game_id, pp.player_id ORDER BY pr.generated_at DESC, pp.id DESC) AS rn
+      FROM player_predictions pp
+      JOIN prediction_runs pr ON pr.id = pp.run_id
+      JOIN games g ON g.id = pp.game_id
+      JOIN canonical_players cp ON cp.id = pp.player_id
+      JOIN canonical_teams ht ON ht.id = g.home_team_id
+      JOIN canonical_teams at ON at.id = g.away_team_id
+      WHERE pr.sport = 'basketball' AND pr.season = ? AND g.status = 'scheduled' AND g.scheduled_at > ?
+    )
+    SELECT * FROM ranked WHERE rn = 1`).all(season, cutoffAt);
+
+  const edges = [];
+  for (const row of rows) {
+    const snapshot = parseJson(row.snapshotJson, {});
+    const recs = Array.isArray(snapshot.recommendedMarkets) ? snapshot.recommendedMarkets : [];
+    const marketsMap = snapshot.markets || {};
+    for (const rec of recs) {
+      const edge = finite(rec.edge);
+      const odds = finite(rec.odds);
+      const prob = finite(rec.modelProbability);
+      if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
+      const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
+      const marketMeta = marketsMap[rec.market] || {};
+      const opening = nbaOpeningPrice(db, {
+        gameId: row.gameId, playerId: row.playerId, market: rec.market, side: rec.side, cutoffAt,
+      });
+      const priceDelta = opening?.odds ? round(opening.odds - odds, 4) : null;
+      edges.push({
+        id: `nba:${row.gameId}:${row.playerId}:${rec.market}:${rec.side}:${rec.line ?? ''}`,
+        sport: 'basketball',
+        category: 'nba_player_prop',
+        provider: marketMeta.provider || 'stake',
+        gameId: row.gameId,
+        playerId: row.playerId,
+        playerName: row.playerName,
+        fixture: `${row.homeTeamName} v ${row.awayTeamName}`,
+        homeTeam: row.homeTeamName,
+        awayTeam: row.awayTeamName,
+        scheduledAt: row.scheduledAt,
+        market: rec.market,
+        side: rec.side,
+        line: finite(rec.line),
+        odds,
+        openingOdds: opening?.odds ?? null,
+        clvPriceDelta: priceDelta,
+        modelProbability: round(prob, 4),
+        impliedProbability: round(1 / odds, 4),
+        edge: round(edge, 4),
+        expectedValue: round(ev, 4),
+        quarterKelly: quarterKellyFraction(prob, odds),
+        capturedAt: marketMeta.capturedAt || row.cutoffAt,
+        stale: false,
+      });
+    }
+  }
+  return edges;
+}
+
+function footballMatchEdges(db, {cutoffAt, minEdge}) {
+  const cutoffDate = cutoffAt.slice(0, 10);
+  const rows = db.prepare(`WITH ranked AS (
+      SELECT fp.id, fp.match_id AS matchId, fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson,
+        m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+        ht.name AS homeTeamName, at.name AS awayTeamName, c.name AS competition, s.label AS season,
+        ROW_NUMBER() OVER (PARTITION BY fp.match_id ORDER BY fpr.generated_at DESC, fp.id DESC) AS rn
+      FROM football_predictions fp
+      JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
+      JOIN football_matches m ON m.id = fp.match_id
+      JOIN football_seasons s ON s.id = m.season_id
+      JOIN football_competitions c ON c.id = s.competition_id
+      JOIN football_teams ht ON ht.id = m.home_team_id
+      JOIN football_teams at ON at.id = m.away_team_id
+      WHERE m.status = 'scheduled' AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') >= ?
+    )
+    SELECT * FROM ranked WHERE rn = 1`).all(cutoffDate);
+
+  const edges = [];
+  for (const row of rows) {
+    const forecast = parseJson(row.forecastJson, {});
+    const oddsMeta = forecast.marketOdds || {};
+    if (oddsMeta.stale) continue;
+    const recs = Array.isArray(forecast.recommendations) ? forecast.recommendations.filter(r => r.recommended) : [];
+    for (const rec of recs) {
+      const edge = finite(rec.edge);
+      const odds = finite(rec.odds);
+      const prob = finite(rec.probability);
+      if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
+      const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
+      const marketInfo = oddsMeta.markets?.[rec.market] || {};
+      const opening = footballOpeningQuote(db, {matchId: row.matchId, market: rec.market, side: rec.selection});
+      edges.push({
+        id: `fbm:${row.matchId}:${rec.market}:${rec.selection}`,
+        sport: 'football',
+        category: 'football_match',
+        provider: marketInfo.bookmaker || oddsMeta.bookmaker || marketInfo.source || 'sportybet',
+        gameId: row.matchId,
+        eventId: oddsMeta.sourceEventId || null,
+        playerId: null,
+        playerName: `${row.homeTeamName} v ${row.awayTeamName}`,
+        fixture: `${row.homeTeamName} v ${row.awayTeamName}`,
+        competition: row.competition,
+        homeTeam: row.homeTeamName,
+        awayTeam: row.awayTeamName,
+        scheduledAt: row.kickoffTime || `${row.matchDate}T23:59:59.000Z`,
+        market: rec.market,
+        side: rec.selection,
+        line: rec.market === 'total25' ? 2.5 : null,
+        odds,
+        openingOdds: opening?.odds ?? null,
+        clvPriceDelta: opening?.odds ? round(opening.odds - odds, 4) : null,
+        modelProbability: round(prob, 4),
+        impliedProbability: round(1 / odds, 4),
+        edge: round(edge, 4),
+        expectedValue: round(ev, 4),
+        quarterKelly: quarterKellyFraction(prob, odds),
+        capturedAt: marketInfo.capturedAt || oddsMeta.capturedAt || row.cutoffAt,
+        stale: false,
+      });
+    }
+  }
+  return edges;
+}
+
+function listUnifiedEdges(db, {
+  sport = 'all',
+  season = '2026/27',
+  minEdge = 0.02,
+  limit = 100,
+  cutoffAt = new Date().toISOString(),
+} = {}) {
+  const includeBasketball = sport === 'all' || sport === 'basketball';
+  const includeFootball = sport === 'all' || sport === 'football';
+
+  const basketball = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge}) : [];
+  const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge}) : [];
+  const footballPropsRaw = includeFootball
+    ? listFootballPlayerProps(db, {minEdge, recommendationMinEdge: minEdge, cutoffAt, limit})
+    : {recommendations: []};
+  const footballProps = footballPropsRaw.recommendations.map(prop => ({
+    id: `fbp:${prop.matchId}:${prop.playerId}:${prop.market}:${prop.threshold}`,
+    sport: 'football',
+    category: 'football_player_prop',
+    provider: prop.bookmaker || 'sportybet',
+    gameId: prop.matchId,
+    playerId: prop.playerId,
+    playerName: prop.playerName,
+    fixture: `${prop.homeTeamName} v ${prop.awayTeamName}`,
+    competition: prop.competition,
+    homeTeam: prop.homeTeamName,
+    awayTeam: prop.awayTeamName,
+    scheduledAt: prop.kickoffTime || `${prop.matchDate}T23:59:59.000Z`,
+    market: prop.market,
+    side: prop.side,
+    line: prop.threshold,
+    odds: prop.odds,
+    openingOdds: null,
+    clvPriceDelta: null,
+    modelProbability: prop.modelProbability,
+    impliedProbability: prop.impliedProbability,
+    edge: prop.edge,
+    expectedValue: prop.expectedValue,
+    quarterKelly: quarterKellyFraction(prop.modelProbability, prop.odds),
+    lineupRole: prop.lineupRole,
+    capturedAt: prop.capturedAt,
+    stale: false,
+  }));
+
+  const combined = [...basketball, ...footballMatch, ...footballProps]
+    .sort((a, b) => (b.expectedValue ?? -Infinity) - (a.expectedValue ?? -Infinity) || (b.edge ?? -Infinity) - (a.edge ?? -Infinity))
+    .slice(0, limit);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    cutoffAt,
+    counts: {
+      total: combined.length,
+      basketball: basketball.length,
+      footballMatch: footballMatch.length,
+      footballProps: footballProps.length,
+    },
+    edges: combined,
+  };
+}
+
+function summarizeSlipProbability(db, legs, {iterations = 5000, cutoffAt = new Date().toISOString()} = {}) {
+  const byGame = new Map();
+  for (const leg of legs) {
+    const key = leg.gameId || `solo:${leg.id}`;
+    if (!byGame.has(key)) byGame.set(key, []);
+    byGame.get(key).push(leg);
+  }
+  let jointProbability = 1;
+  let naiveJointProbability = 1;
+  const gameSimulations = [];
+  for (const [gameId, group] of byGame.entries()) {
+    const simGroup = group.map(item => ({
+      ...item,
+      probability: clamp(item.modelProbability, 0.001, 0.999),
+    }));
+    const groupNaive = simGroup.reduce((p, item) => p * item.probability, 1);
+    naiveJointProbability *= groupNaive;
+    if (simGroup.length === 1) {
+      jointProbability *= simGroup[0].probability;
+      continue;
+    }
+    const corr = db ? learnSameGameCorrelations(db, {before: cutoffAt, legs: simGroup}) : null;
+    const sim = simulateSameGameMulti(simGroup, {
+      iterations,
+      seed: 1,
+      correlationMatrix: corr?.correlationMatrix || null,
+      correlationModel: corr?.source || null,
+    });
+    jointProbability *= sim.jointProbability;
+    gameSimulations.push({gameId, legs: simGroup.map(l => l.id), jointProbability: sim.jointProbability, correlationSource: corr?.source || 'conservative-fallback'});
+  }
+  const combinedOdds = legs.reduce((acc, item) => acc * (item.odds > 1 ? item.odds : 1 / item.modelProbability), 1);
+  return {
+    jointProbability: round(jointProbability, 4),
+    naiveJointProbability: round(naiveJointProbability, 4),
+    correlationAdjustment: round(jointProbability - naiveJointProbability, 4),
+    combinedOdds: round(combinedOdds, 3),
+    fairOdds: jointProbability > 0 ? round(1 / jointProbability, 3) : null,
+    expectedValue: round(jointProbability * combinedOdds - 1, 4),
+    gameSimulations,
+  };
+}
+
+function analyzeSlipXRay(db, {
+  legs: rawLegs,
+  bankroll = 100,
+  iterations = 5000,
+  maxKeep = 3,
+  cutoffAt = new Date().toISOString(),
+} = {}) {
+  if (!Array.isArray(rawLegs) || !rawLegs.length) throw new Error('at least one leg is required');
+  if (rawLegs.length > 12) throw new Error('at most 12 legs are supported in Slip X-Ray');
+
+  const audited = rawLegs.map((raw, index) => {
+    const id = String(raw?.id || `leg-${index + 1}`);
+    const odds = finite(raw?.odds);
+    const modelProbability = finite(raw?.modelProbability ?? raw?.probability);
+    if (modelProbability === null || modelProbability <= 0 || modelProbability >= 1) {
+      throw new Error(`leg ${id} requires modelProbability between 0 and 1`);
+    }
+    const implied = odds && odds > 1 ? 1 / odds : null;
+    const edge = finite(raw?.edge) ?? (implied !== null ? round(modelProbability - implied, 4) : 0);
+    const expectedValue = finite(raw?.expectedValue) ?? (odds && odds > 1 ? round(modelProbability * odds - 1, 4) : 0);
+    return {
+      ...raw,
+      id,
+      gameId: raw?.gameId ? String(raw.gameId) : null,
+      playerId: raw?.playerId ? String(raw.playerId) : null,
+      market: raw?.market ? String(raw.market) : null,
+      side: raw?.side ? String(raw.side).toLowerCase() : null,
+      odds: odds && odds > 1 ? odds : null,
+      modelProbability,
+      edge,
+      expectedValue,
+      stale: Boolean(raw?.stale),
+      warnings: [],
+    };
+  });
+
+  const conflicts = new Set();
+  for (let i = 0; i < audited.length; i++) {
+    for (let j = i + 1; j < audited.length; j++) {
+      const a = audited[i];
+      const b = audited[j];
+      if (!a.gameId || a.gameId !== b.gameId) continue;
+      if (a.market === 'result' && b.market === 'result' && a.side !== b.side) {
+        conflicts.add(a.id); conflicts.add(b.id);
+      }
+      if (a.playerId && a.playerId === b.playerId && a.market === b.market && a.side !== b.side) {
+        conflicts.add(a.id); conflicts.add(b.id);
+      }
+    }
+  }
+
+  for (const leg of audited) {
+    if (leg.stale) leg.warnings.push('stale-market');
+    if (leg.expectedValue <= 0 || leg.edge < 0) leg.warnings.push('negative-ev');
+    if ((leg.market === 'result' || leg.market === '1x2') && leg.modelProbability < 0.55) leg.warnings.push('draw-trap-risk');
+    if (conflicts.has(leg.id)) leg.warnings.push('contradictory-same-game-leg');
+    leg.keepCandidate = !leg.stale && leg.expectedValue > 0 && leg.edge >= 0.02;
+  }
+
+  const fullStats = summarizeSlipProbability(db, audited, {iterations, cutoffAt});
+  const keepPool = audited
+    .filter(leg => leg.keepCandidate)
+    .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge);
+  const kept = [];
+  const usedGames = new Set();
+  for (const leg of keepPool) {
+    if (leg.gameId && usedGames.has(leg.gameId)) continue;
+    if (leg.gameId) usedGames.add(leg.gameId);
+    kept.push(leg);
+    if (kept.length >= Math.max(1, Math.min(3, Number(maxKeep) || 3))) break;
+  }
+  const trimmedStats = kept.length ? summarizeSlipProbability(db, kept, {iterations, cutoffAt}) : null;
+  const fullKelly = quarterKellyFraction(fullStats.jointProbability, fullStats.combinedOdds);
+  const trimmedKelly = trimmedStats ? quarterKellyFraction(trimmedStats.jointProbability, trimmedStats.combinedOdds) : null;
+
+  return {
+    researchOnly: true,
+    legCount: audited.length,
+    legs: audited,
+    warningsCount: audited.reduce((sum, l) => sum + l.warnings.length, 0),
+    fullSlip: {
+      ...fullStats,
+      quarterKelly: fullKelly,
+      recommendedStake: round(bankroll * fullKelly.fraction, 2),
+    },
+    trimmedBestSlip: trimmedStats
+      ? {
+        legs: kept,
+        strippedCount: audited.length - kept.length,
+        ...trimmedStats,
+        quarterKelly: trimmedKelly,
+        recommendedStake: round(bankroll * trimmedKelly.fraction, 2),
+      }
+      : {legs: [], strippedCount: audited.length, reason: 'no positive-ev non-stale legs remaining'},
+  };
+}
+
+module.exports = {
+  quarterKellyFraction,
+  listUnifiedEdges,
+  analyzeSlipXRay,
+};

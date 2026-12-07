@@ -30,6 +30,7 @@ const {handlePredictionStreaksRequest} = require('./prediction-streaks-route');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 const {handleTicketPlanRequest} = require('./ticket-plan-route');
 const {handleTicketExportRequest} = require('./ticket-export-route');
+const {handleEdgesRequest} = require('./edges-route');
 const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
@@ -418,8 +419,9 @@ function createHandler({db, env = process.env}) {
         try { body = await readJsonBody(req); }
         catch (error) { return send(res, 400, {error: error.message}); }
       }
-      return handleTicketPlanRequest(url, {body, send: (status, responseBody) => send(res, status, responseBody)});
+      return handleTicketPlanRequest(url, {db, body, send: (status, responseBody) => send(res, status, responseBody)});
     }
+    if (await handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, send: (status, responseBody, type, options) => send(res, status, responseBody, type, options)})) return;
     if (url.pathname === '/api/predictions/streaks') return handlePredictionStreaksRequest(db, url, {readSport, memoByDbVersion, send: (status, body, type, options) => send(res, status, body, type, options)});
 
     if (url.pathname === '/api/predictions') {

@@ -1,0 +1,153 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {quarterKellyFraction, listUnifiedEdges, analyzeSlipXRay} = require('../server/edges-workbench');
+const {handleEdgesRequest} = require('../server/edges-route');
+const {buildTicketExport} = require('../server/ticket-export');
+
+function unifiedEdgesFixture(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('nba-h', 'basketball', 'NBA', 'Boston Celtics', 1),
+      ('nba-a', 'basketball', 'NBA', 'Miami Heat', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES
+      ('nba-p1', 'basketball', 'Jayson Tatum', '2026-11-01T00:00:00.000Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at) VALUES
+      ('nba-g1', 'basketball', 'NBA', '2026/27', '2026-12-09T01:00:00.000Z', 'scheduled', 'nba-h', 'nba-a', 'fixture', '2026-12-08T10:00:00.000Z');
+    INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json) VALUES
+      ('run-nba-1', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 2, '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 'succeeded', '{}');
+    INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json) VALUES
+      ('pp-1', 'run-nba-1', 'nba-g1', 'nba-p1', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', '{}', '{}', '{}');
+    INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line, over_odds, under_odds, payload_json, imported_at) VALUES
+      ('ml-open', 'stake', '2026-12-08T08:00:00.000Z', 'nba-g1', 'nba-p1', 'player', 'points', 26.5, 2.05, 1.80, '{}', '2026-12-08T08:01:00.000Z'),
+      ('ml-late', 'stake', '2026-12-08T11:30:00.000Z', 'nba-g1', 'nba-p1', 'player', 'points', 26.5, 1.95, 1.88, '{}', '2026-12-08T11:31:00.000Z');
+
+    INSERT INTO football_competitions (id, name, country, kind) VALUES
+      ('premier-league', 'Premier League', 'England', 'league');
+    INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
+      (1000001, 'premier-league', '2026/27', 'split', '2026-08-01', '2027-05-31');
+    INSERT INTO football_teams (id, name, country) VALUES
+      ('fb-h', 'Arsenal', 'England'),
+      ('fb-a', 'Everton', 'England');
+    INSERT INTO football_players (id, display_name, birth_date) VALUES
+      ('fb-saka', 'Bukayo Saka', '2001-09-05');
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
+      ('fm-past-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 0),
+      ('fm-past-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 3, 1),
+      ('fm-past-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 1),
+      ('fm-past-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 1, 0),
+      ('fm-up', 1000001, '2026-12-09', '2026-12-09T19:45:00.000Z', 'fb-h', 'fb-a', 'scheduled', NULL, NULL);
+    INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json) VALUES
+      ('fr-1', 'premier-league', '2026/27', 'football-dixon-coles-xg', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 7, 'succeeded', '{}');
+    INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json) VALUES
+      ('fp-m-1', 'fr-1', 'fm-up', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', '{}', '{}');
+  `);
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+    recommendedMarkets: [{
+      market: 'points', side: 'over', line: 26.5, odds: 1.95, modelProbability: 0.62, edge: 0.1072, expectedValue: 0.209,
+    }],
+    markets: {points: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z'}},
+  }), 'pp-1');
+  db.prepare('UPDATE football_predictions SET forecast_json = ? WHERE id = ?').run(JSON.stringify({
+    marketOdds: {bookmaker: 'sportybet', stale: false, sourceEventId: 'sb-evt-1', capturedAt: '2026-12-08T11:00:00.000Z'},
+    recommendations: [{market: 'result', selection: 'home', odds: 1.72, probability: 0.66, edge: 0.0786, expectedValue: 0.1352, recommended: true}],
+  }), 'fp-m-1');
+  const insertLine = db.prepare(`INSERT INTO football_player_lines
+    (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, xg, xa)
+    VALUES (?, 'fixture', 'saka', 'fb-saka', 'st-h', 'fb-h', 'FW', 90, 1, 1, 4, 2, 0.7, 0.4)`);
+  for (const id of ['fm-past-1', 'fm-past-2', 'fm-past-3', 'fm-past-4']) insertLine.run(id);
+  db.prepare(`INSERT INTO football_market_quotes
+    (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
+    VALUES ('fm-up', 'sportybet', 'sportybet', 'player_goals', 'pre_close', 'k-goal', null, 'Saka, Bukayo (Arsenal) 1+', 2.8, 'player', '101', 'Saka, Bukayo (Arsenal)', '2026-12-08T11:00:00.000Z')`).run();
+}
+
+test('sizes quarter-Kelly stakes conservatively with a 5% bankroll cap', () => {
+  const positive = quarterKellyFraction(0.62, 1.95);
+  assert.ok(positive.fraction > 0 && positive.fraction <= 0.05);
+  assert.equal(positive.units, Number((positive.fraction * 100).toFixed(2)));
+  assert.equal(quarterKellyFraction(0.40, 1.95).fraction, 0);
+});
+
+test('merges NBA props, football match edges, and football player props with CLV tracking', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  const report = listUnifiedEdges(db, {sport: 'all', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.equal(report.counts.basketball, 1);
+  assert.equal(report.counts.footballMatch, 1);
+  assert.equal(report.counts.footballProps, 1);
+  assert.equal(report.counts.total, 3);
+  const nba = report.edges.find(e => e.category === 'nba_player_prop');
+  assert.equal(nba.openingOdds, 2.05);
+  assert.equal(nba.clvPriceDelta, 0.1);
+  assert.ok(nba.quarterKelly.fraction > 0);
+  db.close();
+});
+
+test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  const xray = analyzeSlipXRay(db, {
+    bankroll: 200,
+    maxKeep: 3,
+    legs: [
+      {id: 'good-1', gameId: 'g-1', market: 'points', side: 'over', odds: 2.0, modelProbability: 0.62},
+      {id: 'good-2', gameId: 'g-2', market: 'total25', side: 'over', odds: 1.9, modelProbability: 0.60},
+      {id: 'trap-3', gameId: 'g-3', market: 'result', side: 'home', odds: 2.0, modelProbability: 0.42},
+      {id: 'stale-4', gameId: 'g-4', market: 'assists', side: 'over', odds: 1.85, modelProbability: 0.58, stale: true},
+    ],
+  });
+  assert.equal(xray.legCount, 4);
+  assert.ok(xray.warningsCount >= 3);
+  assert.equal(xray.trimmedBestSlip.legs.length, 2);
+  assert.equal(xray.trimmedBestSlip.strippedCount, 2);
+  assert.ok(xray.trimmedBestSlip.jointProbability > xray.fullSlip.jointProbability);
+  assert.ok(xray.trimmedBestSlip.expectedValue > xray.fullSlip.expectedValue);
+  assert.ok(xray.trimmedBestSlip.recommendedStake > 0);
+  db.close();
+});
+
+test('routes GET /api/edges and POST /api/slip-xray and respects configurable excludedTeams', async () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+
+  let edgeReply = null;
+  const handled = await handleEdgesRequest({
+    db,
+    url: new URL('http://localhost/api/edges?sport=all&minEdge=0.02&cutoff=2026-12-08T13:00:00.000Z'),
+    req: {method: 'GET'},
+    memoByDbVersion: (_d, _k, fn) => fn(),
+    readJsonBody: async () => ({}),
+    send: (status, payload) => { edgeReply = {status, payload}; },
+  });
+  assert.equal(handled, true);
+  assert.equal(edgeReply.status, 200);
+  assert.equal(edgeReply.payload.counts.total, 3);
+
+  let xrayReply = null;
+  await handleEdgesRequest({
+    db,
+    url: new URL('http://localhost/api/slip-xray'),
+    req: {method: 'POST'},
+    memoByDbVersion: (_d, _k, fn) => fn(),
+    readJsonBody: async () => ({
+      bankroll: 100,
+      legs: [
+        {id: 'l1', gameId: 'g1', odds: 1.95, modelProbability: 0.62},
+        {id: 'l2', gameId: 'g2', odds: 1.90, modelProbability: 0.58},
+      ],
+    }),
+    send: (status, payload) => { xrayReply = {status, payload}; },
+  });
+  assert.equal(xrayReply.status, 200);
+  assert.equal(xrayReply.payload.trimmedBestSlip.legs.length, 2);
+
+  const customAllowed = buildTicketExport([{
+    id: 'mu-1', provider: 'sportybet', eventId: 'evt-mu', homeTeam: 'Manchester United', awayTeam: 'Arsenal',
+    marketLabel: 'Over/Under', selectionLabel: 'Over', line: 2.5, odds: 1.9,
+  }], {excludedTeams: []});
+  assert.equal(customAllowed.eligible.length, 1);
+  db.close();
+});

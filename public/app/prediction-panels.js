@@ -309,8 +309,8 @@ function renderPredictionHealth(){
   const readiness = health.readiness || {};
   const warmup = health.calibrationWarmup || {ready:false, readyMetrics:0, requiredMetrics:4, minimumSamples:50, progress:0};
   const warmupNote = warmup.ready
-    ? `V6 calibration warmup is ready across the core metrics (${fmtInt(warmup.minimumSamples)} settled rows each).`
-    : `V6 calibration warmup: ${fmtInt(warmup.readyMetrics || 0)}/${fmtInt(warmup.requiredMetrics || 4)} core metrics have ${fmtInt(warmup.minimumSamples || 50)} settled rows; interval corrections remain conservative while this fills. `;
+    ? `v7 calibration warmup is ready across the core metrics (${fmtInt(warmup.minimumSamples)} settled rows each).`
+    : `v7 calibration warmup: ${fmtInt(warmup.readyMetrics || 0)}/${fmtInt(warmup.requiredMetrics || 4)} core metrics have ${fmtInt(warmup.minimumSamples || 50)} settled rows; interval corrections remain conservative while this fills. `;
   const challenger = health.challenger;
   const challengerCard = challenger
     ? `<div class="prediction-challenger"><div class="cardhead"><h4>Challenger</h4><span class="health-status ${challenger.promotion?.eligible ? 'good' : 'warn'}">${challenger.promotion?.eligible ? 'Eligible for review' : 'Not promoted'}</span></div><p class="note">${esc(challenger.model?.name || 'n/a')} v${esc(challenger.model?.version || 'n/a')}, ${fmtInt(challenger.rows || 0)} settled training rows.</p>${challenger.promotion?.reasons?.length ? `<p class="note">Gate readout: ${esc(challenger.promotion.reasons.slice(0, 3).join(', '))}</p>` : ''}</div>`

@@ -102,7 +102,7 @@ function parseQuoteProp(quote) {
   return {side: 'over', threshold: 1};
 }
 
-function indexSquadPlayers(db, {homeTeamId, awayTeamId, cutoffAt}) {
+function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt}) {
   const rows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId
     FROM football_player_lines l
     JOIN football_players p ON p.id = l.player_id
@@ -110,13 +110,14 @@ function indexSquadPlayers(db, {homeTeamId, awayTeamId, cutoffAt}) {
     WHERE l.team_id IN (?, ?)
       AND m.status = 'finished'
       AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?`).all(homeTeamId, awayTeamId, cutoffAt);
-  const lineupRows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId
-    FROM football_lineups lu
-    JOIN football_players p ON p.id = lu.player_id
-    JOIN football_matches m ON m.id = lu.match_id
-    WHERE (lu.team_id IN (?, ?) OR m.home_team_id IN (?, ?) OR m.away_team_id IN (?, ?))
-      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') <= ?`)
-    .all(homeTeamId, awayTeamId, homeTeamId, awayTeamId, homeTeamId, awayTeamId, cutoffAt);
+  const lineupRows = matchId
+    ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId
+        FROM football_lineups lu
+        JOIN football_players p ON p.id = lu.player_id
+        JOIN football_matches m ON m.id = lu.match_id
+        WHERE lu.match_id = ?
+          AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') <= ?`).all(matchId, cutoffAt)
+    : [];
 
   const byId = new Map();
   for (const row of [...rows, ...lineupRows]) {
@@ -295,7 +296,7 @@ function evaluateMatchPlayerProps(db, match, {market = null, cutoffAt = new Date
   const quotes = latestPreCutoffPlayerQuotes(db, {matchId: match.id, market, cutoffAt});
   if (!quotes.length) return {props: [], unmatchedQuotes: 0};
 
-  const squad = indexSquadPlayers(db, {homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, cutoffAt});
+  const squad = indexSquadPlayers(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, cutoffAt});
   const confirmedLineup = getConfirmedFootballLineup(db, {matchId: match.id, cutoffAt});
   const availStmt = db.prepare(`SELECT status,
       chance_of_playing_next_round AS chanceOfPlayingNextRound,
@@ -385,22 +386,25 @@ function listFootballPlayerProps(db, {
   limit = 100,
   cutoffAt = new Date().toISOString(),
 } = {}) {
-  const filters = [`EXISTS (SELECT 1 FROM football_market_quotes q WHERE q.match_id = m.id AND q.entity_type = 'player' AND q.captured_at <= ?)`];
+  const filters = [];
   const params = [cutoffAt];
   if (matchId) { filters.push('m.id = ?'); params.push(matchId); }
+  else { filters.push(`m.status = 'scheduled'`); }
   if (competition) { filters.push('c.id = ?'); params.push(competitionId(competition)); }
   if (season) { filters.push('s.label = ?'); params.push(season); }
+  const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
 
   const matches = db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
       m.home_team_id AS homeTeamId, ht.name AS homeTeamName,
       m.away_team_id AS awayTeamId, at.name AS awayTeamName,
       c.name AS competition, s.label AS season
-    FROM football_matches m
+    FROM (SELECT DISTINCT match_id FROM football_market_quotes WHERE entity_type = 'player' AND captured_at <= ?) qm
+    JOIN football_matches m ON m.id = qm.match_id
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_competitions c ON c.id = s.competition_id
     JOIN football_teams ht ON ht.id = m.home_team_id
     JOIN football_teams at ON at.id = m.away_team_id
-    WHERE ${filters.join(' AND ')}
+    ${whereClause}
     ORDER BY COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') ASC
     LIMIT 100`).all(...params);
 
