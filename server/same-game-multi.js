@@ -107,10 +107,15 @@ function cholesky(matrix) {
   };
 }
 
+function legSideSign(side) {
+  return String(side || '').trim().toLowerCase() === 'under' ? -1 : 1;
+}
+
 function learnedPairCorrelation(leg, other, correlationMatrix) {
   const explicit = matrixValue(correlationMatrix, leg.id, other.id);
   if (explicit !== null) return clamp(explicit, -0.95, 0.95);
-  return clamp(mean([leg.correlation, other.correlation].filter(value => Number.isFinite(value))) ?? 0.25, -0.95, 0.95);
+  const base = mean([leg.correlation, other.correlation].filter(value => Number.isFinite(value))) ?? 0.25;
+  return clamp(base * legSideSign(leg.side) * legSideSign(other.side), -0.95, 0.95);
 }
 
 function sameGameQualityGate(legs, jointProbability, {
@@ -163,6 +168,7 @@ function simulateSameGameMulti(legs, {
       id,
       probability,
       correlation,
+      side: leg?.side ? String(leg.side).trim().toLowerCase() : null,
       edge: finite(leg?.edge),
       label: leg?.label || null,
       playerId: leg?.playerId || null,
@@ -230,6 +236,8 @@ function statValue(row, metric) {
   if (metric === 'pra') return points !== null && counts.rebounds !== null && counts.assists !== null ? points + counts.rebounds + counts.assists : null;
   if (metric === 'assistsRebounds') return counts.assists !== null && counts.rebounds !== null ? counts.assists + counts.rebounds : null;
   if (metric === 'stealsBlocks') return counts.steals !== null && counts.blocks !== null ? counts.steals + counts.blocks : null;
+  if (metric === 'firstQuarterPoints') return counts.firstQuarterPoints;
+  if (metric === 'personalFouls') return counts.personalFouls;
   return null;
 }
 
@@ -249,6 +257,7 @@ function learnSameGameCorrelations(db, {season = '2026/27', before = new Date().
     id: String(leg?.id || `leg-${index + 1}`),
     playerId: leg?.playerId || null,
     metric: leg?.metric || leg?.stat || null,
+    side: leg?.side ? String(leg.side).trim().toLowerCase() : null,
   }));
   const playerIds = [...new Set(specs.map(spec => spec.playerId).filter(Boolean))];
   if (specs.filter(spec => spec.playerId).length < 2) return {source: 'no player ids supplied', before, minSamples, pairs: [], correlationMatrix: {}};
@@ -275,7 +284,8 @@ function learnSameGameCorrelations(db, {season = '2026/27', before = new Date().
       if (!one.playerId || !two.playerId || !byLeg.has(one.id) || !byLeg.has(two.id)) continue;
       const games = [...byLeg.get(one.id).keys()].filter(gameId => byLeg.get(two.id).has(gameId));
       const values = games.map(gameId => [byLeg.get(one.id).get(gameId), byLeg.get(two.id).get(gameId)]);
-      const raw = pearson(values.map(value => value[0]), values.map(value => value[1]));
+      const rawStat = pearson(values.map(value => value[0]), values.map(value => value[1]));
+      const raw = rawStat === null ? null : rawStat * legSideSign(one.side) * legSideSign(two.side);
       const ready = raw !== null && values.length >= minSamples;
       const correlation = ready ? clamp(raw * values.length / (values.length + shrinkage), -0.95, 0.95) : null;
       if (correlation !== null) correlationMatrix[pairKey(one.id, two.id)] = correlation;

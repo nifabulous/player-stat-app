@@ -31,7 +31,7 @@ function selectionFor(value) {
 }
 
 function emptyFamily() {
-  return {quoted: 0, settled: 0, skipped: 0, wins: 0, losses: 0, hitRate: null, profit: 0, roi: null,
+  return {quoted: 0, settled: 0, skipped: 0, wins: 0, losses: 0, pushes: 0, hitRate: null, profit: 0, roi: null,
     clv: {count: 0, average: null}};
 }
 
@@ -79,7 +79,8 @@ function actualOutcome({family, selection, line, match, stats}) {
     if (actualValue === null) return {skip: 'missing-team-stats'};
   }
   if (selection !== 'over' && selection !== 'under') return {skip: 'unsupported-selection'};
-  return {win: selection === 'over' ? actualValue > threshold : actualValue <= threshold};
+  if (actualValue === threshold) return {push: true};
+  return {win: selection === 'over' ? actualValue > threshold : actualValue < threshold};
 }
 
 function listEvaluationQuotes(db, {competition = null, season = null, from = null, to = null} = {}) {
@@ -111,7 +112,7 @@ function evaluateFootballMarketQuotes(db, {competition = null, season = null, fr
     latest.set(key, quote);
   }
   const families = {};
-  let quoted = 0; let settled = 0; let skipped = 0; let wins = 0; let profit = 0;
+    let quoted = 0; let settled = 0; let skipped = 0; let wins = 0; let pushes = 0; let profit = 0;
   for (const [key, quote] of latest) {
     const family = familyFor(quote); const selection = selectionFor(quote.selection);
     if (!families[family]) families[family] = emptyFamily();
@@ -124,17 +125,19 @@ function evaluateFootballMarketQuotes(db, {competition = null, season = null, fr
     }
     if (outcome.skip) { summary.skipped += 1; skipped += 1; continue; }
     settled += 1; summary.settled += 1;
+    if (outcome.push) { pushes += 1; summary.pushes += 1; continue; }
     if (outcome.win) { wins += 1; summary.wins += 1; const odds = finite(quote.odds); if (odds !== null) { profit += odds - 1; summary.profit += odds - 1; } }
     else { summary.losses += 1; profit -= 1; summary.profit -= 1; }
   }
   for (const summary of Object.values(families)) {
-    summary.hitRate = summary.settled ? Number((summary.wins / summary.settled).toFixed(4)) : null;
+    const decisions = summary.wins + summary.losses;
+    summary.hitRate = decisions ? Number((summary.wins / decisions).toFixed(4)) : null;
     summary.roi = summary.settled ? Number((summary.profit / summary.settled).toFixed(4)) : null;
     if (summary.clv.count) summary.clv.average = Number(summary.clv.average.toFixed(4));
   }
   const outputFamilies = market ? {[market]: families[market] || emptyFamily()} : families;
   return {competition, season, from, to, market: market || null, families: outputFamilies,
-    totals: {quoted, settled, skipped, wins, profit: Number(profit.toFixed(4)), roi: settled ? Number((profit / settled).toFixed(4)) : null}};
+    totals: {quoted, settled, skipped, wins, pushes, profit: Number(profit.toFixed(4)), roi: settled ? Number((profit / settled).toFixed(4)) : null}};
 }
 
 module.exports = {evaluateFootballMarketQuotes, familyFor, selectionFor, SUPPORTED_FAMILIES};

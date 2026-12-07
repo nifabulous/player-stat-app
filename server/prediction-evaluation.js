@@ -75,11 +75,11 @@ function marketCalibrationForPredictions(rows) {
       for (const option of options) {
         const actual = Number(row.actual?.[market]);
         const line = Number(option.line);
-        if (!Number.isFinite(actual) || !Number.isFinite(line)) continue;
+        if (!Number.isFinite(actual) || !Number.isFinite(line) || actual === line) continue;
         for (const side of ['over', 'under']) {
           const probability = Number(option[side]?.modelProbability);
           if (!Number.isFinite(probability)) continue;
-          observations.push({probability, outcome: side === 'over' ? (actual >= line ? 1 : 0) : (actual < line ? 1 : 0)});
+          observations.push({probability, outcome: side === 'over' ? (actual > line ? 1 : 0) : (actual < line ? 1 : 0)});
         }
       }
     }

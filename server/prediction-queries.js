@@ -41,6 +41,8 @@ function listPredictions(db, {
       team.name AS teamName,
       CASE WHEN COALESCE(l.team_id, json_extract(pp.feature_snapshot_json, '$.teamId')) = g.home_team_id THEN g.away_team_id ELSE g.home_team_id END AS opponentId,
       CASE WHEN COALESCE(l.team_id, json_extract(pp.feature_snapshot_json, '$.teamId')) = g.home_team_id THEN away.name ELSE home.name END AS opponentName,
+      g.home_team_id AS homeTeamId, home.name AS homeTeamName,
+      g.away_team_id AS awayTeamId, away.name AS awayTeamName,
       pp.feature_snapshot_json AS featureSnapshotJson, pp.minutes_json AS minutesJson,
       pp.production_json AS productionJson, pp.probabilities_json AS probabilitiesJson,
       pp.actual_json AS actualJson, pp.actual_recorded_at AS actualRecordedAt
@@ -67,6 +69,8 @@ function getPredictionDetail(db, {sport = 'basketball', season = '2026/27', pred
       team.name AS teamName,
       CASE WHEN COALESCE(l.team_id, json_extract(pp.feature_snapshot_json, '$.teamId')) = g.home_team_id THEN g.away_team_id ELSE g.home_team_id END AS opponentId,
       CASE WHEN COALESCE(l.team_id, json_extract(pp.feature_snapshot_json, '$.teamId')) = g.home_team_id THEN away.name ELSE home.name END AS opponentName,
+      g.home_team_id AS homeTeamId, home.name AS homeTeamName,
+      g.away_team_id AS awayTeamId, away.name AS awayTeamName,
       pp.feature_snapshot_json AS featureSnapshotJson, pp.minutes_json AS minutesJson,
       pp.production_json AS productionJson, pp.probabilities_json AS probabilitiesJson,
       pp.actual_json AS actualJson, pp.actual_recorded_at AS actualRecordedAt

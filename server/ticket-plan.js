@@ -60,9 +60,12 @@ function sortLegs(left, right) {
 function distinctPlayerLegs(legs, maxPerPlayer) {
   const counts = new Map();
   return legs.filter(leg => {
-    const key = leg.playerId || `leg:${leg.id}`;
+    const key = leg.playerId
+      ? `player:${leg.playerId}`
+      : `game-market:${leg.gameId || 'unknown'}:${leg.market || leg.id}`;
+    const limit = leg.playerId ? maxPerPlayer : 1;
     const count = counts.get(key) || 0;
-    if (count >= maxPerPlayer) return false;
+    if (count >= limit) return false;
     counts.set(key, count + 1);
     return true;
   });

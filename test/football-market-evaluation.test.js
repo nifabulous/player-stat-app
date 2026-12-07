@@ -64,3 +64,19 @@ test('does not turn missing corners or cards evidence into a settled loss', () =
   assert.equal(result.families.cards_total.skipped, 1);
   db.close();
 });
+
+test('grades integer-line exact landings as pushes rather than under wins', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T11:00:00.000Z', quotes: [
+    quote('total_goals', 'Over 3.0', 2.1, 3.0),
+    quote('total_goals', 'Under 3.0', 1.75, 3.0),
+  ]});
+  const result = evaluateFootballMarketQuotes(db, {competition: 'Premier League', season: '2026/27', market: 'total_goals'});
+  assert.equal(result.families.total_goals.settled, 2);
+  assert.equal(result.families.total_goals.pushes, 2);
+  assert.equal(result.families.total_goals.wins, 0);
+  assert.equal(result.families.total_goals.losses, 0);
+  assert.equal(result.families.total_goals.profit, 0);
+  db.close();
+});

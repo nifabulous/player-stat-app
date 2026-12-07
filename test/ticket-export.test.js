@@ -48,3 +48,22 @@ test('orders exported legs deterministically and groups by requested ticket', ()
   ], {generatedAt: '2026-12-05T12:01:00.000Z'});
   assert.deepEqual(result.groups.map(group => [group.name, group.legs.map(leg => leg.id)]), [['T100', ['a', 'b']]]);
 });
+
+test('auto provider mode exports both SportyBet football legs and Stake basketball prop legs', () => {
+  const result = buildTicketExport([
+    {
+      id: 'fb-1', provider: 'sportybet', sport: 'football', eventId: 'sr:match:555',
+      homeTeam: 'Arsenal', awayTeam: 'Chelsea', market: 'total25', marketLabel: 'Over/Under',
+      selection: 'over', selectionLabel: 'Over', line: 2.5, odds: 1.85, group: 'football',
+    },
+    {
+      id: 'nba-1', provider: 'stake-sportsbook', sport: 'basketball', eventId: 'game-99',
+      homeTeam: 'Boston Celtics', awayTeam: 'New York Knicks', market: 'points',
+      marketLabel: 'Jayson Tatum Points', selection: 'over', selectionLabel: 'Over', line: 27.5, odds: 1.91, group: 'basketball',
+    },
+  ], {provider: 'auto', generatedAt: '2026-12-07T12:00:00.000Z'});
+  assert.equal(result.eligible.length, 2);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.eligible.find(item => item.id === 'nba-1').eventUrl, 'https://stake.com/sports/basketball/usa/nba');
+  assert.match(result.eligible.find(item => item.id === 'fb-1').eventUrl, /sportybet\.com\/ng\/sport\/football\/Arsenal_vs_Chelsea\/sr%3Amatch%3A555/);
+});

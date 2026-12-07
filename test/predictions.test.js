@@ -979,5 +979,35 @@ test('does not let stale availability evidence suppress a player forecast', () =
   assert.equal(forecast.featureSnapshot.availability.effectiveStatus, 'unknown');
   assert.equal(forecast.featureSnapshot.availability.freshnessScore, 0);
   assert.equal(forecast.probabilities.playProbability, 1);
+  assert.equal(forecast.featureSnapshot.recommendationGuard.allowed, false);
+  assert.equal(forecast.featureSnapshot.recommendationGuard.reason, 'stale-out-evidence');
+  db.close();
+});
+
+test('keeps questionable-player minutes conditional on playing and blocks 10h-old questionable recommendations', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  const healthyRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T18:00:00.000Z'});
+  const healthyMinutes = healthyRun.predictions.find(row => row.playerId === 'pred-player-1').minutes.estimate;
+
+  importMarketLines(db, {
+    provider: 'fixture-book', capturedAt: '2026-11-24T17:30:00.000Z', now: '2026-11-24T17:31:00.000Z',
+    rows: [{gameId: 'pred-upcoming-1', playerId: 'pred-player-1', market: 'points', line: 20.5, overOdds: 1.9, underOdds: 1.9}],
+  });
+  putAvailabilityEvidence(db, {
+    gameId: 'pred-upcoming-1', playerId: 'pred-player-1', status: 'questionable',
+    expectedRole: 'starter', starterStatus: 'projected', source: 'fixture-injury',
+    observedAt: '2026-11-24T08:00:00.000Z', confidence: 0.9,
+  });
+  const questionableRun = generatePredictions(db, {
+    sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T18:00:00.000Z',
+    marketSelection: {minEdge: -1, minExpectedValue: -1, minProbability: 0},
+  });
+  const forecast = questionableRun.predictions.find(row => row.playerId === 'pred-player-1');
+  assert.ok(forecast.probabilities.playProbability > 0.85);
+  assert.equal(forecast.minutes.estimate, healthyMinutes);
+  assert.equal(forecast.featureSnapshot.recommendationGuard.allowed, false);
+  assert.equal(forecast.featureSnapshot.recommendationGuard.reason, 'low-play-probability');
+  assert.deepEqual(forecast.recommendedMarkets, []);
   db.close();
 });

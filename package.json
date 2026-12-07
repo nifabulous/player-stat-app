@@ -45,6 +45,8 @@
     "architecture:check": "node scripts/check-architecture.js",
     "storage:report": "node scripts/storage-report.js",
     "storage:retention:dry-run": "node scripts/storage-retention.js",
+    "storage:slim:dry-run": "node --disable-warning=ExperimentalWarning scripts/db-slim.js --dry-run",
+    "storage:slim": "node --disable-warning=ExperimentalWarning scripts/db-slim.js --apply",
     "performance:smoke": "node scripts/performance-smoke.js",
     "train-challenger": "python3 ml/train_challenger.py",
     "train-football-challenger": "python3 ml/train_football_challenger.py",

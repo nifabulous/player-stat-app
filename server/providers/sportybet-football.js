@@ -65,19 +65,37 @@ function requestHeaders({country = DEFAULT_COUNTRY, operId = DEFAULT_OPER_ID, us
   };
 }
 
+function cacheKeyForUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl));
+    parsed.searchParams.delete('_t');
+    return parsed.toString();
+  } catch {
+    return String(rawUrl);
+  }
+}
+
 function cachedPage(db, url, now, ttlMs = DEFAULT_CACHE_TTL_MS) {
   if (!db) return null;
-  const row = db.prepare('SELECT fetched_at AS fetchedAt, body FROM api_cache WHERE url = ?').get(String(url));
+  const key = cacheKeyForUrl(url);
+  const row = db.prepare('SELECT fetched_at AS fetchedAt, body FROM api_cache WHERE url = ? OR url = ? ORDER BY fetched_at DESC LIMIT 1')
+    .get(key, String(url));
   if (!row) return null;
   const age = Date.parse(String(now)) - Date.parse(String(row.fetchedAt));
   if (!Number.isFinite(age) || age < 0 || age >= ttlMs) return null;
   try { return JSON.parse(row.body); } catch { return null; }
 }
 
-function cachePage(db, url, now, body) {
+function cachePage(db, url, now, body, ttlMs = DEFAULT_CACHE_TTL_MS) {
   if (!db) return;
+  const key = cacheKeyForUrl(url);
+  const nowMs = Date.parse(String(now));
+  if (Number.isFinite(nowMs) && key.includes('/factsCenter/pcUpcomingEvents')) {
+    const cutoff = new Date(nowMs - Math.max(ttlMs * 2, 10 * 60 * 1000)).toISOString();
+    db.prepare("DELETE FROM api_cache WHERE url LIKE 'https://%sportybet.com/%/factsCenter/pcUpcomingEvents%' AND fetched_at < ?").run(cutoff);
+  }
   db.prepare('INSERT OR REPLACE INTO api_cache (url, fetched_at, body) VALUES (?, ?, ?)')
-    .run(String(url), String(now), JSON.stringify(body));
+    .run(key, String(now), JSON.stringify(body));
 }
 
 async function fetchPage({fetchImpl = globalThis.fetch, url, headers, db = null, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {

@@ -93,6 +93,16 @@ function poissonProbabilityAtLeast(average, threshold) {
   return round(clamp(1 - cumulative, 0, 1), 4);
 }
 
+function poissonOverUnderProbabilities(average, line) {
+  if (!Number.isFinite(average) || !Number.isFinite(line)) return null;
+  const overProbability = poissonProbabilityAtLeast(average, Math.floor(line) + 1);
+  const atLeastCeil = poissonProbabilityAtLeast(average, Math.ceil(line));
+  if (overProbability === null || atLeastCeil === null) return null;
+  const underProbability = round(clamp(1 - atLeastCeil, 0, 1), 4);
+  const pushProbability = round(clamp(1 - overProbability - underProbability, 0, 1), 4);
+  return {overProbability, underProbability, pushProbability};
+}
+
 function countsFromJson(json) {
   const counts = parseJson(json, {});
   return {
@@ -259,6 +269,14 @@ function mapPrediction(row, {compact = false} = {}) {
     playerName: row.playerName,
     team: {id: row.teamId, name: row.teamName},
     opponent: {id: row.opponentId, name: row.opponentName},
+    ...(row.homeTeamName || row.awayTeamName ? {
+      fixture: {
+        homeTeamId: row.homeTeamId || null,
+        homeTeamName: row.homeTeamName || null,
+        awayTeamId: row.awayTeamId || null,
+        awayTeamName: row.awayTeamName || null,
+      },
+    } : {}),
     featureSnapshot,
     minutes: parseJson(row.minutesJson, {}),
     production: parseJson(row.productionJson, {}),
@@ -274,7 +292,7 @@ function mapPrediction(row, {compact = false} = {}) {
 
 module.exports = {
   parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, normalCdf, probabilityAtLeast,
-  poissonProbabilityAtLeast,
+  poissonProbabilityAtLeast, poissonOverUnderProbabilities,
   countsFromJson, mapRun, RANGE_BASES, rangeBasesFor, attachRangeBases, compactFeatureSnapshot, mapPrediction,
   MODEL_NAME, MODEL_VERSION, MODEL_ALGORITHM, MODEL_CONFIG_FINGERPRINT, DEFAULT_HORIZON, DEFAULT_THRESHOLDS,
 };

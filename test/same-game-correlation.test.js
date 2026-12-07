@@ -104,3 +104,35 @@ test('rejects oversized same-game multi requests', () => {
     {iterations: 100},
   ), /at most 12 legs/);
 });
+
+test('flips pair correlation signs when pairing an over leg with an under leg and reads personalFouls', () => {
+  const db = seedCorrelationDb();
+  for (let index = 1; index <= 10; index++) {
+    db.prepare('UPDATE player_game_lines SET counts_json = ? WHERE game_id = ? AND player_id = ?')
+      .run(JSON.stringify({reb: 5, ast: 4, tov: 2, pf: index, q1pts: index * 2}), `corr-game-${index}`, 'corr-player-a');
+  }
+  const overOver = learnSameGameCorrelations(db, {
+    season: '2026/27', before: '2026-11-20T00:00:00.000Z', minSamples: 5,
+    legs: [
+      {id: 'pts-over', playerId: 'corr-player-a', metric: 'points', side: 'over'},
+      {id: 'pf-over', playerId: 'corr-player-a', metric: 'personalFouls', side: 'over'},
+    ],
+  });
+  const overUnder = learnSameGameCorrelations(db, {
+    season: '2026/27', before: '2026-11-20T00:00:00.000Z', minSamples: 5,
+    legs: [
+      {id: 'pts-over', playerId: 'corr-player-a', metric: 'points', side: 'over'},
+      {id: 'pf-under', playerId: 'corr-player-a', metric: 'personalFouls', side: 'under'},
+    ],
+  });
+  assert.equal(overOver.pairs[0].samples, 10);
+  assert.ok(overOver.pairs[0].correlation > 0);
+  assert.equal(overUnder.pairs[0].correlation, -overOver.pairs[0].correlation);
+
+  const fallbackMixed = simulateSameGameMulti([
+    {id: 'o', probability: 0.6, side: 'over'},
+    {id: 'u', probability: 0.6, side: 'under'},
+  ], {iterations: 2000, seed: 5});
+  assert.equal(fallbackMixed.pairCorrelations[0].correlation, -0.25);
+  db.close();
+});

@@ -355,7 +355,7 @@ function createHandler({db, env = process.env}) {
       if (before !== null && (!Number.isFinite(Date.parse(before)) || !before.includes('T'))) return send(res, 400, {error: 'before must be an ISO timestamp'});
       if (scope !== null && !['player', 'team', 'game'].includes(scope)) return send(res, 400, {error: 'scope must be player, team, or game'});
       if (market !== null && !/^[A-Za-z][A-Za-z0-9_+.-]{1,80}$/.test(market)) return send(res, 400, {error: 'market is invalid'});
-      if (captureWindow !== null && !/^(?:t24|t1|closing)$/.test(captureWindow)) return send(res, 400, {error: 'captureWindow must be t24, t1, or closing'});
+      if (captureWindow !== null && !/^(?:t24|t1|t15|closing)$/.test(captureWindow)) return send(res, 400, {error: 'captureWindow must be t24, t1, t15, or closing'});
       const limitText = url.searchParams.get('limit') ?? '500';
       if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 1000) return send(res, 400, {error: 'limit must be between 1 and 1000'});
       return send(res, 200, {lines: listMarketLines(db, {gameId, playerId, teamId, scope, market, captureWindow, before, limit: Number(limitText)})});

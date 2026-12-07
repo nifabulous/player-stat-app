@@ -2,10 +2,10 @@
 
 const crypto = require('node:crypto');
 const {normalizeTwoWayOdds, marketEdge, marketFreshness} = require('./market-math');
-const {probabilityAtLeast, poissonProbabilityAtLeast, finite, round} = require('./prediction-core');
+const {probabilityAtLeast, poissonOverUnderProbabilities, finite, round} = require('./prediction-core');
 const {normalizeCaptureWindow} = require('./market-capture');
 
-const POISSON_MARKETS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'firstQuarterPoints', 'personalFouls']);
+const POISSON_MARKETS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
 
 const MARKET_NAME = /^[A-Za-z][A-Za-z0-9_+.-]{1,80}$/;
 const MARKET_SCOPES = new Set(['player', 'team', 'game']);
@@ -127,7 +127,7 @@ function listMarketLines(db, {gameId = null, playerId = null, teamId = null, sco
   if (provider) { clauses.push('ml.provider = ?'); args.push(provider); }
   if (before) { clauses.push('ml.captured_at <= ?'); args.push(iso(before, 'before')); }
   const normalizedCaptureWindow = captureWindow === null || captureWindow === undefined ? null : normalizeCaptureWindow(captureWindow);
-  if (normalizedCaptureWindow === 'auto') throw new Error('captureWindow must be t24, t1, or closing when filtering market lines');
+  if (normalizedCaptureWindow === 'auto') throw new Error('captureWindow must be t24, t1, t15, or closing when filtering market lines');
   // A JSON-backed capture-window filter must happen after reading the rows so
   // a SQL LIMIT cannot hide an older window that still matches the filter.
   const unlimited = limit === null || limit === undefined || normalizedCaptureWindow !== null;
@@ -234,17 +234,25 @@ function marketComparisons(db, {gameId, playerId = null, teamId = null, scope = 
       const estimate = finite(forecast?.estimate);
       const deviation = finite(forecast?.deviation);
       const normalized = normalizeTwoWayOdds(row.overOdds, row.underOdds);
+      const poissonOutcome = row.line !== null && estimate !== null && deviation !== null && POISSON_MARKETS.has(row.market)
+        ? poissonOverUnderProbabilities(estimate, row.line)
+        : null;
       const overProbability = row.line === null || estimate === null || deviation === null
         ? null
-        : POISSON_MARKETS.has(row.market)
-          ? poissonProbabilityAtLeast(estimate, row.line)
+        : poissonOutcome
+          ? poissonOutcome.overProbability
           : probabilityAtLeast(estimate, deviation, row.line);
-      const underProbability = overProbability === null ? null : 1 - overProbability;
+      const underProbability = overProbability === null
+        ? null
+        : poissonOutcome
+          ? poissonOutcome.underProbability
+          : round(1 - overProbability, 4);
+      const pushProbability = poissonOutcome ? poissonOutcome.pushProbability : 0;
       return {
         ...row,
         estimate,
-        over: row.overOdds === null ? null : {odds: row.overOdds, modelProbability: overProbability, ...marketEdge({modelProbability: overProbability, odds: row.overOdds, fairImpliedProbability: normalized?.overProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
-        under: row.underOdds === null ? null : {odds: row.underOdds, modelProbability: underProbability, ...marketEdge({modelProbability: underProbability, odds: row.underOdds, fairImpliedProbability: normalized?.underProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
+        over: row.overOdds === null ? null : {odds: row.overOdds, modelProbability: overProbability, ...marketEdge({modelProbability: overProbability, pushProbability, odds: row.overOdds, fairImpliedProbability: normalized?.overProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
+        under: row.underOdds === null ? null : {odds: row.underOdds, modelProbability: underProbability, ...marketEdge({modelProbability: underProbability, pushProbability, odds: row.underOdds, fairImpliedProbability: normalized?.underProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
       };
     });
     const [primary, ...alternatives] = comparisons;

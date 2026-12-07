@@ -3,11 +3,13 @@
 const crypto = require('node:crypto');
 const {competitionId: lookupCompetitionId, normalizeSeason} = require('./football-normalize');
 const {getUpcomingFootballAvailability} = require('./football-availability');
+const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
 
 const MODEL_NAME = 'football-poisson-form';
 const MODEL_VERSION = '1.1';
 const DEFAULT_WINDOW = 8;
 const MAX_GOALS = 12;
+const DEFAULT_ODDS_MAX_AGE_HOURS = 36;
 
 function number(value, fallback = null) {
   if (value === null || value === undefined || value === '') return fallback;
@@ -165,37 +167,60 @@ function loadMatches(db, {competition, season}) {
     WHERE s.competition_id = ? AND s.label = ? ORDER BY COALESCE(m.kickoff_time, m.match_date), m.id`).all(competitionKey, normalized.label);
 }
 
-function marketOdds(db, matchId, cutoffAt) {
-  const rows = db.prepare(`SELECT source, bookmaker, market, snapshot, line, price_home AS priceHome, price_draw AS priceDraw,
+function marketOdds(db, matchId, cutoffAt, {maxAgeHours = DEFAULT_ODDS_MAX_AGE_HOURS} = {}) {
+  const cutoffMs = dateValue(cutoffAt, Date.now());
+  const cutoffIso = new Date(cutoffMs).toISOString();
+  const minCapturedIso = Number.isFinite(Number(maxAgeHours)) && Number(maxAgeHours) >= 0
+    ? new Date(cutoffMs - Number(maxAgeHours) * 3_600_000).toISOString()
+    : null;
+  const rows = db.prepare(`SELECT source, bookmaker, market, snapshot, line, captured_at AS capturedAt,
+      price_home AS priceHome, price_draw AS priceDraw,
       price_away AS priceAway, price_over AS priceOver, price_under AS priceUnder
     FROM football_match_odds WHERE match_id = ?
-      AND (captured_at IS NULL OR captured_at <= ?)
+      AND (captured_at IS NULL OR (captured_at <= ?${minCapturedIso ? ' AND captured_at >= ?' : ''}))
       AND (market != 'ou25' OR line IS NULL OR ABS(line - 2.5) < 0.001)
     ORDER BY CASE
       WHEN LOWER(COALESCE(bookmaker, '')) LIKE '%sportybet%' OR LOWER(COALESCE(source, '')) LIKE '%sportybet%' THEN 0
       WHEN LOWER(COALESCE(bookmaker, '')) LIKE '%stake%' OR LOWER(COALESCE(source, '')) LIKE '%stake%' THEN 1
       ELSE 2
-    END, COALESCE(captured_at, '') DESC, rowid DESC`).all(matchId, new Date(dateValue(cutoffAt, Date.now())).toISOString());
-  const result = {result: {}, total25: {over: null, under: null}, source: null, bookmaker: null};
+    END, COALESCE(captured_at, '') DESC, rowid DESC`).all(matchId, cutoffIso, ...(minCapturedIso ? [minCapturedIso] : []));
+  const hasAnyPreCutoff = Boolean(db.prepare(`SELECT 1 AS found FROM football_match_odds
+    WHERE match_id = ? AND captured_at IS NOT NULL AND captured_at <= ? LIMIT 1`).get(matchId, cutoffIso));
+  const sourceEventRow = db.prepare(`SELECT source_event_id AS sourceEventId
+    FROM football_market_quotes
+    WHERE match_id = ? AND source_event_id IS NOT NULL AND captured_at <= ?
+    ORDER BY captured_at DESC, id DESC LIMIT 1`).get(matchId, cutoffIso);
+  const result = {
+    result: {}, total25: {over: null, under: null}, source: null, bookmaker: null, capturedAt: null,
+    sourceEventId: sourceEventRow?.sourceEventId || null,
+    stale: !rows.length && hasAnyPreCutoff, markets: {result: null, total25: null},
+  };
   for (const row of rows) {
     if (row.market === '1x2' && result.result.home === undefined) {
       result.result = {home: row.priceHome, draw: row.priceDraw, away: row.priceAway};
+      result.markets.result = {source: row.source, bookmaker: row.bookmaker, capturedAt: row.capturedAt || null};
       result.source = row.source; result.bookmaker = row.bookmaker;
+      result.capturedAt = result.capturedAt || row.capturedAt || null;
     }
     if (row.market === 'ou25' && result.total25.over === null) {
       result.total25 = {over: row.priceOver, under: row.priceUnder};
+      result.markets.total25 = {source: row.source, bookmaker: row.bookmaker, capturedAt: row.capturedAt || null};
       result.source = result.source || row.source; result.bookmaker = result.bookmaker || row.bookmaker;
+      result.capturedAt = result.capturedAt || row.capturedAt || null;
     }
   }
   return result;
 }
 
-function recommendation(market, selection, probability, odds) {
+function recommendation(market, selection, probability, odds, fairImplied = null) {
   const price = number(odds);
-  const implied = price && price > 1 ? 1 / price : null;
+  const rawImplied = price && price > 1 ? 1 / price : null;
+  const implied = price && price > 1 ? (number(fairImplied) ?? rawImplied) : null;
   const edge = implied === null ? null : round(probability - implied);
-  return {market, selection, probability: round(probability), odds: price, impliedProbability: round(implied), edge,
-    available: price !== null, recommended: edge !== null && edge >= 0.05};
+  const expectedValue = price && price > 1 ? round(probability * price - 1) : null;
+  return {market, selection, probability: round(probability), odds: price, impliedProbability: round(implied),
+    rawImpliedProbability: round(rawImplied), edge, expectedValue,
+    available: price !== null && price > 1, recommended: edge !== null && edge >= 0.05 && expectedValue !== null && expectedValue > 0};
 }
 
 function selectExclusiveFootballRecommendations(recommendations, {minEdge = 0.05} = {}) {
@@ -251,12 +276,14 @@ function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = 
     home: availabilitySummary(db, {teamId: match.homeTeamId, season: match.season || '2026/27', cutoffAt}),
     away: availabilitySummary(db, {teamId: match.awayTeamId, season: match.season || '2026/27', cutoffAt}),
   };
+  const fair1x2 = normalizeThreeWayOdds(odds.result.home, odds.result.draw, odds.result.away);
+  const fairTotal25 = normalizeTwoWayOdds(odds.total25.over, odds.total25.under);
   const recommendations = selectExclusiveFootballRecommendations([
-    recommendation('result', 'home', probabilities.homeWin, odds.result.home),
-    recommendation('result', 'draw', probabilities.draw, odds.result.draw),
-    recommendation('result', 'away', probabilities.awayWin, odds.result.away),
-    recommendation('total25', 'over', probabilities.over25, odds.total25.over),
-    recommendation('total25', 'under', probabilities.under25, odds.total25.under),
+    recommendation('result', 'home', probabilities.homeWin, odds.result.home, fair1x2?.homeProbability),
+    recommendation('result', 'draw', probabilities.draw, odds.result.draw, fair1x2?.drawProbability),
+    recommendation('result', 'away', probabilities.awayWin, odds.result.away, fair1x2?.awayProbability),
+    recommendation('total25', 'over', probabilities.over25, odds.total25.over, fairTotal25?.overProbability),
+    recommendation('total25', 'under', probabilities.under25, odds.total25.under, fairTotal25?.underProbability),
   ]);
   return {
     model: {name: MODEL_NAME, version: MODEL_VERSION},
@@ -332,18 +359,45 @@ function settleFootballPredictions(db, {now = new Date().toISOString(), runId = 
 
 function parseJson(value, fallback = null) { try { return value ? JSON.parse(value) : fallback; } catch { return fallback; } }
 
+function seasonFilterCandidates(season, competition) {
+  if (!season) return [];
+  if (competition) {
+    const normalized = normalizeSeason({source: 'flashscore', competitionId: lookupCompetitionId(competition), label: season});
+    return [normalized.label];
+  }
+  const text = String(season).trim();
+  if (/^\d{4}$/.test(text)) return [text, `${text}/${String((Number(text) + 1) % 100).padStart(2, '0')}`];
+  if (/^\d{4}\/\d{2}$/.test(text)) return [text, text.slice(0, 4)];
+  return [text];
+}
+
 function evaluateFootballPredictions(db, {competition = null, season = null, runId = null, status = 'all'} = {}) {
   const where = []; const params = [];
   if (competition) { where.push('c.id = ?'); params.push(lookupCompetitionId(competition)); }
-  if (season) { const key = competition ? lookupCompetitionId(competition) : null; if (key) { const normalized = normalizeSeason({source: 'flashscore', competitionId: key, label: season}); where.push('fpr.season_label = ?'); params.push(normalized.label); } }
+  if (season) {
+    const labels = seasonFilterCandidates(season, competition);
+    where.push(`fpr.season_label IN (${labels.map(() => '?').join(', ')})`);
+    params.push(...labels);
+  }
   if (runId) { where.push('fpr.id = ?'); params.push(runId); }
   if (status === 'settled') where.push('fp.actual_json IS NOT NULL');
   if (status === 'unsettled') where.push('fp.actual_json IS NULL');
-  const rows = db.prepare(`SELECT fpr.id AS runId, fpr.season_label AS season, c.name AS competition,
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = db.prepare(runId ? `SELECT fpr.id AS runId, fpr.season_label AS season, c.name AS competition,
       fp.forecast_json AS forecastJson, fp.actual_json AS actualJson
     FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
       JOIN football_competitions c ON c.id = fpr.competition_id
-    ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY fp.id`).all(...params);
+    ${whereSql} ORDER BY fp.id` : `WITH ranked AS (
+    SELECT fpr.id AS runId, fpr.season_label AS season, c.name AS competition,
+      fp.id, fp.forecast_json AS forecastJson, fp.actual_json AS actualJson,
+      ROW_NUMBER() OVER (
+        PARTITION BY fp.match_id, fpr.model_name, fpr.model_version
+        ORDER BY datetime(fp.cutoff_at) DESC, datetime(fp.generated_at) DESC, fp.id DESC
+      ) AS rowNumber
+    FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
+      JOIN football_competitions c ON c.id = fpr.competition_id
+    ${whereSql}
+  ) SELECT runId, season, competition, forecastJson, actualJson FROM ranked WHERE rowNumber = 1 ORDER BY id`).all(...params);
   const markets = {
     result: {settled: 0, hits: 0, hitRate: null},
     total25: {settled: 0, hits: 0, hitRate: null},
@@ -407,9 +461,10 @@ function footballProbabilityCalibration(rows, {bucketCount = 10, minSamples = 50
 function listFootballPredictions(db, {competition = null, season = null, runId = null, status = 'all', limit = 100} = {}) {
   const where = []; const params = [];
   if (competition) { where.push('c.id = ?'); params.push(lookupCompetitionId(competition)); }
-  if (season && competition) {
-    const normalized = normalizeSeason({source: 'flashscore', competitionId: lookupCompetitionId(competition), label: season});
-    where.push('fpr.season_label = ?'); params.push(normalized.label);
+  if (season) {
+    const labels = seasonFilterCandidates(season, competition);
+    where.push(`fpr.season_label IN (${labels.map(() => '?').join(', ')})`);
+    params.push(...labels);
   }
   if (runId) { where.push('fpr.id = ?'); params.push(runId); }
   if (status === 'settled') where.push('fp.actual_json IS NOT NULL');

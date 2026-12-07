@@ -1,29 +1,88 @@
+function resolvePredictionTeams(prediction){
+  if (prediction.fixture?.homeTeamName && prediction.fixture?.awayTeamName) {
+    return {homeTeam: prediction.fixture.homeTeamName, awayTeam: prediction.fixture.awayTeamName};
+  }
+  if (prediction.home?.name && prediction.away?.name) {
+    return {homeTeam: prediction.home.name, awayTeam: prediction.away.name};
+  }
+  const homeAway = prediction.featureSnapshot?.opportunity?.homeAway;
+  if (homeAway === 'away') {
+    return {homeTeam: prediction.opponent?.name || null, awayTeam: prediction.team?.name || null};
+  }
+  return {homeTeam: prediction.team?.name || null, awayTeam: prediction.opponent?.name || null};
+}
+
+function footballTicketPlanLegs(){
+  const rows = state.footballPredictions?.data?.predictions || [];
+  return rows.flatMap(item => {
+    const forecast = item.forecast || {};
+    const oddsMeta = forecast.marketOdds || {};
+    const homeTeam = item.fixture?.homeTeamName || forecast.fixture?.homeTeamName || null;
+    const awayTeam = item.fixture?.awayTeamName || forecast.fixture?.awayTeamName || null;
+    return (forecast.recommendations || []).filter(rec => rec.recommended).map((rec, index) => {
+      const marketInfo = oddsMeta.markets?.[rec.market] || {};
+      const provider = marketInfo.bookmaker || oddsMeta.bookmaker || marketInfo.source || oddsMeta.source || 'sportybet';
+      const isTotal = rec.market === 'total25';
+      const selectionLabel = rec.selection === 'over' ? 'Over' : rec.selection === 'under' ? 'Under'
+        : rec.selection === 'home' ? 'Home' : rec.selection === 'away' ? 'Away' : 'Draw';
+      return {
+        id: `${item.id || item.matchId}:${rec.market}:${rec.selection}:${index}`,
+        sport: 'football',
+        gameId: item.matchId || forecast.fixture?.id || null,
+        playerId: null,
+        playerName: `${homeTeam || 'Home'} v ${awayTeam || 'Away'}`,
+        market: rec.market,
+        side: rec.selection,
+        selection: rec.selection,
+        line: isTotal ? 2.5 : null,
+        odds: rec.odds,
+        modelProbability: rec.probability,
+        edge: rec.edge,
+        expectedValue: rec.expectedValue ?? (rec.odds && rec.probability ? Number((rec.probability * rec.odds - 1).toFixed(4)) : null),
+        stale: Boolean(oddsMeta.stale),
+        provider,
+        eventId: oddsMeta.sourceEventId || null,
+        homeTeam,
+        awayTeam,
+        fixture: `${homeTeam || 'Home'} v ${awayTeam || 'Away'}`,
+        marketLabel: isTotal ? 'Over/Under' : '1X2',
+        selectionLabel,
+        capturedAt: marketInfo.capturedAt || oddsMeta.capturedAt || item.cutoffAt || null,
+        group: 'football',
+      };
+    });
+  });
+}
+
 function predictionTicketPlanLegs(){
   const rows = state.predictions.data?.predictions || [];
-  return rows.flatMap(prediction => (prediction.featureSnapshot?.recommendedMarkets || []).map((leg, index) => {
+  const nbaLegs = rows.flatMap(prediction => (prediction.featureSnapshot?.recommendedMarkets || []).map((leg, index) => {
     const comparison = prediction.featureSnapshot?.markets?.[leg.market] || {};
     const quote = comparison?.[leg.side] || {};
-    const homeTeam = prediction.fixture?.homeTeamName || prediction.home?.name || prediction.team?.name || null;
-    const awayTeam = prediction.fixture?.awayTeamName || prediction.away?.name || prediction.opponent?.name || null;
+    const {homeTeam, awayTeam} = resolvePredictionTeams(prediction);
+    const labelPrefix = prediction.playerName ? `${prediction.playerName} ` : '';
     return {
       ...leg,
       id: `${prediction.id}:${leg.market || 'market'}:${leg.side || 'side'}:${leg.line ?? index}`,
+      sport: 'basketball',
       gameId: prediction.gameId,
       playerId: prediction.playerId,
       playerName: prediction.playerName,
       teamId: prediction.team?.id || null,
       teamName: prediction.team?.name || null,
-      provider: leg.provider || comparison.provider || quote.provider || null,
-      eventId: leg.eventId || comparison.sourceEventId || quote.sourceEventId || null,
+      provider: leg.provider || comparison.provider || quote.provider || 'stake',
+      eventId: leg.eventId || comparison.sourceEventId || quote.sourceEventId || prediction.gameId || null,
       sourceUrl: leg.sourceUrl || comparison.sourceUrl || quote.sourceUrl || null,
       homeTeam,
       awayTeam,
       fixture: `${homeTeam || 'Home'} v ${awayTeam || 'Away'}`,
-      marketLabel: leg.marketLabel || marketDisplayLabel(leg.market),
+      marketLabel: leg.marketLabel || `${labelPrefix}${marketDisplayLabel(leg.market)}`,
       selectionLabel: leg.selectionLabel || (leg.side === 'over' ? 'Over' : leg.side === 'under' ? 'Under' : leg.side),
       capturedAt: leg.capturedAt || comparison.capturedAt || null,
+      group: 'basketball',
     };
-  })).sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0)).slice(0, 100);
+  }));
+  return [...footballTicketPlanLegs(), ...nbaLegs].sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0)).slice(0, 100);
 }
 
 function marketDisplayLabel(market){
@@ -124,7 +183,7 @@ async function loadPredictionTicketExport({force = false} = {}){
   renderPredictionEvaluation();
   try {
     const response = await fetch('/api/ticket-export', {
-      method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({legs}),
+      method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({provider: 'auto', legs}),
       signal: state.predictionTicketExportAbortController?.signal,
     });
     const body = await response.json();

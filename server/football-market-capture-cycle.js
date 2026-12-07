@@ -12,6 +12,7 @@ const {generateFootballPredictions, settleFootballPredictions} = require('./foot
 const {fetchFplStatus, importFplStatusSnapshot, DEFAULT_URL: DEFAULT_FPL_URL} = require('./snapshot-fpl-status');
 const {openDb} = require('./db');
 const {loadDotEnv} = require('./env');
+const {claimPregameCycle, completePregameCycle} = require('./pregame-cycle');
 
 const DEFAULT_TOLERANCE_MINUTES = 10;
 const MAX_FOOTBALL_COMPETITIONS = 32;
@@ -195,6 +196,11 @@ function selectDueFootballCaptureWindows(db, {
     .map(entry => ({...entry, gameIds: [...new Set(entry.gameIds)]}));
 }
 
+function footballCycleKey({competition, season, captureWindow, gameIds = []}) {
+  const ids = [...new Set((Array.isArray(gameIds) ? gameIds : []).map(String).filter(Boolean))].sort();
+  return `pregame:football:${competitionId(competition)}:${season}:${captureWindow || 'default'}:${ids.join(',')}`;
+}
+
 async function runFootballMarketCaptureCycle({
   db, env = process.env, competition = 'Premier League', season = null,
   now = new Date().toISOString(), toleranceMinutes = DEFAULT_TOLERANCE_MINUTES, dryRun = false,
@@ -209,6 +215,17 @@ async function runFootballMarketCaptureCycle({
     resolvedSeasons[currentCompetition] = normalizedSeason;
     const due = selectDueFootballCaptureWindows(db, {competition: currentCompetition, season: normalizedSeason, now, toleranceMinutes});
     for (const window of due) {
+      const cycleKey = footballCycleKey({competition: currentCompetition, season: normalizedSeason,
+        captureWindow: window.captureWindow, gameIds: window.gameIds});
+      if (!dryRun) {
+        const claim = claimPregameCycle(db, {cycleKey, sport: 'football', season: normalizedSeason, gameIds: window.gameIds, now});
+        if (!claim.claimed) {
+          captures.push({competition: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
+            gameIds: window.gameIds, cycleKey, status: 'already-processed',
+            result: {status: 'skipped', reason: 'already-processed'}, availability: {status: 'skipped'}, prediction: {status: 'skipped'}});
+          continue;
+        }
+      }
       try {
         const result = await oddsRunner({db, env, now, args: {
           sport: 'football', tournament: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
@@ -235,16 +252,27 @@ async function runFootballMarketCaptureCycle({
             : predictionRunner(predictionOptions);
           prediction = {status: 'succeeded', generated};
         }
-        captures.push({competition: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
-          gameIds: window.gameIds, result, availability, prediction});
+        const entry = {competition: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
+          gameIds: window.gameIds, cycleKey, result, availability, prediction};
+        if (!dryRun) {
+          if (result?.status === 'failed') db.prepare("DELETE FROM pregame_cycles WHERE cycle_key = ? AND status = 'running'").run(cycleKey);
+          else completePregameCycle(db, {cycleKey, status: availability.status === 'failed' ? 'completed-with-warnings' : 'succeeded', result: entry, now});
+        }
+        captures.push(entry);
       } catch (error) {
+        if (!dryRun) db.prepare("DELETE FROM pregame_cycles WHERE cycle_key = ? AND status = 'running'").run(cycleKey);
         captures.push({competition: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
-          gameIds: window.gameIds, result: {status: 'failed', error: error.message}, availability: {status: 'skipped'}, prediction: {status: 'skipped'}});
+          gameIds: window.gameIds, cycleKey, result: {status: 'failed', error: error.message}, availability: {status: 'skipped'}, prediction: {status: 'skipped'}});
       }
     }
   }
   const status = captures.some(item => item.result?.status === 'failed' || item.availability?.status === 'failed')
-    ? 'completed-with-warnings' : captures.length ? 'succeeded' : 'no-games';
+    ? 'completed-with-warnings'
+    : !captures.length
+      ? 'no-games'
+      : captures.every(item => item.status === 'already-processed')
+        ? 'already-processed'
+        : 'succeeded';
   return {status, sport: 'football', competition: competitions.length === 1 ? competitions[0] : null,
     competitions, season: competitions.length === 1 ? resolvedSeasons[competitions[0]] : null,
     seasons: resolvedSeasons, now, toleranceMinutes, captures};

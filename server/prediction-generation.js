@@ -196,7 +196,7 @@ function latestAvailability(db, {gameId, playerId, cutoffAt}) {
   };
 }
 
-const POISSON_METRICS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'firstQuarterPoints', 'personalFouls']);
+const POISSON_METRICS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
 
 function metricForecast(estimate, observed, threshold, distribution = 'normal', calibration = null, {minimumDeviation = null} = {}) {
   if (!Number.isFinite(Number(estimate)) || !observed?.some(value => Number.isFinite(value))) return null;
@@ -293,7 +293,12 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const playProbability = evidenceStatus === 'unknown' || freshnessScore === null || freshnessScore >= 0.95
     ? basePlayProbability
     : round(1 - (1 - basePlayProbability) * freshnessScore, 4);
-  const minutesEstimate = Math.max(0, minutesBase * playProbability);
+  // Sportsbook props void on DNP and settled accuracy metrics exclude DNPs, so
+  // non-out forecasts remain conditional on playing rather than taking a 20%
+  // unconditional playProbability haircut that creates false Under edges.
+  const minutesEstimate = evidenceStatus === 'out'
+    ? Math.max(0, minutesBase * playProbability)
+    : Math.max(0, minutesBase);
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];

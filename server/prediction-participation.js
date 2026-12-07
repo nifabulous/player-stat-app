@@ -23,9 +23,13 @@ function zeroHeavyRecentLog(rows, {minimumNonPlayed = 2} = {}) {
 
 function recommendationGuard({availability, playProbability, marketCoverage = null, participationQuality = null}) {
   const status = availability?.effectiveStatus || availability?.status || 'unknown';
+  const rawStatus = availability?.status || 'unknown';
   const probability = Number.isFinite(Number(playProbability)) ? Number(playProbability) : null;
   if (status === 'out' || probability === 0) return {allowed: false, reason: 'explicit-out', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
-  if (probability !== null && probability < RECOMMENDATION_MIN_PLAY_PROBABILITY) return {allowed: false, reason: 'low-play-probability', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
+  if (rawStatus === 'out' && status === 'unknown') return {allowed: false, reason: 'stale-out-evidence', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
+  if (status === 'questionable' || status === 'doubtful' || (probability !== null && probability < RECOMMENDATION_MIN_PLAY_PROBABILITY)) {
+    return {allowed: false, reason: 'low-play-probability', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
+  }
   if (participationQuality?.zeroHeavy) return {allowed: false, reason: 'zero-heavy-recent-log', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
   if (marketCoverage && marketCoverage.status !== 'available') return {allowed: false, reason: 'market-unavailable', playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};
   return {allowed: true, reason: null, playProbability: probability, minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY};

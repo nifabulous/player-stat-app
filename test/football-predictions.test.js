@@ -146,3 +146,44 @@ test('football forecast prefers fresh SportyBet odds over a newer Stake snapshot
   assert.equal(forecast.marketOdds.result.home, 1.65);
   db.close();
 });
+
+test('football evaluation deduplicates repeated runs per match and filters season without competition', () => {
+  const db = openDb(':memory:');
+  importFixture(db);
+  let counter = 0;
+  generateFootballPredictions(db, {
+    competition: 'Premier League', season: '2026/27', now: '2026-08-15T11:00:00.000Z',
+    cutoffAt: '2026-08-15T11:00:00.000Z', idFactory: () => `fp-a-${++counter}`,
+  });
+  const latest = generateFootballPredictions(db, {
+    competition: 'Premier League', season: '2026/27', now: '2026-08-15T11:45:00.000Z',
+    cutoffAt: '2026-08-15T11:45:00.000Z', idFactory: () => `fp-b-${++counter}`,
+  });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM football_predictions').get().n, 2);
+  const matchId = latest.predictions[0].matchId;
+  db.prepare("UPDATE football_matches SET status = 'finished', home_score = 2, away_score = 0 WHERE id = ?").run(matchId);
+  settleFootballPredictions(db, {now: '2026-08-23T12:00:00.000Z'});
+  const seasonEval = evaluateFootballPredictions(db, {season: '2026/27'});
+  assert.equal(seasonEval.totals.predictions, 1);
+  assert.equal(seasonEval.totals.settled, 1);
+  assert.equal(seasonEval.calibration.resultHome.count, 1);
+  const otherSeason = evaluateFootballPredictions(db, {season: '2024/25'});
+  assert.equal(otherSeason.totals.predictions, 0);
+  db.close();
+});
+
+test('football forecast rejects stale match odds older than 36 hours from triggering recommendations', () => {
+  const db = openDb(':memory:');
+  importFixture(db);
+  const match = db.prepare(`SELECT m.id, m.kickoff_time AS kickoffTime, m.home_team_id AS homeTeamId,
+      m.away_team_id AS awayTeamId, h.name AS homeTeamName, a.name AS awayTeamName
+    FROM football_matches m JOIN football_teams h ON h.id = m.home_team_id JOIN football_teams a ON a.id = m.away_team_id
+    WHERE m.status = 'scheduled' LIMIT 1`).get();
+  db.prepare(`INSERT INTO football_match_odds
+    (match_id, source, bookmaker, market, snapshot, line, price_home, price_draw, price_away, captured_at)
+    VALUES (?, 'sportybet-import', 'sportybet', '1x2', 'pre_close', NULL, 4.5, 4.0, 4.5, '2026-08-10T10:00:00.000Z')`).run(match.id);
+  const forecast = forecastFootballMatch(db, match, {cutoffAt: NOW});
+  assert.equal(forecast.marketOdds.stale, true);
+  assert.equal(forecast.recommendations.some(item => item.recommended), false);
+  db.close();
+});

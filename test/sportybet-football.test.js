@@ -78,3 +78,14 @@ test('normalizes SportyBet BTTS, double chance, correct score, corners, cards, a
   assert.equal(quotes.find(quote => quote.market === 'handicap').line, -0.5);
   assert.equal(quotes.find(quote => quote.market === 'total_goals').line, 1.5);
 });
+
+test('SportyBet feed normalizes _t cache-buster out of api_cache keys so recurring fetches overwrite in place', async () => {
+  const {openDb} = require('../server/db');
+  const db = openDb(':memory:');
+  const fetchImpl = async () => response({bizCode: 10000, data: {totalNum: 1, tournaments: [{id: 't', name: 'Premier League', events: [event]}]}});
+  await fetchSportyBetFootballEvents({fetchImpl, db, pageSize: 10, maxPages: 1, now: '2026-12-05T10:00:00.000Z'});
+  await fetchSportyBetFootballEvents({fetchImpl, db, pageSize: 10, maxPages: 1, now: '2026-12-05T10:20:00.000Z'});
+  const count = db.prepare('SELECT COUNT(*) AS n FROM api_cache').get().n;
+  assert.equal(count, 1);
+  db.close();
+});

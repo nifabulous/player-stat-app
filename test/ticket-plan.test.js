@@ -75,3 +75,16 @@ test('ticket planning is deterministic and refuses oversized input', () => {
   assert.throws(() => buildTicketPlan(Array.from({length: 101}, (_, index) => leg(String(index)))), /at most 100/);
 });
 
+test('ticket planning deduplicates non-player match markets within the same game', () => {
+  const plan = buildTicketPlan([
+    leg('m1-result-home', {gameId: 'fm-1', playerId: null, market: 'result', side: 'home', edge: 0.14}),
+    leg('m1-result-draw', {gameId: 'fm-1', playerId: null, market: 'result', side: 'draw', edge: 0.08}),
+    leg('m1-total-over', {gameId: 'fm-1', playerId: null, market: 'total25', side: 'over', edge: 0.10}),
+  ]);
+  assert.deepEqual(plan.sameGameMultis, [{
+    gameId: 'fm-1',
+    legs: plan.sameGameMultis[0].legs,
+  }]);
+  assert.deepEqual(plan.sameGameMultis[0].legs.map(item => item.id), ['m1-result-home', 'm1-total-over']);
+});
+

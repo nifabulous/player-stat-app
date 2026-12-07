@@ -145,3 +145,27 @@ test('imports a live SportyBet football page without requiring a saved capture f
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM football_match_odds WHERE bookmaker = 'sportybet'").get().n, 2);
   db.close();
 });
+
+test('skips duplicate scheduler ticks inside the same football capture window via pregame_cycles', async () => {
+  const db = openDb(':memory:');
+  fixture(db, '2026-12-04T13:00:00.000Z');
+  let oddsCalls = 0;
+  let predictionCalls = 0;
+  const first = await runFootballMarketCaptureCycle({
+    db, competition: 'Premier League', season: '2026/27', now: '2026-12-04T11:55:00.000Z',
+    oddsRunner: async () => { oddsCalls++; return {status: 'succeeded', rows: 3}; },
+    availabilityRunner: async () => ({rows: 1}),
+    predictionRunner: options => { predictionCalls++; return {predictions: [{matchId: options.matchIds[0]}]}; },
+  });
+  const second = await runFootballMarketCaptureCycle({
+    db, competition: 'Premier League', season: '2026/27', now: '2026-12-04T12:00:00.000Z',
+    oddsRunner: async () => { oddsCalls++; return {status: 'succeeded', rows: 3}; },
+    availabilityRunner: async () => ({rows: 1}),
+    predictionRunner: options => { predictionCalls++; return {predictions: [{matchId: options.matchIds[0]}]}; },
+  });
+  assert.equal(first.status, 'succeeded');
+  assert.equal(second.status, 'already-processed');
+  assert.equal(oddsCalls, 1);
+  assert.equal(predictionCalls, 1);
+  db.close();
+});

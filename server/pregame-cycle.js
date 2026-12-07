@@ -164,7 +164,7 @@ async function runPregameCycle({
 } = {}) {
   const normalizedSeason = seasonLabel(season);
   const normalizedCaptureWindow = captureWindow === null || captureWindow === undefined ? null : normalizeCaptureWindow(captureWindow);
-  if (normalizedCaptureWindow === 'auto') throw new Error('captureWindow must be t24, t1, or closing');
+  if (normalizedCaptureWindow === 'auto') throw new Error('captureWindow must be t24, t1, t15, or closing');
   const selectedGames = selectPregameGames(db, {sport, season: normalizedSeason, now, leadTimeMinutes, windowMinutes, gameIds});
   const base = {season: normalizedSeason, sport, now, leadTimeMinutes, windowMinutes, captureWindow: normalizedCaptureWindow, captureOnly: Boolean(captureOnly), selectedGames, warnings: []};
   if (!selectedGames.length) return {status: 'no-games', ...base, odds: {status: 'skipped'}, availability: {status: 'skipped'}, lineup: {status: 'skipped'}, prediction: {status: 'skipped'}};
