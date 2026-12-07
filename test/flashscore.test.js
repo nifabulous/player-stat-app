@@ -73,8 +73,13 @@ test('stores Flashscore team and player scores alongside the aggregate snapshot'
   assert.equal(stored.data.matches[0].sourceUrl, 'https://flashscore.example/match');
 });
 
-test('2026/27 snapshot has complete points, ages, and score reconciliation', () => {
-  const snapshot = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'flashscore-nba-2026-27.json'), 'utf8'));
+test('2026/27 snapshot has complete points, ages, and score reconciliation', t => {
+  const snapshotPath = path.join(__dirname, '..', 'data', 'flashscore-nba-2026-27.json');
+  if (!fs.existsSync(snapshotPath)) {
+    t.skip('gitignored data/flashscore-nba-2026-27.json is absent in clean checkout');
+    return;
+  }
+  const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
   const playerIds = new Set(snapshot.matches.flatMap(match => match.lines.map(line => line.playerId)));
   assert.equal(snapshot.matches.length, 257);
   assert.equal(Object.keys(snapshot.ages).length, playerIds.size);
