@@ -11,6 +11,7 @@ const {
   parseArgs,
   parseRepoSlug,
   canonicalJson,
+  normalizeSafeRepoRelPath,
   ensureTrustKeyFile,
   buildCallerAttestedManifest,
   stageReviewWorkspace,
@@ -112,6 +113,25 @@ test('staged local Loopkeeper workspace passes dry-run and real loopkeeper manif
     assert.match(fs.readFileSync(path.join(untrustedRoot, 'diff.patch'), 'utf8'), /const x = 2;/);
     assert.equal(staged.manifest.trusted.policy, 'review-policy.md');
     assert.deepEqual(staged.copiedContext, ['README.md']);
+    assert.match(staged.trustedHashes['review-policy.md'], /^[0-9a-f]{64}$/);
+    assert.match(staged.trustedHashes['README.md'], /^[0-9a-f]{64}$/);
+
+    // Untrusted branch/working-tree tampering with policy/context must not affect trustedRoot.
+    fs.writeFileSync(path.join(repoDir, '.github', 'codex', 'review-policy.md'), '# Tampered\n');
+    fs.writeFileSync(path.join(repoDir, 'README.md'), '# Tampered README\n');
+    const dirTampered = path.join(dir, 'tampered');
+    const tr2 = path.join(dirTampered, 'trusted');
+    const ur2 = path.join(dirTampered, 'untrusted');
+    stageReviewWorkspace({
+      root: repoDir,
+      trustedRoot: tr2,
+      untrustedRoot: ur2,
+      manifestPath: path.join(dirTampered, 'manifest.json'),
+      options: parseArgs(['--base', 'main']),
+      keyInfo,
+    });
+    assert.equal(fs.readFileSync(path.join(tr2, 'README.md'), 'utf8'), '# Sample\n');
+    assert.doesNotMatch(fs.readFileSync(path.join(tr2, 'review-policy.md'), 'utf8'), /Tampered/);
 
     assert.throws(
       () => runLocalReview(['--key-file', keyFile], {LOOPKEEPER_API_KEY: '', LOOPKEEPER_MODEL: ''}),
@@ -135,6 +155,37 @@ assert "point-in-time-integrity" in p.categories
 `, manifestPath, trustedRoot, untrustedRoot, keyFile], {encoding: 'utf8'});
       assert.equal(pyVerify.status, 0, pyVerify.stderr);
     }
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('rejects traversal, non-relative context entries, and symlink blobs in trusted revision', () => {
+  for (const bad of ['../secret.txt', '/etc/passwd', 'docs/../secret.md', 'a\\b.md', 'C:foo.md', './README.md', '']) {
+    assert.throws(() => normalizeSafeRepoRelPath(bad));
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-sec-'));
+  try {
+    const repoDir = tempGitRepo(dir);
+    gitIn(repoDir, ['checkout', 'main']);
+    fs.symlinkSync('README.md', path.join(repoDir, 'link.md'));
+    fs.writeFileSync(path.join(repoDir, '.github', 'codex', 'context-files.txt'), 'link.md\n');
+    gitIn(repoDir, ['add', 'link.md', '.github/codex/context-files.txt']);
+    gitIn(repoDir, ['commit', '-m', 'add symlink context']);
+    gitIn(repoDir, ['checkout', '-b', 'feat/check']);
+    fs.writeFileSync(path.join(repoDir, 'app.js'), 'const x = 3;\n');
+    gitIn(repoDir, ['add', 'app.js']);
+    gitIn(repoDir, ['commit', '-m', 'change on check']);
+
+    const keyInfo = ensureTrustKeyFile(path.join(dir, 'keys.json'));
+    assert.throws(() => stageReviewWorkspace({
+      root: repoDir,
+      trustedRoot: path.join(dir, 'trusted'),
+      untrustedRoot: path.join(dir, 'untrusted'),
+      manifestPath: path.join(dir, 'manifest.json'),
+      options: parseArgs(['--base', 'main', '--committed']),
+      keyInfo,
+    }), /regular non-symlink file blob/);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

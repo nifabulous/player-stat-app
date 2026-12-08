@@ -172,13 +172,77 @@ function resolveBaseRef(root, requestedBase) {
   throw new Error('could not resolve git base revision');
 }
 
-function readContextEntries(root) {
-  const listPath = path.join(root, DEFAULT_CONTEXT_LIST_REL);
-  if (!fs.existsSync(listPath)) return [];
-  return fs.readFileSync(listPath, 'utf8')
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(line => line && !line.startsWith('#'));
+function normalizeSafeRepoRelPath(rawPath) {
+  const rel = String(rawPath || '').trim();
+  if (!rel) throw new Error('trusted path must be non-empty');
+  if (/[\x00-\x1f\x7f\\:]/.test(rel) || rel.startsWith('/')) {
+    throw new Error(`unsafe trusted path: ${rel}`);
+  }
+  const segments = rel.split('/');
+  if (segments.some(seg => seg === '' || seg === '.' || seg === '..')) {
+    throw new Error(`path traversal is not allowed in trusted path: ${rel}`);
+  }
+  const normalized = path.posix.normalize(rel);
+  if (normalized !== rel || normalized.startsWith('../')) {
+    throw new Error(`non-canonical trusted path: ${rel}`);
+  }
+  return normalized;
+}
+
+function readTrustedBlob(root, revision, rawPath, {required = true} = {}) {
+  const relPath = normalizeSafeRepoRelPath(rawPath);
+  const treeLine = execFileSync('git', ['ls-tree', '-z', revision, '--', relPath], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+  });
+  const entry = treeLine.split('\0').find(Boolean);
+  if (!entry) {
+    if (!required) return null;
+    throw new Error(`trusted path not found at ${revision}: ${relPath}`);
+  }
+  const tab = entry.indexOf('\t');
+  const meta = tab >= 0 ? entry.slice(0, tab) : '';
+  const entryPath = tab >= 0 ? entry.slice(tab + 1) : '';
+  const [mode, type, objectSha] = meta.split(/\s+/);
+  if (entryPath !== relPath || type !== 'blob' || (mode !== '100644' && mode !== '100755') || !/^[0-9a-f]{40,64}$/.test(objectSha || '')) {
+    throw new Error(`trusted path must be a regular non-symlink file blob at ${revision}: ${relPath}`);
+  }
+  const content = execFileSync('git', ['cat-file', 'blob', objectSha], {
+    cwd: root,
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  const sha256 = crypto.createHash('sha256').update(content).digest('hex');
+  return {relPath, objectSha, content, sha256};
+}
+
+function readContextEntries(root, revision) {
+  const listBlob = readTrustedBlob(root, revision, DEFAULT_CONTEXT_LIST_REL, {required: false});
+  if (!listBlob) return [];
+  const entries = [];
+  const seen = new Set();
+  for (const rawLine of listBlob.content.toString('utf8').split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const relPath = normalizeSafeRepoRelPath(trimmed);
+    if (!seen.has(relPath)) {
+      seen.add(relPath);
+      entries.push(relPath);
+    }
+  }
+  return entries;
+}
+
+function writeConfinedTrustedFile(trustedRoot, relPath, content) {
+  const safeRel = normalizeSafeRepoRelPath(relPath);
+  const rootResolved = fs.realpathSync(trustedRoot);
+  const dest = path.resolve(rootResolved, safeRel);
+  if (!dest.startsWith(`${rootResolved}${path.sep}`)) {
+    throw new Error(`trusted destination escapes root: ${safeRel}`);
+  }
+  fs.mkdirSync(path.dirname(dest), {recursive: true});
+  fs.writeFileSync(dest, content, {flag: 'wx'});
+  return dest;
 }
 
 function boundUtf8(text, maxBytes) {
@@ -231,18 +295,18 @@ function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, o
   fs.mkdirSync(trustedRoot, {recursive: true});
   fs.mkdirSync(untrustedRoot, {recursive: true});
 
-  const policySrc = path.join(root, DEFAULT_POLICY_REL);
-  if (!fs.existsSync(policySrc)) throw new Error(`review policy not found: ${DEFAULT_POLICY_REL}`);
-  fs.copyFileSync(policySrc, path.join(trustedRoot, 'review-policy.md'));
+  const policyBlob = readTrustedBlob(root, collected.trustedRevision, DEFAULT_POLICY_REL);
+  writeConfinedTrustedFile(trustedRoot, 'review-policy.md', policyBlob.content);
 
   const copiedContext = [];
-  for (const rel of readContextEntries(root)) {
-    const abs = path.join(root, rel);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
-    const dest = path.join(trustedRoot, rel);
-    fs.mkdirSync(path.dirname(dest), {recursive: true});
-    fs.copyFileSync(abs, dest);
-    copiedContext.push(rel);
+  const trustedHashes = {
+    'review-policy.md': policyBlob.sha256,
+  };
+  for (const rel of readContextEntries(root, collected.trustedRevision)) {
+    const blob = readTrustedBlob(root, collected.trustedRevision, rel);
+    writeConfinedTrustedFile(trustedRoot, blob.relPath, blob.content);
+    copiedContext.push(blob.relPath);
+    trustedHashes[blob.relPath] = blob.sha256;
   }
 
   const metadata = {
@@ -252,6 +316,7 @@ function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, o
     branch: collected.branch,
     headSha: collected.headSha,
     trustedRevision: collected.trustedRevision,
+    trustedHashes,
     changedFiles: collected.changedFiles,
     untrackedFiles: collected.untrackedFiles,
     diffTruncated: collected.diffTruncated,
@@ -268,7 +333,7 @@ function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, o
     contextFiles: copiedContext,
   });
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  return {repo, base, collected, copiedContext, manifest};
+  return {repo, base, collected, copiedContext, trustedHashes, manifest};
 }
 
 function summarizeTrailer(trailer) {
@@ -373,6 +438,7 @@ module.exports = {
   parseArgs,
   parseRepoSlug,
   canonicalJson,
+  normalizeSafeRepoRelPath,
   ensureTrustKeyFile,
   buildCallerAttestedManifest,
   stageReviewWorkspace,
