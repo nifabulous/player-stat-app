@@ -48,11 +48,12 @@ function tempGitRepo(dir) {
 }
 
 test('parses local Loopkeeper CLI options and repo remote slugs', () => {
-  const parsed = parseArgs(['--base', 'origin/main', '--staged', '--model=gpt-5-mini', '--fail-on-p1', '--dry-run']);
+  const parsed = parseArgs(['--base', 'origin/main', '--staged', '--model=gpt-5-mini', '--fail-on-p1', '--fail-on-p2', '--dry-run']);
   assert.equal(parsed.base, 'origin/main');
   assert.equal(parsed.mode, 'staged');
   assert.equal(parsed.model, 'gpt-5-mini');
   assert.equal(parsed.failOnP1, true);
+  assert.equal(parsed.failOnP2, true);
   assert.equal(parsed.dryRun, true);
   assert.throws(() => parseArgs(['--base']), /--base requires a value/);
   assert.throws(() => parseArgs(['--max-diff-bytes', '0']), /between 1 and 100000/);
@@ -248,12 +249,57 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     assert.equal(forced.installed, true);
     assert.equal(forced.target, hookTarget);
     const hookBody = fs.readFileSync(hookTarget, 'utf8');
-    assert.match(hookBody, /review:local -- --committed .*--head "\$local_sha" --fail-on-p1/);
+    assert.match(hookBody, /review:local -- --committed .*--head "\$local_sha" "\$GATE_FLAG"/);
+    assert.match(hookBody, /GATE_FLAG="--fail-on-p2"/);
     assert.match(hookBody, /rec\.trustedRevision === process\.argv\[5\]/);
     assert.match(hookBody, /direct pushes to main are blocked/);
     if (process.platform !== 'win32') {
       assert.ok((fs.statSync(hookTarget).mode & 0o111) !== 0);
     }
+
+    // Unrelated repositories without scripts/local-loopkeeper-review.js are skipped safely.
+    const unrelatedRun = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(unrelatedRun.status, 0);
+
+    // Cached review with P2 blocks push unless ALLOW_P2_PUSH=1; P3-only passes.
+    gitIn(repoDir, ['checkout', 'feat/sample']);
+    const featSha = gitIn(repoDir, ['rev-parse', 'HEAD']).trim();
+    const featTree = gitIn(repoDir, ['rev-parse', 'HEAD^{tree}']).trim();
+    const baseMergeSha = gitIn(repoDir, ['merge-base', 'main', 'HEAD']).trim();
+    fs.mkdirSync(path.join(repoDir, 'scripts'), {recursive: true});
+    fs.writeFileSync(path.join(repoDir, 'scripts', 'local-loopkeeper-review.js'), '// stub\n');
+    const reviewCacheDir = path.join(repoDir, 'output', 'loopkeeper');
+    fs.mkdirSync(reviewCacheDir, {recursive: true});
+    const writeReviewCache = counts => fs.writeFileSync(path.join(reviewCacheDir, 'last-review.json'), JSON.stringify({
+      headSha: featSha, treeSha: featTree, baseRef: 'main', trustedRevision: baseMergeSha,
+      mode: 'committed', valid: true, verdict: 'COMMENT', counts,
+    }));
+    writeReviewCache({p1: 0, p2: 1, p3: 0});
+    const p2Fail = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      env: {...process.env, PATH: '/usr/bin:/bin'},
+      encoding: 'utf8',
+    });
+    assert.notEqual(p2Fail.status, 0);
+    const p2Allowed = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      env: {...process.env, ALLOW_P2_PUSH: '1'},
+      encoding: 'utf8',
+    });
+    assert.equal(p2Allowed.status, 0);
+    writeReviewCache({p1: 0, p2: 0, p3: 1});
+    const p3Pass = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(p3Pass.status, 0);
 
     // Re-running without --force still updates a loopkeeper-managed hook cleanly.
     const updated = installPrePushHook({root: repoDir});
@@ -275,17 +321,7 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     });
     assert.equal(bareRun.status, 0);
 
-    // Unrelated repositories without scripts/local-loopkeeper-review.js are skipped safely.
-    const unrelatedRun = spawnSync('bash', [hookTarget], {
-      cwd: repoDir,
-      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
-      encoding: 'utf8',
-    });
-    assert.equal(unrelatedRun.status, 0);
-
     // Deleting remote main is blocked by pre-push-loopkeeper.sh when this project's script exists.
-    fs.mkdirSync(path.join(repoDir, 'scripts'), {recursive: true});
-    fs.writeFileSync(path.join(repoDir, 'scripts', 'local-loopkeeper-review.js'), '// stub\n');
     const hookRun = spawnSync('bash', [hookTarget], {
       cwd: repoDir,
       input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,

@@ -35,6 +35,7 @@ review_passed_for_commit() {
   [[ -n "$expected_merge_base" && -f "$LAST_REVIEW" ]] && node -e "
     const fs = require('node:fs');
     const rec = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+    const allowP2 = process.env.ALLOW_P2_PUSH === '1';
     const ok = rec.headSha === process.argv[2]
       && rec.treeSha === process.argv[3]
       && rec.baseRef === process.argv[4]
@@ -42,7 +43,7 @@ review_passed_for_commit() {
       && rec.mode === 'committed'
       && rec.valid === true
       && rec.verdict !== 'UNKNOWN'
-      && rec.counts && rec.counts.p1 === 0;
+      && rec.counts && rec.counts.p1 === 0 && (allowP2 || rec.counts.p2 === 0);
     process.exit(ok ? 0 : 1);
   " "$LAST_REVIEW" "$sha" "$tree_sha" "$expected_base_ref" "$expected_merge_base" 2>/dev/null
 }
@@ -69,7 +70,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   echo "pre-push: running local Loopkeeper review for ${local_sha:0:7}..."
   BASE_ARGS=()
   if [[ -n "$EXPECTED_BASE_REF" ]]; then BASE_ARGS=(--base "$EXPECTED_BASE_REF"); fi
-  npm --prefix "$ROOT_DIR" run review:local -- --committed "${BASE_ARGS[@]}" --head "$local_sha" --fail-on-p1
+  GATE_FLAG="--fail-on-p2"
+  if [[ "${ALLOW_P2_PUSH:-0}" == "1" ]]; then GATE_FLAG="--fail-on-p1"; fi
+  npm --prefix "$ROOT_DIR" run review:local -- --committed "${BASE_ARGS[@]}" --head "$local_sha" "$GATE_FLAG"
   if ! review_passed_for_commit "$local_sha" "$TREE_SHA" "$EXPECTED_BASE_REF" "$EXPECTED_MERGE_BASE"; then
     echo "pre-push: local Loopkeeper review did not record a passing result for ${local_sha:0:7} against ${EXPECTED_BASE_REF:-base}." >&2
     exit 1

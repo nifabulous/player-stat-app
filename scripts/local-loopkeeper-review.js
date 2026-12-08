@@ -29,6 +29,7 @@ function parseArgs(argv = []) {
     maxDiffBytes: DEFAULT_MAX_DIFF_BYTES,
     dryRun: false,
     failOnP1: false,
+    failOnP2: false,
     json: false,
     help: false,
   };
@@ -37,6 +38,7 @@ function parseArgs(argv = []) {
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--fail-on-p1') options.failOnP1 = true;
+    else if (arg === '--fail-on-p2') options.failOnP2 = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--staged') options.mode = 'staged';
     else if (arg === '--committed') options.mode = 'committed';
@@ -392,7 +394,7 @@ function summarizeTrailer(trailer, reviewMd = '') {
 function runLocalReview(argv = process.argv.slice(2), env = process.env, log = console.log) {
   const options = parseArgs(argv);
   if (options.help) {
-    log('Usage: npm run review:local -- [--base main] [--head REV] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--dry-run] [--json]');
+    log('Usage: npm run review:local -- [--base main] [--head REV] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--fail-on-p2] [--dry-run] [--json]');
     return {help: true};
   }
   loadDotEnv(path.join(ROOT, '.env'));
@@ -478,7 +480,9 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
       log(reviewMd);
       log(`\nArtifacts written to ${options.outputDir} (status: ${trailer.status}, P1: ${summary.counts.p1}, P2: ${summary.counts.p2}, P3: ${summary.counts.p3})`);
     }
-    if (options.failOnP1 && summary.counts.p1 > 0) process.exitCode = 2;
+    if ((options.failOnP1 && summary.counts.p1 > 0) || (options.failOnP2 && (summary.counts.p1 > 0 || summary.counts.p2 > 0))) {
+      process.exitCode = 2;
+    }
     return {reviewPath, trailerPath, trailer, summary};
   } finally {
     fs.rmSync(workDir, {recursive: true, force: true});
