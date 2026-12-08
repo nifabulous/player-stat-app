@@ -9,6 +9,24 @@ const ROOT = path.resolve(__dirname, '..');
 const SOURCE_HOOK = path.join(__dirname, 'pre-push-loopkeeper.sh');
 const MANAGED_MARKER = '# loopkeeper-managed-pre-push';
 
+function isDisabledHooksSentinel(rawPath) {
+  const value = String(rawPath || '').trim();
+  return value === '/dev/null' || value.toUpperCase() === 'NUL';
+}
+
+function readConfiguredHooksPath(root, expandTilde = false) {
+  try {
+    const args = expandTilde ? ['config', '--path', '--get', 'core.hooksPath'] : ['config', '--get', 'core.hooksPath'];
+    return execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
 function resolveActiveHooksDir(root) {
   try {
     const inside = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
@@ -17,31 +35,30 @@ function resolveActiveHooksDir(root) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     if (inside !== 'true') return null;
-    try {
-      const configured = execFileSync('git', ['config', '--path', '--get', 'core.hooksPath'], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim();
-      if (configured) return path.resolve(root, configured);
-    } catch {}
+    const rawConfigured = readConfiguredHooksPath(root, false);
+    if (rawConfigured) {
+      if (isDisabledHooksSentinel(rawConfigured)) return null;
+      const expanded = readConfiguredHooksPath(root, true) || rawConfigured;
+      return isDisabledHooksSentinel(expanded) ? null : path.resolve(root, expanded);
+    }
     const rawHooksDir = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    return rawHooksDir ? path.resolve(root, rawHooksDir) : null;
+    return rawHooksDir && !isDisabledHooksSentinel(rawHooksDir) ? path.resolve(root, rawHooksDir) : null;
   } catch {
     return null;
   }
 }
 
 function installPrePushHook({root = ROOT, force = false} = {}) {
+  const rawConfigured = readConfiguredHooksPath(root, false);
+  if (isDisabledHooksSentinel(rawConfigured)) {
+    return {installed: false, reason: `git hooks disabled (${rawConfigured})`};
+  }
   const hooksDir = resolveActiveHooksDir(root);
   if (!hooksDir) return {installed: false, reason: 'not a git repository'};
-  if (hooksDir === '/dev/null' || hooksDir.toUpperCase() === 'NUL') {
-    return {installed: false, reason: `git hooks disabled (${hooksDir})`};
-  }
   if (fs.existsSync(hooksDir) && !fs.statSync(hooksDir).isDirectory()) {
     return {installed: false, reason: `git hooks path is not a directory (${hooksDir})`};
   }
