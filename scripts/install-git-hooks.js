@@ -14,9 +14,12 @@ function isDisabledHooksSentinel(rawPath) {
   return value === '/dev/null' || value.toUpperCase() === 'NUL';
 }
 
-function readConfiguredHooksPath(root, expandTilde = false) {
+function readConfiguredHooksPath(root, {expandTilde = false, localOnly = false} = {}) {
   try {
-    const args = expandTilde ? ['config', '--path', '--get', 'core.hooksPath'] : ['config', '--get', 'core.hooksPath'];
+    const args = ['config'];
+    if (localOnly) args.push('--local');
+    if (expandTilde) args.push('--path');
+    args.push('--get', 'core.hooksPath');
     return execFileSync('git', args, {
       cwd: root,
       encoding: 'utf8',
@@ -27,7 +30,7 @@ function readConfiguredHooksPath(root, expandTilde = false) {
   }
 }
 
-function resolveActiveHooksDir(root) {
+function resolveActiveHooksDir(root, {allowGlobal = false} = {}) {
   try {
     const inside = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
       cwd: root,
@@ -35,10 +38,15 @@ function resolveActiveHooksDir(root) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     if (inside !== 'true') return null;
-    const rawConfigured = readConfiguredHooksPath(root, false);
+    const localConfigured = readConfiguredHooksPath(root, {localOnly: true});
+    const effectiveConfigured = readConfiguredHooksPath(root, {localOnly: false});
+    if (effectiveConfigured && !localConfigured && !allowGlobal) {
+      return null;
+    }
+    const rawConfigured = localConfigured || effectiveConfigured;
     if (rawConfigured) {
       if (isDisabledHooksSentinel(rawConfigured)) return null;
-      const expanded = readConfiguredHooksPath(root, true) || rawConfigured;
+      const expanded = readConfiguredHooksPath(root, {expandTilde: true, localOnly: Boolean(localConfigured)}) || rawConfigured;
       return isDisabledHooksSentinel(expanded) ? null : path.resolve(root, expanded);
     }
     const rawHooksDir = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], {
@@ -52,12 +60,19 @@ function resolveActiveHooksDir(root) {
   }
 }
 
-function installPrePushHook({root = ROOT, force = false} = {}) {
-  const rawConfigured = readConfiguredHooksPath(root, false);
-  if (isDisabledHooksSentinel(rawConfigured)) {
-    return {installed: false, reason: `git hooks disabled (${rawConfigured})`};
+function installPrePushHook({root = ROOT, force = false, allowGlobal = false} = {}) {
+  const localConfigured = readConfiguredHooksPath(root, {localOnly: true});
+  const effectiveConfigured = readConfiguredHooksPath(root, {localOnly: false});
+  if (isDisabledHooksSentinel(effectiveConfigured)) {
+    return {installed: false, reason: `git hooks disabled (${effectiveConfigured})`};
   }
-  const hooksDir = resolveActiveHooksDir(root);
+  if (effectiveConfigured && !localConfigured && !allowGlobal) {
+    return {
+      installed: false,
+      reason: 'global/system core.hooksPath detected; skipping automatic install (pass --allow-global-hooks to opt in)',
+    };
+  }
+  const hooksDir = resolveActiveHooksDir(root, {allowGlobal});
   if (!hooksDir) return {installed: false, reason: 'not a git repository'};
   if (fs.existsSync(hooksDir) && !fs.statSync(hooksDir).isDirectory()) {
     return {installed: false, reason: `git hooks path is not a directory (${hooksDir})`};
@@ -85,7 +100,8 @@ function installPrePushHook({root = ROOT, force = false} = {}) {
 
 if (require.main === module) {
   const force = process.argv.includes('--force');
-  const result = installPrePushHook({force});
+  const allowGlobal = process.argv.includes('--allow-global-hooks');
+  const result = installPrePushHook({force, allowGlobal});
   console.log(JSON.stringify(result));
 }
 

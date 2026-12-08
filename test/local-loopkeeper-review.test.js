@@ -265,7 +265,17 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     assert.equal(disabled.installed, false);
     assert.match(disabled.reason, /disabled|not a directory/);
 
-    // Deleting remote main is blocked by pre-push-loopkeeper.sh even with zero local SHA.
+    // Unrelated repositories without scripts/local-loopkeeper-review.js are skipped safely.
+    const unrelatedRun = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(unrelatedRun.status, 0);
+
+    // Deleting remote main is blocked by pre-push-loopkeeper.sh when this project's script exists.
+    fs.mkdirSync(path.join(repoDir, 'scripts'), {recursive: true});
+    fs.writeFileSync(path.join(repoDir, 'scripts', 'local-loopkeeper-review.js'), '// stub\n');
     const hookRun = spawnSync('bash', [hookTarget], {
       cwd: repoDir,
       input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
@@ -273,6 +283,24 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     });
     assert.equal(hookRun.status, 1);
     assert.match(hookRun.stderr, /direct pushes to main are blocked/);
+
+    // Global core.hooksPath is skipped unless allowGlobal is explicitly enabled.
+    gitIn(repoDir, ['config', '--unset', 'core.hooksPath']);
+    const globalGitCfg = path.join(dir, 'global.gitconfig');
+    const globalHooksDir = path.join(dir, 'global-hooks');
+    fs.mkdirSync(globalHooksDir, {recursive: true});
+    fs.writeFileSync(globalGitCfg, `[core]\n\thooksPath = ${globalHooksDir}\n`);
+    const prevGlobalCfg = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalGitCfg;
+    try {
+      const skippedGlobal = installPrePushHook({root: repoDir});
+      assert.equal(skippedGlobal.installed, false);
+      assert.match(skippedGlobal.reason, /global\/system core\.hooksPath/);
+      assert.equal(fs.existsSync(path.join(globalHooksDir, 'pre-push')), false);
+    } finally {
+      if (prevGlobalCfg === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = prevGlobalCfg;
+    }
 
     // Non-checked-out commit diff via --head works in --committed mode.
     gitIn(repoDir, ['checkout', 'main']);

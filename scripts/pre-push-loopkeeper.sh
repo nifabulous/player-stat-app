@@ -7,6 +7,9 @@ if [[ "${SKIP_LOOPKEEPER_PRE_PUSH:-0}" == "1" ]]; then
 fi
 
 ROOT_DIR="$(git rev-parse --show-toplevel)"
+if [[ ! -f "${ROOT_DIR}/scripts/local-loopkeeper-review.js" ]]; then
+  exit 0
+fi
 LAST_REVIEW="${ROOT_DIR}/output/loopkeeper/last-review.json"
 
 expected_base_for_commit() {
