@@ -12,6 +12,7 @@ const {
   parseRepoSlug,
   canonicalJson,
   normalizeSafeRepoRelPath,
+  boundUtf8,
   ensureTrustKeyFile,
   buildCallerAttestedManifest,
   stageReviewWorkspace,
@@ -191,7 +192,25 @@ test('rejects traversal, non-relative context entries, and symlink blobs in trus
   }
 });
 
-test('summarizeTrailer tallies P1/P2/P3 and resolution state cleanly', () => {
+test('boundUtf8 never exceeds tiny byte caps including the truncation notice', () => {
+  for (const cap of [1, 5, 16, 40]) {
+    const res = boundUtf8('a'.repeat(100), cap);
+    assert.equal(res.truncated, true);
+    assert.ok(Buffer.byteLength(res.text, 'utf8') <= cap);
+  }
+  const exact = boundUtf8('hello', 10);
+  assert.equal(exact.truncated, false);
+  assert.equal(exact.text, 'hello');
+});
+
+test('summarizeTrailer reads embedded loopkeeper-verdict comments and fallback trailer payloads', () => {
+  const fromReviewMd = summarizeTrailer(
+    {status: 'complete', valid: true},
+    '# Review\n\n<!-- loopkeeper-verdict: {"findings":[{"sev":"P3","state":"NEW"}],"schema":2,"verdict":"COMMENT"} -->\n',
+  );
+  assert.equal(fromReviewMd.verdict, 'COMMENT');
+  assert.deepEqual(fromReviewMd.counts, {p1: 0, p2: 0, p3: 1, newOrOpen: 1, resolved: 0});
+
   const summary = summarizeTrailer({
     trailer: {
       verdict: 'COMMENT',
