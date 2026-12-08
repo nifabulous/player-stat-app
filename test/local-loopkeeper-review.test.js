@@ -259,6 +259,12 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     const updated = installPrePushHook({root: repoDir});
     assert.equal(updated.installed, true);
 
+    // Disabled core.hooksPath=/dev/null returns gracefully without throwing.
+    gitIn(repoDir, ['config', 'core.hooksPath', '/dev/null']);
+    const disabled = installPrePushHook({root: repoDir});
+    assert.equal(disabled.installed, false);
+    assert.match(disabled.reason, /disabled|not a directory/);
+
     // Non-checked-out commit diff via --head works in --committed mode.
     gitIn(repoDir, ['checkout', 'main']);
     const stagedBranch = stageReviewWorkspace({

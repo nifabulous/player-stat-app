@@ -39,6 +39,12 @@ function resolveActiveHooksDir(root) {
 function installPrePushHook({root = ROOT, force = false} = {}) {
   const hooksDir = resolveActiveHooksDir(root);
   if (!hooksDir) return {installed: false, reason: 'not a git repository'};
+  if (hooksDir === '/dev/null' || hooksDir.toUpperCase() === 'NUL') {
+    return {installed: false, reason: `git hooks disabled (${hooksDir})`};
+  }
+  if (fs.existsSync(hooksDir) && !fs.statSync(hooksDir).isDirectory()) {
+    return {installed: false, reason: `git hooks path is not a directory (${hooksDir})`};
+  }
 
   fs.mkdirSync(hooksDir, {recursive: true});
   const target = path.join(hooksDir, 'pre-push');
