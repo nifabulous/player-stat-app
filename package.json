@@ -44,6 +44,7 @@
     "validate-ml-data": "python3 ml/validate_training_data.py",
     "validate-football-replay": "python3 ml/validate_football_replay.py",
     "architecture:check": "node scripts/check-architecture.js",
+    "review:local": "node --disable-warning=ExperimentalWarning scripts/local-loopkeeper-review.js",
     "storage:report": "node scripts/storage-report.js",
     "storage:retention:dry-run": "node scripts/storage-retention.js",
     "storage:slim:dry-run": "node --disable-warning=ExperimentalWarning scripts/db-slim.js --dry-run",

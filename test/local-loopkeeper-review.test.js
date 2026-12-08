@@ -1,0 +1,156 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {execFileSync, spawnSync} = require('node:child_process');
+
+const {
+  parseArgs,
+  parseRepoSlug,
+  canonicalJson,
+  ensureTrustKeyFile,
+  buildCallerAttestedManifest,
+  stageReviewWorkspace,
+  summarizeTrailer,
+  runLocalReview,
+} = require('../scripts/local-loopkeeper-review');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function gitIn(cwd, args) {
+  return execFileSync('git', args, {cwd, encoding: 'utf8'});
+}
+
+function tempGitRepo(dir) {
+  const repoDir = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repoDir, '.github', 'codex'), {recursive: true});
+  gitIn(repoDir, ['init', '-b', 'main']);
+  gitIn(repoDir, ['config', 'user.email', 'test@example.com']);
+  gitIn(repoDir, ['config', 'user.name', 'Test User']);
+  gitIn(repoDir, ['remote', 'add', 'origin', 'https://github.com/nifabulous/player-stat-app.git']);
+  fs.copyFileSync(path.join(ROOT, '.github', 'codex', 'review-policy.md'), path.join(repoDir, '.github', 'codex', 'review-policy.md'));
+  fs.writeFileSync(path.join(repoDir, '.github', 'codex', 'context-files.txt'), 'README.md\n');
+  fs.writeFileSync(path.join(repoDir, 'README.md'), '# Sample\n');
+  fs.writeFileSync(path.join(repoDir, 'app.js'), 'const x = 1;\n');
+  gitIn(repoDir, ['add', '.']);
+  gitIn(repoDir, ['commit', '-m', 'base']);
+  gitIn(repoDir, ['checkout', '-b', 'feat/sample']);
+  fs.writeFileSync(path.join(repoDir, 'app.js'), 'const x = 2;\n');
+  gitIn(repoDir, ['add', 'app.js']);
+  gitIn(repoDir, ['commit', '-m', 'change']);
+  return repoDir;
+}
+
+test('parses local Loopkeeper CLI options and repo remote slugs', () => {
+  const parsed = parseArgs(['--base', 'origin/main', '--staged', '--model=gpt-5-mini', '--fail-on-p1', '--dry-run']);
+  assert.equal(parsed.base, 'origin/main');
+  assert.equal(parsed.mode, 'staged');
+  assert.equal(parsed.model, 'gpt-5-mini');
+  assert.equal(parsed.failOnP1, true);
+  assert.equal(parsed.dryRun, true);
+  assert.throws(() => parseArgs(['--base']), /--base requires a value/);
+  assert.throws(() => parseArgs(['--max-diff-bytes', '0']), /between 1 and 100000/);
+
+  assert.equal(parseRepoSlug('https://github.com/nifabulous/player-stat-app.git'), 'nifabulous/player-stat-app');
+  assert.equal(parseRepoSlug('git@github.com:nifabulous/player-stat-app.git'), 'nifabulous/player-stat-app');
+  assert.equal(parseRepoSlug(''), 'local/player-stat-app');
+});
+
+test('canonicalJson sorts nested keys deterministically and builds a verifiable caller-attested manifest', () => {
+  assert.equal(canonicalJson({b: 1, a: {d: 'é', c: 2}}), '{"a":{"c":2,"d":"\\u00e9"},"b":1}');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-test-'));
+  try {
+    const keyFile = path.join(dir, 'keys.json');
+    const keyInfo = ensureTrustKeyFile(keyFile);
+    assert.equal(keyInfo.secret.length, 32);
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(keyFile).mode & 0o077, 0);
+    }
+
+    const manifest = buildCallerAttestedManifest({
+      repo: 'nifabulous/player-stat-app',
+      headSha: 'a'.repeat(40),
+      trustedRevision: 'b'.repeat(40),
+      keyId: keyInfo.keyId,
+      secret: keyInfo.secret,
+      contextFiles: ['README.md'],
+    });
+    assert.equal(manifest.trust.mode, 'caller-attested');
+    assert.equal(manifest.trust.verification.method, 'hmac-sha256');
+    assert.match(manifest.trust.verification.record.manifest_sha256, /^[0-9a-f]{64}$/);
+    assert.match(manifest.trust.verification.record.signature, /^[0-9a-f]{64}$/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('staged local Loopkeeper workspace passes dry-run and real loopkeeper manifest/attestation checks when installed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-stage-'));
+  try {
+    const repoDir = tempGitRepo(dir);
+    const keyFile = path.join(dir, 'keys.json');
+    const keyInfo = ensureTrustKeyFile(keyFile);
+    const trustedRoot = path.join(dir, 'trusted');
+    const untrustedRoot = path.join(dir, 'untrusted');
+    const manifestPath = path.join(dir, 'manifest.json');
+
+    const staged = stageReviewWorkspace({
+      root: repoDir,
+      trustedRoot,
+      untrustedRoot,
+      manifestPath,
+      options: parseArgs(['--base', 'main', '--committed']),
+      keyInfo,
+    });
+    assert.equal(fs.existsSync(path.join(trustedRoot, 'review-policy.md')), true);
+    assert.equal(fs.existsSync(path.join(trustedRoot, 'README.md')), true);
+    assert.equal(fs.existsSync(path.join(untrustedRoot, 'metadata.json')), true);
+    assert.equal(fs.existsSync(path.join(untrustedRoot, 'diff.patch')), true);
+    assert.match(fs.readFileSync(path.join(untrustedRoot, 'diff.patch'), 'utf8'), /const x = 2;/);
+    assert.equal(staged.manifest.trusted.policy, 'review-policy.md');
+    assert.deepEqual(staged.copiedContext, ['README.md']);
+
+    assert.throws(
+      () => runLocalReview(['--key-file', keyFile], {LOOPKEEPER_API_KEY: '', LOOPKEEPER_MODEL: ''}),
+      /LOOPKEEPER_API_KEY must be set/,
+    );
+
+    const lkBin = spawnSync('which', ['loopkeeper'], {encoding: 'utf8'});
+    if (lkBin.status === 0) {
+      const pyVerify = spawnSync(fs.realpathSync(lkBin.stdout.trim()).replace(/\/loopkeeper$/, '/python'), ['-c', `
+import json, sys
+from pathlib import Path
+from loopkeeper.manifest import load_manifest
+from loopkeeper.attestation import AttestationVerifier
+from loopkeeper.cli import _load_trusted_policy
+m_path, tr, ur, kf = [Path(p) for p in sys.argv[1:5]]
+m = load_manifest(m_path, tr, ur)
+AttestationVerifier().verify(m["trust"]["verification"]["record"], m, kf)
+p = _load_trusted_policy(m, tr)
+assert p.display_name == "Player Stat Lab review policy"
+assert "point-in-time-integrity" in p.categories
+`, manifestPath, trustedRoot, untrustedRoot, keyFile], {encoding: 'utf8'});
+      assert.equal(pyVerify.status, 0, pyVerify.stderr);
+    }
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('summarizeTrailer tallies P1/P2/P3 and resolution state cleanly', () => {
+  const summary = summarizeTrailer({
+    trailer: {
+      verdict: 'COMMENT',
+      findings: [
+        {sev: 'P1', state: 'NEW'},
+        {sev: 'P2', state: 'OPEN'},
+        {sev: 'P1', state: 'RESOLVED'},
+      ],
+    },
+  });
+  assert.equal(summary.verdict, 'COMMENT');
+  assert.deepEqual(summary.counts, {p1: 2, p2: 1, p3: 0, newOrOpen: 2, resolved: 1});
+});
