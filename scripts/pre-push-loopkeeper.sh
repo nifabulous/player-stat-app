@@ -16,7 +16,7 @@ expected_base_for_commit() {
     if git rev-parse --verify --quiet "$candidate" >/dev/null; then
       local merge_base
       merge_base="$(git merge-base "$candidate" "$sha" 2>/dev/null || true)"
-      if [[ -n "$merge_base" ]]; then
+      if [[ -n "$merge_base" && "$merge_base" != "$sha" ]]; then
         printf '%s\t%s\n' "$candidate" "$merge_base"
         return 0
       fi
@@ -49,7 +49,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -n "${local_ref:-}" ]] || continue
   [[ "$local_sha" != "$ZERO_SHA" ]] || continue
   if [[ "$local_ref" == "refs/heads/main" || "$remote_ref" == "refs/heads/main" ]]; then
-    continue
+    if [[ "${ALLOW_MAIN_PUSH:-0}" != "1" ]]; then
+      echo "pre-push: direct pushes to main are blocked; push a feature branch and open a PR (set ALLOW_MAIN_PUSH=1 to override)." >&2
+      exit 1
+    fi
   fi
   TREE_SHA="$(git rev-parse "${local_sha}^{tree}")"
   BASE_INFO="$(expected_base_for_commit "$local_sha" || true)"

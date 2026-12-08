@@ -250,6 +250,7 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     const hookBody = fs.readFileSync(hookTarget, 'utf8');
     assert.match(hookBody, /review:local -- --committed .*--head "\$local_sha" --fail-on-p1/);
     assert.match(hookBody, /rec\.trustedRevision === process\.argv\[5\]/);
+    assert.match(hookBody, /direct pushes to main are blocked/);
     if (process.platform !== 'win32') {
       assert.ok((fs.statSync(hookTarget).mode & 0o111) !== 0);
     }
