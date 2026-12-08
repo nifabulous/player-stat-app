@@ -15,7 +15,8 @@ const DEFAULT_POLICY_REL = '.github/codex/review-policy.md';
 const DEFAULT_CONTEXT_LIST_REL = '.github/codex/context-files.txt';
 const DEFAULT_MAX_DIFF_BYTES = 80_000;
 const DEFAULT_MAX_INPUT_BYTES = 120_000;
-const DEFAULT_MAX_OUTPUT_BYTES = 32_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 50_000;
+const DEFAULT_MAX_OUTPUT_TOKENS = '32000';
 
 function parseArgs(argv = []) {
   const options = {
@@ -245,13 +246,23 @@ function writeConfinedTrustedFile(trustedRoot, relPath, content) {
   return dest;
 }
 
+function sliceUtf8ToBytes(text, maxBytes) {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString('utf8');
+}
+
 function boundUtf8(text, maxBytes) {
   const buf = Buffer.from(text, 'utf8');
   if (buf.length <= maxBytes) return {text, truncated: false};
   const notice = '\n\n[truncated local diff at byte cap]\n';
-  const sliceLen = Math.max(0, maxBytes - Buffer.byteLength(notice, 'utf8'));
-  let sliced = buf.subarray(0, sliceLen).toString('utf8');
-  while (Buffer.byteLength(sliced, 'utf8') > sliceLen) sliced = sliced.slice(0, -1);
+  const noticeBytes = Buffer.byteLength(notice, 'utf8');
+  if (maxBytes <= noticeBytes) {
+    return {text: sliceUtf8ToBytes(notice.trimStart(), maxBytes), truncated: true};
+  }
+  const sliced = sliceUtf8ToBytes(text, maxBytes - noticeBytes);
   return {text: `${sliced}${notice}`, truncated: true};
 }
 
@@ -336,9 +347,22 @@ function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, o
   return {repo, base, collected, copiedContext, trustedHashes, manifest};
 }
 
-function summarizeTrailer(trailer) {
-  const findings = trailer?.trailer?.findings || trailer?.findings || [];
-  const verdict = trailer?.trailer?.verdict || trailer?.verdict || 'UNKNOWN';
+function parseVerdictComment(reviewMd) {
+  const matches = [...String(reviewMd || '').matchAll(/<!--\s*loopkeeper-verdict:\s*(\{[\s\S]*?\})\s*-->/g)];
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    try {
+      const parsed = JSON.parse(matches[i][1]);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+  }
+  return null;
+}
+
+function summarizeTrailer(trailer, reviewMd = '') {
+  const embedded = parseVerdictComment(reviewMd);
+  const source = embedded || trailer?.trailer || trailer || {};
+  const findings = Array.isArray(source.findings) ? source.findings : [];
+  const verdict = source.verdict || 'UNKNOWN';
   const counts = {p1: 0, p2: 0, p3: 0, newOrOpen: 0, resolved: 0};
   for (const f of findings) {
     const sev = String(f.sev || '').toLowerCase();
@@ -360,6 +384,8 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
   loadDotEnv(path.join(ROOT, '.env'));
   const mergedEnv = {...process.env, ...env};
   if (options.model) mergedEnv.LOOPKEEPER_MODEL = options.model;
+  if (!mergedEnv.LOOPKEEPER_MAX_OUTPUT_TOKENS) mergedEnv.LOOPKEEPER_MAX_OUTPUT_TOKENS = DEFAULT_MAX_OUTPUT_TOKENS;
+  if (!mergedEnv.LOOPKEEPER_MAX_OUTPUT_BYTES) mergedEnv.LOOPKEEPER_MAX_OUTPUT_BYTES = String(DEFAULT_MAX_OUTPUT_BYTES);
 
   if (!options.dryRun) {
     if (!mergedEnv.LOOPKEEPER_API_KEY) throw new Error('LOOPKEEPER_API_KEY must be set in environment or .env');
@@ -403,14 +429,18 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
     ], {env: mergedEnv, encoding: 'utf8'});
 
     if (proc.status !== 0) {
-      throw new Error(`loopkeeper review exited with ${proc.status}: ${(proc.stderr || proc.stdout || '').trim()}`);
+      const detail = (proc.stderr || proc.stdout || '').trim();
+      const hint = !detail && proc.status === 3
+        ? ' (transport failure; check API connectivity, LOOPKEEPER_MODEL, or raise LOOPKEEPER_MAX_OUTPUT_TOKENS)'
+        : '';
+      throw new Error(`loopkeeper review exited with ${proc.status}${detail ? `: ${detail}` : hint}`);
     }
 
     const reviewPath = path.join(options.outputDir, 'review.md');
     const trailerPath = path.join(options.outputDir, 'trailer.json');
     const reviewMd = fs.readFileSync(reviewPath, 'utf8');
     const trailer = JSON.parse(fs.readFileSync(trailerPath, 'utf8'));
-    const summary = summarizeTrailer(trailer);
+    const summary = summarizeTrailer(trailer, reviewMd);
 
     if (options.json) {
       log(JSON.stringify({reviewPath, trailerPath, status: trailer.status, ...summary}, null, 2));
@@ -439,6 +469,7 @@ module.exports = {
   parseRepoSlug,
   canonicalJson,
   normalizeSafeRepoRelPath,
+  boundUtf8,
   ensureTrustKeyFile,
   buildCallerAttestedManifest,
   stageReviewWorkspace,
