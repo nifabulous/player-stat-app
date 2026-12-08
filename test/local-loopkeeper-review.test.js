@@ -265,6 +265,16 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     assert.equal(disabled.installed, false);
     assert.match(disabled.reason, /disabled|not a directory/);
 
+    // Bare repositories without a working tree are skipped safely.
+    const bareDir = path.join(dir, 'bare.git');
+    gitIn(dir, ['init', '--bare', bareDir]);
+    const bareRun = spawnSync('bash', [hookTarget], {
+      cwd: bareDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(bareRun.status, 0);
+
     // Unrelated repositories without scripts/local-loopkeeper-review.js are skipped safely.
     const unrelatedRun = spawnSync('bash', [hookTarget], {
       cwd: repoDir,
