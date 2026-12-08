@@ -302,8 +302,10 @@ function parseFlashscoreLineups(settingsPayload) {
     if (!sourcePlayerId || !sourceTeamId || !role || seen.has(String(sourcePlayerId))) continue;
     seen.add(String(sourcePlayerId));
     lineups.push({
-      sourcePlayerId: String(sourcePlayerId), sourceTeamId: String(sourceTeamId),
-      name: String(participant.name || participant.shortDisplayName || player.name || '').trim(), role,
+      sourcePlayerId: stablePlayerId(sourcePlayerId),
+      sourceTeamId: stableTeamId(sourceTeamId),
+      name: String(participant.name || participant.shortDisplayName || player.name || '').trim(),
+      role,
     });
   }
   return lineups;
