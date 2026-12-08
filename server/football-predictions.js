@@ -18,21 +18,25 @@ const DEFAULT_ODDS_MAX_AGE_HOURS = 36;
 function loadTeamStatsByMatch(db, matchIds) {
   const map = new Map();
   if (!matchIds.length) return map;
-  const rows = db.prepare(`SELECT match_id AS matchId, team_id AS teamId, corners, yellow_cards AS yellowCards,
-      red_cards AS redCards, xg
-    FROM football_match_team_stats
-    WHERE match_id IN (${matchIds.map(() => '?').join(',')})
-    ORDER BY CASE source WHEN 'flashscore' THEN 0 WHEN 'football-data.co.uk' THEN 1 WHEN 'fbref' THEN 2 ELSE 3 END, source`)
-    .all(...matchIds);
-  for (const row of rows) {
-    const key = `${row.matchId}|${row.teamId}`;
-    const existing = map.get(key) || {corners: null, cards: null, xg: null};
-    if (existing.corners === null && row.corners !== null && row.corners !== undefined) existing.corners = Number(row.corners);
-    if (existing.cards === null && row.yellowCards !== null && row.yellowCards !== undefined) {
-      existing.cards = Number(row.yellowCards) + Number(row.redCards ?? 0);
+  const chunkSize = 400;
+  for (let offset = 0; offset < matchIds.length; offset += chunkSize) {
+    const chunk = matchIds.slice(offset, offset + chunkSize);
+    const rows = db.prepare(`SELECT match_id AS matchId, team_id AS teamId, corners, yellow_cards AS yellowCards,
+        red_cards AS redCards, xg
+      FROM football_match_team_stats
+      WHERE match_id IN (${chunk.map(() => '?').join(',')})
+      ORDER BY CASE source WHEN 'flashscore' THEN 0 WHEN 'football-data.co.uk' THEN 1 WHEN 'fbref' THEN 2 ELSE 3 END, source`)
+      .all(...chunk);
+    for (const row of rows) {
+      const key = `${row.matchId}|${row.teamId}`;
+      const existing = map.get(key) || {corners: null, cards: null, xg: null};
+      if (existing.corners === null && row.corners !== null && row.corners !== undefined) existing.corners = Number(row.corners);
+      if (existing.cards === null && row.yellowCards !== null && row.yellowCards !== undefined) {
+        existing.cards = Number(row.yellowCards) + Number(row.redCards ?? 0);
+      }
+      if (existing.xg === null && row.xg !== null && row.xg !== undefined) existing.xg = Number(row.xg);
+      map.set(key, existing);
     }
-    if (existing.xg === null && row.xg !== null && row.xg !== undefined) existing.xg = Number(row.xg);
-    map.set(key, existing);
   }
   return map;
 }
@@ -165,7 +169,8 @@ function loadCupContext(db, {competition, season, cutoff, teamIds = null}) {
   const allDomRows = db.prepare(`SELECT m.id, s.competition_id AS compId, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
       m.status, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.home_score AS homeScore, m.away_score AS awayScore
     FROM football_matches m JOIN football_seasons s ON s.id = m.season_id JOIN football_competitions c ON c.id = s.competition_id
-    WHERE c.kind = 'league' AND s.label IN (${domSeasonLabels.map(() => '?').join(',')}) AND m.status = 'finished'`)
+    WHERE c.kind = 'league' AND s.label IN (${domSeasonLabels.map(() => '?').join(',')}) AND m.status = 'finished'
+    ORDER BY m.match_date ASC, m.kickoff_time ASC, m.id ASC`)
     .all(...domSeasonLabels)
     .filter(row => {
       const t = matchTime(row);
