@@ -44,6 +44,7 @@ test('SportyBet football feed paginates, caches pages, and sends the required pu
   assert.equal(result.events.length, 2);
   assert.equal(result.requests, 2);
   assert.match(requested[0].url, /pcUpcomingEvents/);
+  assert.equal(new URL(requested[0].url).searchParams.has('option'), false);
   assert.equal(requested[0].headers.operid, '2');
   assert.equal(requested[0].headers.countrycode, 'NG');
   assert.match(requested[0].headers.referer, /sportybet\.com\/ng/);
@@ -124,4 +125,33 @@ test('SportyBet matching ignores Youth League and SRL tournaments with identical
     eventId: 'sr:match:unk', startsAt: '2026-12-08T17:45:00.000Z', tournamentName: 'Premier League',
     homeTeam: 'Viking', awayTeam: 'Feyenoord',
   }, games, {competition: 'Unknown Cup'}), null);
+});
+
+test('SportyBet matching resolves European club transliterations and shorthand aliases', () => {
+  const {matchCanonical} = require('../server/providers/stake-football');
+  const pairs = [
+    ['UEFA Champions League', 'Slovan Bratislava', 'Shakhtar Donetsk', 'Slovan Bratislava', 'Shakhtar D', '2026-12-09T17:45:00.000Z'],
+    ['UEFA Champions League', 'Lens', 'Bodo/Glimt', 'Lens', 'Bodoe/Glimt', '2026-12-09T20:00:00.000Z'],
+    ['UEFA Champions League', 'PSV', 'Atl. Madrid', 'PSV Eindhoven', 'Atletico Madrid', '2026-12-09T20:00:00.000Z'],
+    ['UEFA Europa League', 'Lech Poznan (Pol)', 'Ferencváros', 'KKS Lech Poznan', 'Ferencvarosi Budapest', '2026-12-10T20:00:00.000Z'],
+    ['UEFA Europa League', 'Lyon (Fra)', 'Royale Union SG (Bel)', 'Lyon', 'Union Gilloise', '2026-12-10T20:00:00.000Z'],
+    ['UEFA Europa League', 'Levski Sofia (Bul)', 'Lillestrom', 'PFC Levski Sofia', 'Lillestroem SK', '2026-12-10T20:00:00.000Z'],
+    ['UEFA Conference League', 'Hearts (Sco)', 'Borac Banja Luka (Bih)', 'Heart of Midlothian FC', 'FK Borac Banja Luka', '2026-12-10T20:00:00.000Z'],
+  ];
+  for (const [competition, dbHome, dbAway, feedHome, feedAway, kickoff] of pairs) {
+    const matched = matchCanonical({
+      eventId: `ev-${dbHome}`,
+      startsAt: kickoff,
+      tournamentName: competition,
+      homeTeam: feedHome,
+      awayTeam: feedAway,
+    }, [{
+      matchId: `m-${dbHome}`,
+      matchDate: kickoff.slice(0, 10),
+      kickoffTime: kickoff,
+      homeName: dbHome,
+      awayName: dbAway,
+    }], {competition});
+    assert.equal(matched?.matchId, `m-${dbHome}`, `${feedHome} vs ${feedAway}`);
+  }
 });

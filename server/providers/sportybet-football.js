@@ -146,7 +146,7 @@ async function fetchSportyBetFootballEvents({
   for (let pageNum = 1; pageNum <= safeMaxPages; pageNum += 1) {
     const url = endpoint(baseUrl, {
       sportId: 'sr:sport:1', marketId: Array.isArray(marketIds) ? marketIds.join(',') : String(marketIds || DEFAULT_MARKET_IDS.join(',')),
-      pageSize: safePageSize, pageNum, option: 1, timeline, _t: cacheBust,
+      pageSize: safePageSize, pageNum, timeline, _t: cacheBust,
     });
     const result = await fetchPage({fetchImpl, url, headers, db, now});
     if (result.fromCache) cacheHits += 1; else requests += 1;

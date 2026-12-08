@@ -29,6 +29,13 @@ const TEAM_ALIASES = new Map([
   ['kups', 'kuopion palloseura'],
   ['inter escaldes', 'inter club de escaldes'],
   ['st truidense vv', 'st truiden'], ['st truidense', 'st truiden'], ['sint truidense', 'st truiden'],
+  ['shakhtar d', 'shakhtar donetsk'],
+  ['bodoe glimt', 'bodo glimt'],
+  ['atl madrid', 'atletico madrid'],
+  ['ferencvarosi budapest', 'ferencvaros'], ['ferencvarosi', 'ferencvaros'],
+  ['union gilloise', 'royale union sg'], ['union sg', 'royale union sg'],
+  ['lillestroem sk', 'lillestrom'], ['lillestroem', 'lillestrom'],
+  ['heart of midlothian fc', 'hearts'], ['heart of midlothian', 'hearts'],
 ]);
 const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club', 'nk', 'gnk', 'fk', 'sk', 'pfc', 'cs', 'rsc', 'nec', 'de']);
 
