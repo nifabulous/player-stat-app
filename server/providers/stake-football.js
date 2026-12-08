@@ -114,16 +114,33 @@ function canonicalMatches(db, {competition, season}) {
     WHERE s.competition_id = ? AND s.label = ?`).all(competitionKey, normalized.label);
 }
 
+const SHORT_LEAGUE_OVERRIDES = new Map([
+  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league'])],
+  ['premiership', new Set(['scottish-premiership'])],
+  ['super league', new Set(['swiss-super-league', 'chinese-super-league'])],
+  ['bundesliga', new Set(['bundesliga', 'austrian-bundesliga'])],
+  ['serie a', new Set(['serie-a', 'brazilian-serie-a'])],
+]);
+
+function safeCompetitionId(name) {
+  try {
+    return lookupCompetitionId(name);
+  } catch {
+    return null;
+  }
+}
+
 function tournamentCompatible(tournamentName, targetCompetition = null) {
   const label = String(tournamentName || '').trim();
   if (!label) return true;
-  if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves/i.test(label)) return false;
+  if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves|amateur/i.test(label)) return false;
   if (!targetCompetition) return true;
-  try {
-    return lookupCompetitionId(label) === lookupCompetitionId(targetCompetition);
-  } catch {
-    return true;
-  }
+  const targetId = safeCompetitionId(targetCompetition);
+  if (!targetId) return true;
+  const shared = SHORT_LEAGUE_OVERRIDES.get(normalizedName(label));
+  if (shared) return shared.has(targetId);
+  const labelId = safeCompetitionId(label);
+  return labelId ? labelId === targetId : false;
 }
 
 function matchCanonical(match, games, {competition = null} = {}) {

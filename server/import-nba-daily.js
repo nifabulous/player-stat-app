@@ -29,6 +29,7 @@ function parseDailyArgs(argv = []) {
     if (arg === '--dry-run') out.dryRun = true;
     else if (arg === '--positions-only') out.positionsOnly = true;
     else if (arg === '--source') out.source = argv[++index];
+    else if (arg.startsWith('--source=')) out.source = arg.slice('--source='.length);
     else if (arg === '--season') out.season = argv[++index];
     else if (arg === '--date') out.date = argv[++index];
     else if (arg === '--flashscore-capture') out.flashscoreCapture = argv[++index];
@@ -69,7 +70,7 @@ function existingGameSources(db, {provider, season} = {}) {
   return new Map(rows.map(row => [String(row.providerGameId), row]));
 }
 
-async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBALL_SOURCE || 'auto', season = env.PSL_BASKETBALL_SEASON || '2026', date = null, dryRun = false, positionsOnly = false, flashscoreCapture = env.PSL_FLASHSCORE_CAPTURE || null, now = new Date().toISOString(), fetchImpl = globalThis.fetch, apiAdapter = null, espnAdapter = null, flashscoreAdapter = null, injuryAdapter = null, learningCycleRunner = null, predictionRunner = null, afterPromotion = null, log = () => {}} = {}) {
+async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBALL_DAILY_SOURCE || env.PSL_BASKETBALL_SOURCE || 'auto', season = env.PSL_BASKETBALL_SEASON || '2026', date = null, dryRun = false, positionsOnly = false, flashscoreCapture = env.PSL_FLASHSCORE_CAPTURE || null, now = new Date().toISOString(), fetchImpl = globalThis.fetch, apiAdapter = null, espnAdapter = null, flashscoreAdapter = null, injuryAdapter = null, learningCycleRunner = null, predictionRunner = null, afterPromotion = null, log = () => {}} = {}) {
   const selected = selectDailySource({requested: source, apiKey: env.PSL_API_NBA_KEY});
   const normalizedSeason = seasonLabel(season);
   const api = apiAdapter
@@ -220,7 +221,8 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
 
 async function main(argv = process.argv.slice(2), env = process.env) {
   const args = parseDailyArgs(argv);
-  const source = argv.includes('--source') ? args.source : (env.PSL_BASKETBALL_DAILY_SOURCE || args.source);
+  const explicitSource = argv.some(arg => arg === '--source' || arg.startsWith('--source='));
+  const source = explicitSource ? args.source : (env.PSL_BASKETBALL_DAILY_SOURCE || args.source);
   const db = openDb(env.PSL_DB || DEFAULT_DB);
   try {
     const result = await runDailyImport({db, env, source, season: args.season || env.PSL_BASKETBALL_SEASON || '2026', date: args.date, dryRun: args.dryRun, positionsOnly: args.positionsOnly, flashscoreCapture: args.flashscoreCapture || env.PSL_FLASHSCORE_CAPTURE || null, now: new Date().toISOString(), learningCycleRunner: args.positionsOnly ? null : defaultLearningCycleRunner, predictionRunner: args.positionsOnly || args.dryRun ? null : defaultPredictionRunner, log: message => process.stderr.write(`${message}\n`)});
