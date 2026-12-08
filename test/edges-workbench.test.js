@@ -34,12 +34,12 @@ function unifiedEdgesFixture(db) {
       ('fb-a', 'Everton', 'England');
     INSERT INTO football_players (id, display_name, birth_date) VALUES
       ('fb-saka', 'Bukayo Saka', '2001-09-05');
-    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
-      ('fm-past-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 0),
-      ('fm-past-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 3, 1),
-      ('fm-past-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 1),
-      ('fm-past-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 1, 0),
-      ('fm-up', 1000001, '2026-12-09', '2026-12-09T19:45:00.000Z', 'fb-h', 'fb-a', 'scheduled', NULL, NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at) VALUES
+      ('fm-past-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 0, '2026-11-01T17:00:00.000Z'),
+      ('fm-past-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 3, 1, '2026-11-08T17:00:00.000Z'),
+      ('fm-past-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 1, '2026-11-15T17:00:00.000Z'),
+      ('fm-past-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 1, 0, '2026-11-22T17:00:00.000Z'),
+      ('fm-up', 1000001, '2026-12-09', '2026-12-09T19:45:00.000Z', 'fb-h', 'fb-a', 'scheduled', NULL, NULL, NULL);
     INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json) VALUES
       ('fr-1', 'premier-league', '2026/27', 'football-dixon-coles-xg', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 7, 'succeeded', '{}');
     INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json) VALUES
@@ -181,13 +181,23 @@ test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Scre
   const unfilteredUcl = unfiltered.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort();
   assert.deepEqual(unfilteredUcl, ['result:away', 'total25:over']);
 
-  // A domestic match finished after the forecast cutoff must not leak back to un-suppress the cup longshot.
+  // A domestic match finished after the forecast cutoff (or missing result_observed_at) must not leak back.
   db.exec(`
     INSERT INTO football_teams (id, name, country) VALUES ('fb-minnow-opp', 'League Rival', 'LeagueLand');
-    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score)
-      VALUES ('fm-minnow-post-cutoff', 1000001, '2026-12-08', '2026-12-08T19:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at) VALUES
+      ('fm-minnow-post-cutoff', 1000001, '2026-12-08', '2026-12-08T19:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, '2026-12-08T21:00:00.000Z'),
+      ('fm-minnow-late-result', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, '2026-12-08T14:00:00.000Z'),
+      ('fm-minnow-unverified-result', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, NULL);
   `);
   const postCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
   assert.deepEqual(postCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
+
+  // Once a domestic result was observed on or before the forecast cutoff, the team counts as tracked.
+  db.exec(`
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at)
+      VALUES ('fm-minnow-pre-cutoff', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 2, 1, '2026-12-08T11:30:00.000Z');
+  `);
+  const preCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.deepEqual(preCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort(), ['result:away', 'total25:over']);
   db.close();
 });

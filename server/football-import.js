@@ -147,7 +147,7 @@ function importSourceSeason(db, input, {now = () => new Date().toISOString()} = 
       let linesWritten = 0;
       let lineupsWritten = 0;
       for (const match of matches) {
-        const attached = attachSourceMatch(db, {source, sourceMatchId: match.sourceMatchId});
+        const attached = attachSourceMatch(db, {source, sourceMatchId: match.sourceMatchId, resultObservedAt: match.resultObservedAt ?? null});
         if (attached.held) {
           held.push({sourceMatchId: match.sourceMatchId, reason: attached.reason});
           continue;

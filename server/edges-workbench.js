@@ -131,7 +131,9 @@ function domesticPresenceLookup(db) {
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_competitions c ON c.id = s.competition_id
     WHERE c.kind = 'league' AND s.label IN (?, ?) AND m.status = 'finished'
-      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T12:00:00.000Z')) < datetime(?)
+      AND m.result_observed_at IS NOT NULL
+      AND datetime(m.result_observed_at) <= datetime(?)
+      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) < datetime(?)
       AND (m.lineups_observed_at IS NULL OR datetime(m.lineups_observed_at) <= datetime(?))
       AND (m.home_team_id = ? OR m.away_team_id = ?) LIMIT 1`);
   const cache = new Map();
@@ -142,7 +144,7 @@ function domesticPresenceLookup(db) {
     const key = `${teamId}|${season}|${cutoffIso}`;
     if (cache.has(key)) return cache.get(key);
     const alt = season.includes('/') ? season.slice(0, 4) : `${season}/${String((Number(season) + 1) % 100).padStart(2, '0')}`;
-    const found = Boolean(query.get(season, alt, cutoffIso, cutoffIso, teamId, teamId));
+    const found = Boolean(query.get(season, alt, cutoffIso, cutoffIso, cutoffIso, teamId, teamId));
     cache.set(key, found);
     return found;
   };
