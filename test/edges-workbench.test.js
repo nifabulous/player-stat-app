@@ -153,7 +153,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
   db.close();
 });
 
-test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Screener by default', () => {
+test('suppresses cup match edges when either team lacks tracked domestic results in the Edge Screener by default', () => {
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
   db.exec(`
@@ -169,18 +169,18 @@ test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Scre
     VALUES ('fp-ucl-1', 'fr-ucl-1', 'fm-ucl-up', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', ?, '{}')`).run(JSON.stringify({
     marketOdds: {bookmaker: 'sportybet', stale: false, sourceEventId: 'sb-ucl-1', capturedAt: '2026-12-08T11:00:00.000Z'},
     recommendations: [
-      {market: 'result', selection: 'away', odds: 10.5, probability: 0.24, edge: 0.145, expectedValue: 1.52, recommended: true},
+      {market: 'result', selection: 'away', odds: 4.5, probability: 0.35, edge: 0.128, expectedValue: 0.575, recommended: true},
+      {market: 'result', selection: 'draw', odds: 4.2, probability: 0.28, edge: 0.042, expectedValue: 0.176, recommended: true},
       {market: 'total25', selection: 'over', odds: 1.5, probability: 0.72, edge: 0.08, expectedValue: 0.08, recommended: true},
     ],
   }));
 
   const defaultEdges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
-  const uclLegs = defaultEdges.edges.filter(e => e.gameId === 'fm-ucl-up');
-  assert.deepEqual(uclLegs.map(e => `${e.market}:${e.side}`), ['total25:over']);
+  assert.deepEqual(defaultEdges.edges.filter(e => e.gameId === 'fm-ucl-up'), []);
 
   const unfiltered = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', suppressUntrackedCupLongshots: false});
   const unfilteredUcl = unfiltered.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort();
-  assert.deepEqual(unfilteredUcl, ['result:away', 'total25:over']);
+  assert.deepEqual(unfilteredUcl, ['result:away', 'result:draw', 'total25:over']);
 
   // A domestic match finished after the forecast cutoff (or missing result_observed_at) must not leak back.
   db.exec(`
@@ -191,7 +191,7 @@ test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Scre
       ('fm-minnow-unverified-result', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, NULL);
   `);
   const postCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
-  assert.deepEqual(postCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
+  assert.deepEqual(postCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up'), []);
 
   // Once a domestic result was observed on or before the forecast cutoff, the team counts as tracked.
   db.exec(`
@@ -199,7 +199,7 @@ test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Scre
       VALUES ('fm-minnow-pre-cutoff', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 2, 1, '2026-12-08T11:30:00.000Z');
   `);
   const preCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
-  assert.deepEqual(preCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort(), ['result:away', 'total25:over']);
+  assert.deepEqual(preCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort(), ['result:away', 'result:draw', 'total25:over']);
   db.close();
 });
 
@@ -238,6 +238,6 @@ test('migration 024 leaves legacy finished matches without synthetic result_obse
   applyMigrations(db);
   assert.equal(db.prepare('SELECT result_observed_at AS observed FROM football_matches WHERE id = ?').get('fm-legacy-fin').observed, null);
   const edges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
-  assert.deepEqual(edges.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
+  assert.deepEqual(edges.edges.filter(e => e.gameId === 'fm-ucl-up'), []);
   db.close();
 });
