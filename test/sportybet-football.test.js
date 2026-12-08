@@ -89,3 +89,23 @@ test('SportyBet feed normalizes _t cache-buster out of api_cache keys so recurri
   assert.equal(count, 1);
   db.close();
 });
+
+test('SportyBet matching ignores Youth League and SRL tournaments with identical team names', () => {
+  const {matchCanonical} = require('../server/providers/stake-football');
+  const games = [{
+    matchId: 'ucl-1', matchDate: '2026-12-08', kickoffTime: '2026-12-08T17:45:00.000Z',
+    homeName: 'Viking', awayName: 'Feyenoord',
+  }];
+  assert.equal(matchCanonical({
+    eventId: 'sr:match:srl', startsAt: '2026-12-08T11:45:00.000Z', tournamentName: 'UEFA Champions League SRL',
+    homeTeam: 'Viking FK Srl', awayTeam: 'Feyenoord SRL',
+  }, games, {competition: 'UEFA Champions League'}), null);
+  assert.equal(matchCanonical({
+    eventId: 'sr:match:yl', startsAt: '2026-12-08T14:00:00.000Z', tournamentName: 'UEFA Youth League',
+    homeTeam: 'Viking', awayTeam: 'Feyenoord',
+  }, games, {competition: 'UEFA Champions League'}), null);
+  assert.equal(matchCanonical({
+    eventId: 'sr:match:sr', startsAt: '2026-12-08T17:45:00.000Z', tournamentName: 'UEFA Champions League',
+    homeTeam: 'Viking FK', awayTeam: 'Feyenoord',
+  }, games, {competition: 'UEFA Champions League'})?.matchId, 'ucl-1');
+});

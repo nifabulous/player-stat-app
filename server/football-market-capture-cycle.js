@@ -84,7 +84,7 @@ async function runSportyBetFootballImport({db, env = process.env, args = {}, now
     const wanted = Array.isArray(args.gameIds) && args.gameIds.length ? new Set(args.gameIds.map(String)) : null;
     for (const match of matches) {
       if (!match.eventId) continue;
-      const game = matchCanonical(match, games);
+      const game = matchCanonical(match, games, {competition: args.tournament || 'Premier League'});
       if (!game || (wanted && !wanted.has(String(game.matchId)))) continue;
       let detail = detailCache.get(String(match.eventId));
       if (!detail) {

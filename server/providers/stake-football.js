@@ -28,6 +28,7 @@ const TEAM_ALIASES = new Map([
   ['univ craiova', 'universitatea craiova'], ['cs universitatea craiova', 'universitatea craiova'],
   ['kups', 'kuopion palloseura'],
   ['inter escaldes', 'inter club de escaldes'],
+  ['st truidense vv', 'st truiden'], ['st truidense', 'st truiden'], ['sint truidense', 'st truiden'],
 ]);
 const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club', 'nk', 'gnk', 'fk', 'sk', 'pfc', 'cs', 'rsc', 'nec', 'de']);
 
@@ -113,7 +114,20 @@ function canonicalMatches(db, {competition, season}) {
     WHERE s.competition_id = ? AND s.label = ?`).all(competitionKey, normalized.label);
 }
 
-function matchCanonical(match, games) {
+function tournamentCompatible(tournamentName, targetCompetition = null) {
+  const label = String(tournamentName || '').trim();
+  if (!label) return true;
+  if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves/i.test(label)) return false;
+  if (!targetCompetition) return true;
+  try {
+    return lookupCompetitionId(label) === lookupCompetitionId(targetCompetition);
+  } catch {
+    return true;
+  }
+}
+
+function matchCanonical(match, games, {competition = null} = {}) {
+  if (!tournamentCompatible(match?.tournamentName, competition)) return null;
   const startsAt = matchStart(match);
   const {home, away} = competitorPair(match);
   if (!startsAt || !home.name || !away.name) return null;
@@ -149,7 +163,7 @@ function normalizeStakeFootballMatches(matches, {db, competition = 'Premier Leag
   let matched = 0;
   let skipped = 0;
   for (const match of Array.isArray(matches) ? matches : []) {
-    const game = matchCanonical(match, games);
+    const game = matchCanonical(match, games, {competition});
     if (!game) { skipped++; continue; }
     if (wantedMatchIds && !wantedMatchIds.has(String(game.matchId))) { skipped++; continue; }
     const {home, away} = competitorPair(match);
