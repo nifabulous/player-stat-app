@@ -21,6 +21,7 @@ const DEFAULT_MAX_OUTPUT_TOKENS = '32000';
 function parseArgs(argv = []) {
   const options = {
     base: null,
+    head: 'HEAD',
     mode: 'branch',
     outputDir: DEFAULT_OUTPUT_DIR,
     keyFile: null,
@@ -28,6 +29,7 @@ function parseArgs(argv = []) {
     maxDiffBytes: DEFAULT_MAX_DIFF_BYTES,
     dryRun: false,
     failOnP1: false,
+    failOnP2: false,
     json: false,
     help: false,
   };
@@ -36,11 +38,14 @@ function parseArgs(argv = []) {
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--fail-on-p1') options.failOnP1 = true;
+    else if (arg === '--fail-on-p2') options.failOnP2 = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--staged') options.mode = 'staged';
     else if (arg === '--committed') options.mode = 'committed';
     else if (arg === '--base') options.base = requireOptionValue(arg, argv[++i]);
     else if (arg.startsWith('--base=')) options.base = requireOptionValue('--base', arg.slice('--base='.length));
+    else if (arg === '--head') options.head = requireOptionValue(arg, argv[++i]);
+    else if (arg.startsWith('--head=')) options.head = requireOptionValue('--head', arg.slice('--head='.length));
     else if (arg === '--output-dir') options.outputDir = path.resolve(requireOptionValue(arg, argv[++i]));
     else if (arg.startsWith('--output-dir=')) options.outputDir = path.resolve(requireOptionValue('--output-dir', arg.slice('--output-dir='.length)));
     else if (arg === '--key-file') options.keyFile = path.resolve(requireOptionValue(arg, argv[++i]));
@@ -266,18 +271,24 @@ function boundUtf8(text, maxBytes) {
   return {text: `${sliced}${notice}`, truncated: true};
 }
 
-function collectLocalDiff(root, {baseRef, mode, maxDiffBytes}) {
-  const headSha = runGit(root, ['rev-parse', 'HEAD']).trim();
-  const branch = runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-  const mergeBase = runGit(root, ['merge-base', baseRef, 'HEAD'], true)?.trim() || baseRef;
+function collectLocalDiff(root, {baseRef, headRef = 'HEAD', mode, maxDiffBytes}) {
+  const headSha = runGit(root, ['rev-parse', '--verify', headRef]).trim();
+  const currentHeadSha = runGit(root, ['rev-parse', 'HEAD']).trim();
+  if (headRef !== 'HEAD' && headSha !== currentHeadSha && mode !== 'committed') {
+    throw new Error('--head for a non-checked-out commit requires --committed');
+  }
+  const branch = headSha === currentHeadSha
+    ? runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    : headRef;
+  const mergeBase = runGit(root, ['merge-base', baseRef, headSha], true)?.trim() || baseRef;
   let diffTargetArgs;
   if (mode === 'staged') diffTargetArgs = ['--cached'];
-  else if (mode === 'committed') diffTargetArgs = [`${mergeBase}...HEAD`];
+  else if (mode === 'committed') diffTargetArgs = [`${mergeBase}...${headSha}`];
   else diffTargetArgs = [mergeBase];
 
   const rawDiff = runGit(root, ['diff', '--no-color', ...diffTargetArgs]);
   const changedFiles = runGit(root, ['diff', '--name-only', ...diffTargetArgs], true)?.trim().split(/\r?\n/).filter(Boolean) || [];
-  const untracked = mode === 'branch'
+  const untracked = mode === 'branch' && headSha === currentHeadSha
     ? (runGit(root, ['ls-files', '--others', '--exclude-standard'], true)?.trim().split(/\r?\n/).filter(Boolean) || [])
     : [];
   const bounded = boundUtf8(rawDiff, maxDiffBytes);
@@ -295,7 +306,12 @@ function collectLocalDiff(root, {baseRef, mode, maxDiffBytes}) {
 function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, options, keyInfo}) {
   const base = resolveBaseRef(root, options.base);
   const repo = parseRepoSlug(runGit(root, ['remote', 'get-url', 'origin'], true));
-  const collected = collectLocalDiff(root, {baseRef: base.ref, mode: options.mode, maxDiffBytes: options.maxDiffBytes});
+  const collected = collectLocalDiff(root, {
+    baseRef: base.ref,
+    headRef: options.head || 'HEAD',
+    mode: options.mode,
+    maxDiffBytes: options.maxDiffBytes,
+  });
   if (!collected.diff.trim()) {
     const untrackedHint = collected.untrackedFiles.length
       ? ` (untracked files exist: ${collected.untrackedFiles.join(', ')}; stage them with git add)`
@@ -378,7 +394,7 @@ function summarizeTrailer(trailer, reviewMd = '') {
 function runLocalReview(argv = process.argv.slice(2), env = process.env, log = console.log) {
   const options = parseArgs(argv);
   if (options.help) {
-    log('Usage: npm run review:local -- [--base main] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--dry-run] [--json]');
+    log('Usage: npm run review:local -- [--base main] [--head REV] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--fail-on-p2] [--dry-run] [--json]');
     return {help: true};
   }
   loadDotEnv(path.join(ROOT, '.env'));
@@ -442,13 +458,31 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
     const trailer = JSON.parse(fs.readFileSync(trailerPath, 'utf8'));
     const summary = summarizeTrailer(trailer, reviewMd);
 
+    const treeSha = runGit(ROOT, ['rev-parse', `${staged.collected.headSha}^{tree}`], true)?.trim() || null;
+    const lastReviewPath = path.join(options.outputDir, 'last-review.json');
+    fs.writeFileSync(lastReviewPath, `${JSON.stringify({
+      headSha: staged.collected.headSha,
+      treeSha,
+      baseRef: staged.base.ref,
+      baseSha: staged.base.sha,
+      trustedRevision: staged.collected.trustedRevision,
+      mode: options.mode,
+      status: trailer.status,
+      valid: Boolean(trailer.valid),
+      verdict: summary.verdict,
+      counts: summary.counts,
+      reviewedAt: new Date().toISOString(),
+    }, null, 2)}\n`, 'utf8');
+
     if (options.json) {
       log(JSON.stringify({reviewPath, trailerPath, status: trailer.status, ...summary}, null, 2));
     } else {
       log(reviewMd);
       log(`\nArtifacts written to ${options.outputDir} (status: ${trailer.status}, P1: ${summary.counts.p1}, P2: ${summary.counts.p2}, P3: ${summary.counts.p3})`);
     }
-    if (options.failOnP1 && summary.counts.p1 > 0) process.exitCode = 2;
+    if ((options.failOnP1 && summary.counts.p1 > 0) || (options.failOnP2 && (summary.counts.p1 > 0 || summary.counts.p2 > 0))) {
+      process.exitCode = 2;
+    }
     return {reviewPath, trailerPath, trailer, summary};
   } finally {
     fs.rmSync(workDir, {recursive: true, force: true});

@@ -19,6 +19,7 @@ const {
   summarizeTrailer,
   runLocalReview,
 } = require('../scripts/local-loopkeeper-review');
+const {installPrePushHook} = require('../scripts/install-git-hooks');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -47,11 +48,12 @@ function tempGitRepo(dir) {
 }
 
 test('parses local Loopkeeper CLI options and repo remote slugs', () => {
-  const parsed = parseArgs(['--base', 'origin/main', '--staged', '--model=gpt-5-mini', '--fail-on-p1', '--dry-run']);
+  const parsed = parseArgs(['--base', 'origin/main', '--staged', '--model=gpt-5-mini', '--fail-on-p1', '--fail-on-p2', '--dry-run']);
   assert.equal(parsed.base, 'origin/main');
   assert.equal(parsed.mode, 'staged');
   assert.equal(parsed.model, 'gpt-5-mini');
   assert.equal(parsed.failOnP1, true);
+  assert.equal(parsed.failOnP2, true);
   assert.equal(parsed.dryRun, true);
   assert.throws(() => parseArgs(['--base']), /--base requires a value/);
   assert.throws(() => parseArgs(['--max-diff-bytes', '0']), /between 1 and 100000/);
@@ -223,4 +225,141 @@ test('summarizeTrailer reads embedded loopkeeper-verdict comments and fallback t
   });
   assert.equal(summary.verdict, 'COMMENT');
   assert.deepEqual(summary.counts, {p1: 2, p2: 1, p3: 0, newOrOpen: 2, resolved: 1});
+});
+
+test('installPrePushHook resolves active git hooks dir, preserves custom hooks, and replaces with force', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-hook-'));
+  try {
+    assert.deepEqual(installPrePushHook({root: dir}), {installed: false, reason: 'not a git repository'});
+    const repoDir = tempGitRepo(dir);
+
+    // Custom core.hooksPath is respected, and an existing custom hook is preserved unless forced.
+    const customHooks = path.join(dir, 'custom-hooks');
+    fs.mkdirSync(customHooks, {recursive: true});
+    gitIn(repoDir, ['config', 'core.hooksPath', customHooks]);
+    const hookTarget = path.join(customHooks, 'pre-push');
+    fs.writeFileSync(hookTarget, '#!/bin/sh\necho custom\n', {mode: 0o755});
+
+    const preserved = installPrePushHook({root: repoDir});
+    assert.equal(preserved.installed, false);
+    assert.equal(preserved.preserved, true);
+    assert.match(fs.readFileSync(hookTarget, 'utf8'), /echo custom/);
+
+    const forced = installPrePushHook({root: repoDir, force: true});
+    assert.equal(forced.installed, true);
+    assert.equal(forced.target, hookTarget);
+    const hookBody = fs.readFileSync(hookTarget, 'utf8');
+    assert.match(hookBody, /review:local -- --committed .*--head "\$local_sha" "\$GATE_FLAG"/);
+    assert.match(hookBody, /GATE_FLAG="--fail-on-p2"/);
+    assert.match(hookBody, /rec\.trustedRevision === process\.argv\[5\]/);
+    assert.match(hookBody, /direct pushes to main are blocked/);
+    if (process.platform !== 'win32') {
+      assert.ok((fs.statSync(hookTarget).mode & 0o111) !== 0);
+    }
+
+    // Unrelated repositories without scripts/local-loopkeeper-review.js are skipped safely.
+    const unrelatedRun = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(unrelatedRun.status, 0);
+
+    // Cached review with P2 blocks push unless ALLOW_P2_PUSH=1; P3-only passes.
+    gitIn(repoDir, ['checkout', 'feat/sample']);
+    const featSha = gitIn(repoDir, ['rev-parse', 'HEAD']).trim();
+    const featTree = gitIn(repoDir, ['rev-parse', 'HEAD^{tree}']).trim();
+    const baseMergeSha = gitIn(repoDir, ['merge-base', 'main', 'HEAD']).trim();
+    fs.mkdirSync(path.join(repoDir, 'scripts'), {recursive: true});
+    fs.writeFileSync(path.join(repoDir, 'scripts', 'local-loopkeeper-review.js'), '// stub\n');
+    const reviewCacheDir = path.join(repoDir, 'output', 'loopkeeper');
+    fs.mkdirSync(reviewCacheDir, {recursive: true});
+    const writeReviewCache = counts => fs.writeFileSync(path.join(reviewCacheDir, 'last-review.json'), JSON.stringify({
+      headSha: featSha, treeSha: featTree, baseRef: 'main', trustedRevision: baseMergeSha,
+      mode: 'committed', valid: true, verdict: 'COMMENT', counts,
+    }));
+    writeReviewCache({p1: 0, p2: 1, p3: 0});
+    const p2Fail = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      env: {...process.env, PATH: '/usr/bin:/bin'},
+      encoding: 'utf8',
+    });
+    assert.notEqual(p2Fail.status, 0);
+    const p2Allowed = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      env: {...process.env, ALLOW_P2_PUSH: '1'},
+      encoding: 'utf8',
+    });
+    assert.equal(p2Allowed.status, 0);
+    writeReviewCache({p1: 0, p2: 0, p3: 1});
+    const p3Pass = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `refs/heads/feat/sample ${featSha} refs/heads/feat/sample ${'0'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(p3Pass.status, 0);
+
+    // Re-running without --force still updates a loopkeeper-managed hook cleanly.
+    const updated = installPrePushHook({root: repoDir});
+    assert.equal(updated.installed, true);
+
+    // Disabled core.hooksPath=/dev/null returns gracefully without throwing.
+    gitIn(repoDir, ['config', 'core.hooksPath', '/dev/null']);
+    const disabled = installPrePushHook({root: repoDir});
+    assert.equal(disabled.installed, false);
+    assert.match(disabled.reason, /disabled|not a directory/);
+
+    // Bare repositories without a working tree are skipped safely.
+    const bareDir = path.join(dir, 'bare.git');
+    gitIn(dir, ['init', '--bare', bareDir]);
+    const bareRun = spawnSync('bash', [hookTarget], {
+      cwd: bareDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(bareRun.status, 0);
+
+    // Deleting remote main is blocked by pre-push-loopkeeper.sh when this project's script exists.
+    const hookRun = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(hookRun.status, 1);
+    assert.match(hookRun.stderr, /direct pushes to main are blocked/);
+
+    // Global core.hooksPath is skipped unless allowGlobal is explicitly enabled.
+    gitIn(repoDir, ['config', '--unset', 'core.hooksPath']);
+    const globalGitCfg = path.join(dir, 'global.gitconfig');
+    const globalHooksDir = path.join(dir, 'global-hooks');
+    fs.mkdirSync(globalHooksDir, {recursive: true});
+    fs.writeFileSync(globalGitCfg, `[core]\n\thooksPath = ${globalHooksDir}\n`);
+    const prevGlobalCfg = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalGitCfg;
+    try {
+      const skippedGlobal = installPrePushHook({root: repoDir});
+      assert.equal(skippedGlobal.installed, false);
+      assert.match(skippedGlobal.reason, /global\/system core\.hooksPath/);
+      assert.equal(fs.existsSync(path.join(globalHooksDir, 'pre-push')), false);
+    } finally {
+      if (prevGlobalCfg === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = prevGlobalCfg;
+    }
+
+    // Non-checked-out commit diff via --head works in --committed mode.
+    gitIn(repoDir, ['checkout', 'main']);
+    const stagedBranch = stageReviewWorkspace({
+      root: repoDir,
+      trustedRoot: path.join(dir, 'tr-head'),
+      untrustedRoot: path.join(dir, 'ur-head'),
+      manifestPath: path.join(dir, 'manifest-head.json'),
+      options: parseArgs(['--base', 'main', '--head', 'feat/sample', '--committed']),
+      keyInfo: ensureTrustKeyFile(path.join(dir, 'keys.json')),
+    });
+    assert.match(stagedBranch.collected.diff, /const x = 2;/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });
