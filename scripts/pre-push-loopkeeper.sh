@@ -47,13 +47,13 @@ review_passed_for_commit() {
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -n "${local_ref:-}" ]] || continue
-  [[ "$local_sha" != "$ZERO_SHA" ]] || continue
   if [[ "$local_ref" == "refs/heads/main" || "$remote_ref" == "refs/heads/main" ]]; then
     if [[ "${ALLOW_MAIN_PUSH:-0}" != "1" ]]; then
       echo "pre-push: direct pushes to main are blocked; push a feature branch and open a PR (set ALLOW_MAIN_PUSH=1 to override)." >&2
       exit 1
     fi
   fi
+  [[ "$local_sha" != "$ZERO_SHA" ]] || continue
   TREE_SHA="$(git rev-parse "${local_sha}^{tree}")"
   BASE_INFO="$(expected_base_for_commit "$local_sha" || true)"
   EXPECTED_BASE_REF="${BASE_INFO%%$'\t'*}"

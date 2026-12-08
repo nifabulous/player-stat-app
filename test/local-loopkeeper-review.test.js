@@ -265,6 +265,15 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     assert.equal(disabled.installed, false);
     assert.match(disabled.reason, /disabled|not a directory/);
 
+    // Deleting remote main is blocked by pre-push-loopkeeper.sh even with zero local SHA.
+    const hookRun = spawnSync('bash', [hookTarget], {
+      cwd: repoDir,
+      input: `(delete) ${'0'.repeat(40)} refs/heads/main ${'a'.repeat(40)}\n`,
+      encoding: 'utf8',
+    });
+    assert.equal(hookRun.status, 1);
+    assert.match(hookRun.stderr, /direct pushes to main are blocked/);
+
     // Non-checked-out commit diff via --head works in --committed mode.
     gitIn(repoDir, ['checkout', 'main']);
     const stagedBranch = stageReviewWorkspace({
