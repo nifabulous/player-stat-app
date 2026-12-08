@@ -6,7 +6,6 @@ if [[ "${SKIP_LOOPKEEPER_PRE_PUSH:-0}" == "1" ]]; then
   exit 0
 fi
 
-ZERO_SHA="0000000000000000000000000000000000000000"
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 LAST_REVIEW="${ROOT_DIR}/output/loopkeeper/last-review.json"
 
@@ -53,7 +52,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       exit 1
     fi
   fi
-  [[ "$local_sha" != "$ZERO_SHA" ]] || continue
+  if [[ "$local_sha" =~ ^0+$ ]]; then
+    continue
+  fi
   TREE_SHA="$(git rev-parse "${local_sha}^{tree}")"
   BASE_INFO="$(expected_base_for_commit "$local_sha" || true)"
   EXPECTED_BASE_REF="${BASE_INFO%%$'\t'*}"
