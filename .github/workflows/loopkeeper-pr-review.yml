@@ -1,11 +1,8 @@
-name: Loopkeeper PR Review (posting)
+name: Loopkeeper PR Review (manual only)
 
+# Automatic PR/CI triggers are disabled in favor of local pre-push reviews
+# (`npm run review:local`). Use workflow_dispatch to run manually on GitHub.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:

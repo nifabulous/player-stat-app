@@ -13,6 +13,7 @@ data/retention-archive/
 data/exports/
 data/models/
 output/
+.loopkeeper/
 .playwright-cli/
 .env
 .gstack/
