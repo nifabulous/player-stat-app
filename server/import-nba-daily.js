@@ -23,7 +23,7 @@ const {nextLocalCalendarDate} = require('./prediction-schedule');
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
 function parseDailyArgs(argv = []) {
-  const out = {source: 'auto', season: null, date: null, dryRun: false, positionsOnly: false, flashscoreCapture: null};
+  const out = {source: 'espn-schedule', season: null, date: null, dryRun: false, positionsOnly: false, flashscoreCapture: null};
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === '--dry-run') out.dryRun = true;
@@ -220,9 +220,10 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
 
 async function main(argv = process.argv.slice(2), env = process.env) {
   const args = parseDailyArgs(argv);
+  const source = argv.includes('--source') ? args.source : (env.PSL_BASKETBALL_DAILY_SOURCE || args.source);
   const db = openDb(env.PSL_DB || DEFAULT_DB);
   try {
-    const result = await runDailyImport({db, env, source: args.source, season: args.season || env.PSL_BASKETBALL_SEASON || '2026', date: args.date, dryRun: args.dryRun, positionsOnly: args.positionsOnly, flashscoreCapture: args.flashscoreCapture || env.PSL_FLASHSCORE_CAPTURE || null, now: new Date().toISOString(), learningCycleRunner: args.positionsOnly ? null : defaultLearningCycleRunner, predictionRunner: args.positionsOnly || args.dryRun ? null : defaultPredictionRunner, log: message => process.stderr.write(`${message}\n`)});
+    const result = await runDailyImport({db, env, source, season: args.season || env.PSL_BASKETBALL_SEASON || '2026', date: args.date, dryRun: args.dryRun, positionsOnly: args.positionsOnly, flashscoreCapture: args.flashscoreCapture || env.PSL_FLASHSCORE_CAPTURE || null, now: new Date().toISOString(), learningCycleRunner: args.positionsOnly ? null : defaultLearningCycleRunner, predictionRunner: args.positionsOnly || args.dryRun ? null : defaultPredictionRunner, log: message => process.stderr.write(`${message}\n`)});
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return 0;
   } catch (error) {

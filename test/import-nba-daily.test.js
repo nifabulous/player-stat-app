@@ -42,6 +42,7 @@ function twoGameBatch(provider = 'fixture-flashscore', {upcomingStatus = 'schedu
 }
 
 test('parses daily arguments and source selection', () => {
+  assert.deepEqual(parseDailyArgs([]), {source: 'espn-schedule', season: null, date: null, dryRun: false, positionsOnly: false, flashscoreCapture: null});
   assert.deepEqual(parseDailyArgs(['--source', 'auto', '--season', '2026', '--dry-run']), {source: 'auto', season: '2026', date: null, dryRun: true, positionsOnly: false, flashscoreCapture: null});
   assert.equal(selectDailySource({requested: 'auto', apiKey: 'secret'}), 'api-nba');
   assert.equal(selectDailySource({requested: 'auto', apiKey: ''}), 'flashscore-web');

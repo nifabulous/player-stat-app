@@ -10,14 +10,26 @@ function number(value) {
 }
 
 function normalizedName(value) {
-  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+  return String(value || '')
+    .replace(/\s*\([a-z]{2,4}\)\s*$/i, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'`’]/g, '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 const TEAM_ALIASES = new Map([
   ['man utd', 'manchester united'], ['man united', 'manchester united'],
   ['man city', 'manchester city'], ['nottm forest', 'nottingham forest'],
+  ['din zagreb', 'dinamo zagreb'], ['gnk dinamo zagreb', 'dinamo zagreb'],
+  ['h beer sheva', 'hapoel beer sheva'], ['hapoel beer sheva fc', 'hapoel beer sheva'],
+  ['univ craiova', 'universitatea craiova'], ['cs universitatea craiova', 'universitatea craiova'],
+  ['kups', 'kuopion palloseura'],
+  ['inter escaldes', 'inter club de escaldes'],
 ]);
-const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club']);
+const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club', 'nk', 'gnk', 'fk', 'sk', 'pfc', 'cs', 'rsc', 'nec', 'de']);
 
 function teamTokens(value) {
   const normalized = TEAM_ALIASES.get(normalizedName(value)) || normalizedName(value);

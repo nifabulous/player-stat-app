@@ -34,6 +34,7 @@ const COMPETITIONS = Object.freeze({
   'chinese-super-league': {name: 'Chinese Super League', country: 'China', kind: 'league', format: 'calendar', aliases: []},
   'uefa-champions-league': {name: 'UEFA Champions League', country: null, kind: 'cup', format: 'split', aliases: ['Champions League']},
   'uefa-europa-league': {name: 'UEFA Europa League', country: null, kind: 'cup', format: 'split', aliases: ['Europa League']},
+  'uefa-conference-league': {name: 'UEFA Conference League', country: null, kind: 'cup', format: 'split', aliases: ['Conference League', 'UEFA Europa Conference League', 'Europa Conference League']},
   'uefa-nations-league': {name: 'UEFA Nations League', country: null, kind: 'international', format: 'split', aliases: []},
   'fifa-world-cup': {name: 'FIFA World Cup', country: null, kind: 'international', format: 'calendar', aliases: []},
   'uefa-euro': {name: 'UEFA Euro', country: null, kind: 'international', format: 'calendar', aliases: []},

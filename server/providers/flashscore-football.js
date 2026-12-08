@@ -26,6 +26,14 @@ const INTERNATIONAL_COMPETITIONS = Object.freeze([
     path: '/football/europe/champions-league/results/', countryId: 6, tournamentId: 'xGrwqq16',
   },
   {
+    key: 'europa-league', label: 'UEFA Europa League', season: '2026/27',
+    path: '/football/europe/europa-league/results/', countryId: 6, tournamentId: 'ClDjv3V5',
+  },
+  {
+    key: 'conference-league', label: 'UEFA Conference League', season: '2026/27',
+    path: '/football/europe/conference-league/results/', countryId: 6, tournamentId: 'GfRbsVWM',
+  },
+  {
     key: 'nations-league', label: 'UEFA Nations League', season: '2026/27',
     path: '/football/europe/uefa-nations-league/results/', countryId: 6, tournamentId: 'A9yxE9Ke',
   },

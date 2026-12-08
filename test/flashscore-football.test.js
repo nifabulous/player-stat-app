@@ -162,7 +162,7 @@ test('parses Flashscore football import options without changing the live datase
     competitions: ['mls'], maxMatches: 5, includePlayerStats: false,
   });
   assert.deepEqual(parseArgs([]), {
-    competitions: ['champions-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
+    competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
       'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league'],
@@ -264,7 +264,7 @@ test('parses daily Flashscore refresh options with a bounded correction window',
     competitions: ['mls'], refreshDays: 4, lineupLeadHours: 4,
   });
   assert.deepEqual(parseRefreshArgs([]), {
-    competitions: ['champions-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
+    competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
       'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league'], refreshDays: 3, lineupLeadHours: 4,

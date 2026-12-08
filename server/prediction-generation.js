@@ -572,6 +572,7 @@ function settlePredictions(db, {now = new Date().toISOString(), missingLineGrace
   const line = db.prepare(`SELECT minutes, points, counts_json AS countsJson, played, availability_status AS availabilityStatus,
       not_played_reason AS notPlayedReason
     FROM player_game_lines WHERE game_id = ? AND player_id = ?`);
+  const teamBoxScoreLines = db.prepare('SELECT COUNT(*) AS count FROM player_game_lines WHERE game_id = ? AND team_id = ?');
   const update = db.prepare('UPDATE player_predictions SET actual_json = ?, actual_recorded_at = ? WHERE id = ?');
   const sameDayOut = db.prepare(`SELECT reported_status AS reportedStatus, detail
     FROM player_injury_reports
@@ -591,7 +592,8 @@ function settlePredictions(db, {now = new Date().toISOString(), missingLineGrace
         const scheduledMs = Date.parse(row.scheduledAt);
         const graceElapsed = Number.isFinite(nowMs) && Number.isFinite(scheduledMs)
           && nowMs - scheduledMs >= Number(missingLineGraceMs);
-        if (!injury && !graceElapsed) continue;
+        const teamBoxScoreComplete = Boolean(row.teamId) && (teamBoxScoreLines.get(row.gameId, row.teamId)?.count || 0) >= 5;
+        if (!injury && !graceElapsed && !teamBoxScoreComplete) continue;
         const reason = injury
           ? (injury.detail ? `ESPN injury report: ${injury.detail.split(/\s*\u00b7\s*/).filter(Boolean).join(', ')}` : `ESPN injury report: ${injury.reportedStatus || 'out'}`)
           : 'No player line in final provider box score';

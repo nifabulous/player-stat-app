@@ -211,3 +211,34 @@ test('football v2.0 uses Dixon-Coles draw correlation, xG from team stats, and p
   assert.ok(forecast.expectedCards.total > 2);
   db.close();
 });
+
+test('UEFA cup forecast blends domestic league form and discounts July-August qualifiers', () => {
+  const db = openDb(':memory:');
+  importFixture(db);
+  // Seed a UEFA Champions League season where the domestic home powerhouse ('Home FC') faces a qualifier minnow ('ft-minnow').
+  db.prepare("INSERT INTO football_competitions (id, name, country, kind) VALUES ('uefa-champions-league', 'UEFA Champions League', NULL, 'cup')").run();
+  db.prepare("INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000020, 'uefa-champions-league', '2026/27', 'split')").run();
+  db.prepare("INSERT INTO football_teams (id, name, country) VALUES ('ft-minnow', 'Qualifier Minnow', NULL), ('ft-minnow-opp', 'Early Round Club', NULL)").run();
+  const north = db.prepare("SELECT id FROM football_teams WHERE name = 'Home FC'").get().id;
+  const south = db.prepare("SELECT id FROM football_teams WHERE name = 'Away FC'").get().id;
+  const insMatch = db.prepare(`INSERT INTO football_matches
+    (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, neutral_venue, status, home_score, away_score, score_source, lines_source)
+    VALUES (?, 1000020, ?, ?, ?, ?, 0, ?, ?, ?, 'flashscore', 'flashscore')`);
+  // Summer qualifying blowouts for ft-minnow (Jul/Aug), followed by modest Sep+ cup game against North/South
+  insMatch.run('ucl-q1', '2026-07-15', '2026-07-15T18:00:00.000Z', 'ft-minnow', 'ft-minnow-opp', 'finished', 5, 0);
+  insMatch.run('ucl-q2', '2026-08-05', '2026-08-05T18:00:00.000Z', 'ft-minnow-opp', 'ft-minnow', 'finished', 0, 4);
+  insMatch.run('ucl-lp1', '2026-09-16', '2026-09-16T19:00:00.000Z', south, 'ft-minnow', 'finished', 2, 0);
+  insMatch.run('ucl-sched', '2026-10-01', '2026-10-01T19:00:00.000Z', north, 'ft-minnow', 'scheduled', null, null);
+
+  const generated = generateFootballPredictions(db, {
+    competition: 'UEFA Champions League', season: '2026/27',
+    now: '2026-09-25T12:00:00.000Z', cutoffAt: '2026-09-25T12:00:00.000Z',
+    from: '2026-09-25T12:00:00.000Z', to: '2026-10-05T00:00:00.000Z', horizon: 10,
+  });
+  assert.equal(generated.predictions.length, 1);
+  const forecast = generated.predictions[0].forecast;
+  // North FC should pull domestic league form (features.home.matches > 0 despite zero prior UCL matches) and clearly lead ft-minnow
+  assert.ok(forecast.features.home.matches > 0);
+  assert.ok(forecast.probabilities.homeWin > forecast.probabilities.awayWin);
+  db.close();
+});

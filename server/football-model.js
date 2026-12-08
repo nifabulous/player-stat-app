@@ -71,15 +71,9 @@ function dixonColesTau(homeGoals, awayGoals, lambda, mu, rho = DIXON_COLES_RHO) 
   return 1;
 }
 
-function teamSummary(matches, teamId, cutoff, windowSize, {halfLifeDays = DEFAULT_HALF_LIFE_DAYS} = {}) {
-  const eligible = matches.filter(row => {
-    const time = matchTime(row);
-    return time !== null && time < cutoff && row.status === 'finished'
-      && (row.homeTeamId === teamId || row.awayTeamId === teamId);
-  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-windowSize);
-
-  const out = {
-    matches: eligible.length,
+function emptyTeamSummary() {
+  return {
+    matches: 0,
     weightedMatches: 0,
     goalsFor: 0, goalsAgainst: 0,
     weightedGoalsFor: 0, weightedGoalsAgainst: 0,
@@ -91,70 +85,85 @@ function teamSummary(matches, teamId, cutoff, windowSize, {halfLifeDays = DEFAUL
     cornersMatches: 0, weightedCornersMatches: 0, cornersFor: 0, cornersAgainst: 0,
     cardsMatches: 0, weightedCardsMatches: 0, cardsFor: 0, cardsAgainst: 0,
   };
+}
 
-  for (const row of eligible) {
-    const isHome = row.homeTeamId === teamId;
-    const scored = isHome ? row.homeScore : row.awayScore;
-    const conceded = isHome ? row.awayScore : row.homeScore;
-    if (!Number.isFinite(Number(scored)) || !Number.isFinite(Number(conceded))) continue;
-    const w = decayWeight(matchTime(row), cutoff, halfLifeDays);
-    const gf = Number(scored);
-    const ga = Number(conceded);
-    out.weightedMatches += w;
-    out.goalsFor += gf;
-    out.goalsAgainst += ga;
-    out.weightedGoalsFor += w * gf;
-    out.weightedGoalsAgainst += w * ga;
+function accumulateMatchRow(out, row, teamId, w, {goalScaleFor = 1, goalScaleAgainst = 1} = {}) {
+  const isHome = row.homeTeamId === teamId;
+  const scored = isHome ? row.homeScore : row.awayScore;
+  const conceded = isHome ? row.awayScore : row.homeScore;
+  if (!Number.isFinite(Number(scored)) || !Number.isFinite(Number(conceded))) return;
+  const gf = Number(scored) * goalScaleFor;
+  const ga = Number(conceded) * goalScaleAgainst;
+  out.weightedMatches += w;
+  out.goalsFor += gf;
+  out.goalsAgainst += ga;
+  out.weightedGoalsFor += w * gf;
+  out.weightedGoalsAgainst += w * ga;
+  if (isHome) {
+    out.homeMatches += 1;
+    out.weightedHomeMatches += w;
+    out.homeFor += gf;
+    out.homeAgainst += ga;
+    out.weightedHomeFor += w * gf;
+    out.weightedHomeAgainst += w * ga;
+  } else {
+    out.awayMatches += 1;
+    out.weightedAwayMatches += w;
+    out.awayFor += gf;
+    out.awayAgainst += ga;
+    out.weightedAwayFor += w * gf;
+    out.weightedAwayAgainst += w * ga;
+  }
+  const rawXgFor = number(isHome ? row.homeXg : row.awayXg);
+  const rawXgAgainst = number(isHome ? row.awayXg : row.homeXg);
+  if (rawXgFor !== null && rawXgAgainst !== null) {
+    const xgFor = rawXgFor * goalScaleFor;
+    const xgAgainst = rawXgAgainst * goalScaleAgainst;
+    out.xgMatches += 1;
+    out.weightedXgMatches += w;
+    out.xgFor += w * xgFor;
+    out.xgAgainst += w * xgAgainst;
     if (isHome) {
-      out.homeMatches += 1;
-      out.weightedHomeMatches += w;
-      out.homeFor += gf;
-      out.homeAgainst += ga;
-      out.weightedHomeFor += w * gf;
-      out.weightedHomeAgainst += w * ga;
+      out.homeXgMatches += 1;
+      out.weightedHomeXgMatches += w;
+      out.homeXgFor += w * xgFor;
+      out.homeXgAgainst += w * xgAgainst;
     } else {
-      out.awayMatches += 1;
-      out.weightedAwayMatches += w;
-      out.awayFor += gf;
-      out.awayAgainst += ga;
-      out.weightedAwayFor += w * gf;
-      out.weightedAwayAgainst += w * ga;
+      out.awayXgMatches += 1;
+      out.weightedAwayXgMatches += w;
+      out.awayXgFor += w * xgFor;
+      out.awayXgAgainst += w * xgAgainst;
     }
-    const xgFor = number(isHome ? row.homeXg : row.awayXg);
-    const xgAgainst = number(isHome ? row.awayXg : row.homeXg);
-    if (xgFor !== null && xgAgainst !== null) {
-      out.xgMatches += 1;
-      out.weightedXgMatches += w;
-      out.xgFor += w * xgFor;
-      out.xgAgainst += w * xgAgainst;
-      if (isHome) {
-        out.homeXgMatches += 1;
-        out.weightedHomeXgMatches += w;
-        out.homeXgFor += w * xgFor;
-        out.homeXgAgainst += w * xgAgainst;
-      } else {
-        out.awayXgMatches += 1;
-        out.weightedAwayXgMatches += w;
-        out.awayXgFor += w * xgFor;
-        out.awayXgAgainst += w * xgAgainst;
-      }
-    }
-    const cornersFor = number(isHome ? row.homeCorners : row.awayCorners);
-    const cornersAgainst = number(isHome ? row.awayCorners : row.homeCorners);
-    if (cornersFor !== null && cornersAgainst !== null) {
-      out.cornersMatches += 1;
-      out.weightedCornersMatches += w;
-      out.cornersFor += w * cornersFor;
-      out.cornersAgainst += w * cornersAgainst;
-    }
-    const cardsFor = number(isHome ? row.homeCards : row.awayCards);
-    const cardsAgainst = number(isHome ? row.awayCards : row.homeCards);
-    if (cardsFor !== null && cardsAgainst !== null) {
-      out.cardsMatches += 1;
-      out.weightedCardsMatches += w;
-      out.cardsFor += w * cardsFor;
-      out.cardsAgainst += w * cardsAgainst;
-    }
+  }
+  const cornersFor = number(isHome ? row.homeCorners : row.awayCorners);
+  const cornersAgainst = number(isHome ? row.awayCorners : row.homeCorners);
+  if (cornersFor !== null && cornersAgainst !== null) {
+    out.cornersMatches += 1;
+    out.weightedCornersMatches += w;
+    out.cornersFor += w * cornersFor;
+    out.cornersAgainst += w * cornersAgainst;
+  }
+  const cardsFor = number(isHome ? row.homeCards : row.awayCards);
+  const cardsAgainst = number(isHome ? row.awayCards : row.homeCards);
+  if (cardsFor !== null && cardsAgainst !== null) {
+    out.cardsMatches += 1;
+    out.weightedCardsMatches += w;
+    out.cardsFor += w * cardsFor;
+    out.cardsAgainst += w * cardsAgainst;
+  }
+}
+
+function teamSummary(matches, teamId, cutoff, windowSize, {halfLifeDays = DEFAULT_HALF_LIFE_DAYS} = {}) {
+  const eligible = matches.filter(row => {
+    const time = matchTime(row);
+    return time !== null && time < cutoff && row.status === 'finished'
+      && (row.homeTeamId === teamId || row.awayTeamId === teamId);
+  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-windowSize);
+
+  const out = emptyTeamSummary();
+  out.matches = eligible.length;
+  for (const row of eligible) {
+    accumulateMatchRow(out, row, teamId, decayWeight(matchTime(row), cutoff, halfLifeDays));
   }
   return out;
 }
@@ -337,7 +346,7 @@ function goalLineProbabilities(expected, line, scope = 'total', rho = DIXON_COLE
 
 module.exports = {
   DEFAULT_WINDOW, MAX_GOALS, DEFAULT_HALF_LIFE_DAYS, DIXON_COLES_RHO,
-  number, round, dateValue, matchTime, poisson, negativeBinomialPmf,
-  teamSummary, leagueSummary, expectedGoals, expectedRatePair,
+  number, round, dateValue, matchTime, decayWeight, poisson, negativeBinomialPmf,
+  emptyTeamSummary, accumulateMatchRow, teamSummary, leagueSummary, expectedGoals, expectedRatePair,
   marketProbabilities, goalLineProbabilities, overUnderFromPmf,
 };

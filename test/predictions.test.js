@@ -735,6 +735,26 @@ test('settles a final missing player line after the provider grace window', () =
   db.close();
 });
 
+test('settles absent players immediately once the team final box score is loaded', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T09:00:00.000Z'});
+  db.prepare("UPDATE games SET status = 'final', home_score = 110, away_score = 100, updated_at = '2026-11-25T12:00:00.000Z' WHERE id = 'pred-upcoming-1'").run();
+  const insertPlayer = db.prepare("INSERT INTO canonical_players (id, sport, display_name, birth_date, created_at) VALUES (?, 'basketball', ?, NULL, '2026-11-01T00:00:00.000Z')");
+  const insertLine = db.prepare("INSERT INTO player_game_lines (game_id, player_id, team_id, provider, started, position, minutes, points, counts_json, rating, source_url, updated_at) VALUES ('pred-upcoming-1', ?, 'pred-home', 'fixture-provider', 0, 'PG', 20, 10, '{}', NULL, NULL, '2026-11-25T12:00:00.000Z')");
+  for (let i = 1; i <= 5; i++) {
+    insertPlayer.run(`box-home-${i}`, `Box Home ${i}`);
+    insertLine.run(`box-home-${i}`);
+  }
+  assert.equal(settlePredictions(db, {now: '2026-11-25T13:00:00.000Z'}), 1);
+  const actual = listPredictions(db, {sport: 'basketball', season: '2026/27', limit: 10}).predictions
+    .find(row => row.playerId === 'pred-player-1' && row.gameId === 'pred-upcoming-1').actual;
+  assert.equal(actual.played, false);
+  assert.equal(actual.status, 'did-not-play');
+  assert.match(actual.reason, /no player line/i);
+  db.close();
+});
+
 test('backfills played status into older actual JSON rows', () => {
   const db = openDb(':memory:');
   predictionFixture(db);

@@ -5,9 +5,9 @@ const {competitionId: lookupCompetitionId, normalizeSeason} = require('./footbal
 const {getTeamMatchAvailability} = require('./football-availability');
 const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
 const {
-  DEFAULT_WINDOW, DIXON_COLES_RHO,
-  number, round, dateValue, matchTime, poisson, negativeBinomialPmf,
-  teamSummary, leagueSummary, expectedGoals, expectedRatePair,
+  DEFAULT_WINDOW, DEFAULT_HALF_LIFE_DAYS, DIXON_COLES_RHO,
+  number, round, dateValue, matchTime, decayWeight, poisson, negativeBinomialPmf,
+  emptyTeamSummary, accumulateMatchRow, teamSummary, leagueSummary, expectedGoals, expectedRatePair,
   marketProbabilities, goalLineProbabilities, overUnderFromPmf,
 } = require('./football-model');
 
@@ -143,15 +143,175 @@ function availabilityGoalFactor(summary) {
   return round(1 - penalty, 4);
 }
 
+function previousCupSeasons(seasonLabel, count = 3) {
+  const match = String(seasonLabel || '').match(/^(\d{4})\/(\d{2})$/);
+  if (!match) return [];
+  const startYear = Number(match[1]);
+  return Array.from({length: count}, (_, idx) => {
+    const y = startYear - (idx + 1);
+    return `${y}/${String((y + 1) % 100).padStart(2, '0')}`;
+  });
+}
+
+function loadCupContext(db, {competition, season, cutoff, teamIds = null}) {
+  const competitionKey = lookupCompetitionId(competition);
+  const meta = db.prepare('SELECT kind, country FROM football_competitions WHERE id = ?').get(competitionKey);
+  if (!meta || meta.kind !== 'cup' || meta.country !== null) return null;
+  const normalized = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: season});
+  const seasonsToCheck = [normalized.label, ...previousCupSeasons(normalized.label, 3)];
+  const domSeasonLabels = [...new Set([normalized.label, normalized.label.slice(0, 4)])];
+  const cutoffMs = dateValue(cutoff, Date.now());
+
+  const allDomRows = db.prepare(`SELECT m.id, s.competition_id AS compId, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      m.status, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.home_score AS homeScore, m.away_score AS awayScore
+    FROM football_matches m JOIN football_seasons s ON s.id = m.season_id JOIN football_competitions c ON c.id = s.competition_id
+    WHERE c.kind = 'league' AND s.label IN (${domSeasonLabels.map(() => '?').join(',')}) AND m.status = 'finished'`)
+    .all(...domSeasonLabels)
+    .filter(row => {
+      const t = matchTime(row);
+      return t !== null && t < cutoffMs && Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore));
+    });
+  if (!allDomRows.length) return null;
+
+  const cupHistRows = db.prepare(`SELECT m.id, s.competition_id AS compId, s.label AS season, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      m.status, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.home_score AS homeScore, m.away_score AS awayScore
+    FROM football_matches m JOIN football_seasons s ON s.id = m.season_id JOIN football_competitions c ON c.id = s.competition_id
+    WHERE c.kind = 'cup' AND c.country IS NULL AND s.label IN (${seasonsToCheck.map(() => '?').join(',')}) AND m.status = 'finished'`)
+    .all(...seasonsToCheck)
+    .filter(row => {
+      const t = matchTime(row);
+      return t !== null && t < cutoffMs && Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore));
+    });
+
+  const teamLeague = new Map();
+  const domAvgCounts = new Map();
+  for (const row of allDomRows) {
+    teamLeague.set(row.homeTeamId, row.compId);
+    teamLeague.set(row.awayTeamId, row.compId);
+    const cur = domAvgCounts.get(row.compId) || {n: 0, g: 0};
+    cur.n += 2;
+    cur.g += Number(row.homeScore) + Number(row.awayScore);
+    domAvgCounts.set(row.compId, cur);
+  }
+
+  const wantedSet = teamIds ? new Set(teamIds) : null;
+  const relevantDom = wantedSet
+    ? allDomRows.filter(row => wantedSet.has(row.homeTeamId) || wantedSet.has(row.awayTeamId))
+    : allDomRows;
+  const domStats = loadTeamStatsByMatch(db, relevantDom.map(row => row.id));
+  const domMatches = relevantDom.map(row => {
+    const h = domStats.get(`${row.id}|${row.homeTeamId}`);
+    const a = domStats.get(`${row.id}|${row.awayTeamId}`);
+    return {
+      ...row,
+      homeXg: h?.xg ?? null, awayXg: a?.xg ?? null,
+      homeCorners: h?.corners ?? null, awayCorners: a?.corners ?? null,
+      homeCards: h?.cards ?? null, awayCards: a?.cards ?? null,
+    };
+  });
+
+  const byLg = new Map();
+  let totN = 0;
+  let totG = 0;
+  for (const row of cupHistRows) {
+    const month = Number(String(row.matchDate || '').slice(5, 7));
+    if (month >= 7 && month <= 8) continue;
+    const hLg = teamLeague.get(row.homeTeamId) || '__other__';
+    const aLg = teamLeague.get(row.awayTeamId) || '__other__';
+    if (hLg === aLg) continue;
+    const add = (lg, gf, ga) => {
+      const cur = byLg.get(lg) || {n: 0, gf: 0, ga: 0};
+      cur.n += 1; cur.gf += gf; cur.ga += ga;
+      byLg.set(lg, cur);
+    };
+    add(hLg, Number(row.homeScore), Number(row.awayScore));
+    add(aLg, Number(row.awayScore), Number(row.homeScore));
+    totN += 2;
+    totG += Number(row.homeScore) + Number(row.awayScore);
+  }
+  const uefaAvgG = totN ? totG / totN : 1.35;
+  const leagueFactors = new Map();
+  const priorK = 20;
+  for (const [lg, stat] of byLg.entries()) {
+    const priorAtk = lg === '__other__' ? 0.80 : 1.0;
+    const priorDef = lg === '__other__' ? 1.22 : 1.0;
+    leagueFactors.set(lg, {
+      atk: Math.min(1.35, Math.max(0.65, (stat.n * (stat.gf / Math.max(1, stat.n) / uefaAvgG) + priorK * priorAtk) / (stat.n + priorK))),
+      def: Math.min(1.45, Math.max(0.70, (stat.n * (stat.ga / Math.max(1, stat.n) / uefaAvgG) + priorK * priorDef) / (stat.n + priorK))),
+    });
+  }
+  if (!leagueFactors.has('__other__')) leagueFactors.set('__other__', {atk: 0.80, def: 1.22});
+
+  return {teamLeague, domAvgCounts, domMatches, leagueFactors};
+}
+
+function summarizeCupTeam(cupMatches, cupContext, {teamId, cutoff, windowSize, league}) {
+  const {teamLeague, domAvgCounts, domMatches, leagueFactors} = cupContext;
+  const cupAvgG = Math.max(0.5, ((league.homeGoals || 1.35) + (league.awayGoals || 1.1)) / 2);
+  const cutoffMonth = new Date(cutoff).getUTCMonth() + 1;
+  const filterRecent = list => list.filter(row => {
+    const time = matchTime(row);
+    return time !== null && time < cutoff && row.status === 'finished'
+      && (row.homeTeamId === teamId || row.awayTeamId === teamId);
+  }).sort((a, b) => matchTime(a) - matchTime(b)).slice(-windowSize);
+
+  const cupRecent = filterRecent(cupMatches);
+  const domRecent = filterRecent(domMatches);
+  const ownLg = teamLeague.get(teamId) || '__other__';
+  const ownS = leagueFactors.get(ownLg) || {atk: 1.0, def: 1.0};
+  const domCounts = domAvgCounts.get(ownLg);
+  const domGoalRate = domCounts && domCounts.n >= 10 ? domCounts.g / domCounts.n : cupAvgG;
+
+  const out = emptyTeamSummary();
+  out.matches = cupRecent.length + domRecent.length;
+  for (const [list, isDom] of [[cupRecent, false], [domRecent, true]]) {
+    for (const row of list) {
+      const isHome = row.homeTeamId === teamId;
+      const oppLg = teamLeague.get(isHome ? row.awayTeamId : row.homeTeamId) || '__other__';
+      const oppS = leagueFactors.get(oppLg) || {atk: 0.80, def: 1.22};
+      let w = decayWeight(matchTime(row), cutoff, DEFAULT_HALF_LIFE_DAYS);
+      const month = Number(String(row.matchDate || '').slice(5, 7));
+      if (isDom) w *= 0.45;
+      else if (!(cutoffMonth >= 7 && cutoffMonth <= 8) && month >= 7 && month <= 8) w *= 0.20;
+      const goalScaleFor = isDom ? (ownS.atk * cupAvgG / Math.max(0.6, domGoalRate)) : (1 / oppS.def);
+      const goalScaleAgainst = isDom ? (ownS.def * cupAvgG / Math.max(0.6, domGoalRate)) : (1 / oppS.atk);
+      accumulateMatchRow(out, row, teamId, w, {goalScaleFor, goalScaleAgainst});
+    }
+  }
+  return out;
+}
+
 function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = {}) {
   const cutoff = dateValue(cutoffAt, matchTime(match) ?? Date.now());
-  const matches = match._seasonMatches || loadMatches(db, {competition: match.competition || 'Premier League', season: match.season || '2026/27'});
-  const league = leagueSummary(matches, cutoff, window);
-  const home = teamSummary(matches, match.homeTeamId, cutoff, window);
-  const away = teamSummary(matches, match.awayTeamId, cutoff, window);
+  const competition = match.competition || 'Premier League';
+  const season = match.season || '2026/27';
+  const matches = match._seasonMatches || loadMatches(db, {competition, season});
+  const cupContext = match._cupContext !== undefined
+    ? match._cupContext
+    : loadCupContext(db, {competition, season, cutoff, teamIds: [match.homeTeamId, match.awayTeamId]});
+  let leagueMatches = matches;
+  if (cupContext) {
+    const mainPhase = matches.filter(row => {
+      const time = matchTime(row);
+      const month = Number(String(row.matchDate || '').slice(5, 7));
+      return time !== null && time < cutoff && row.status === 'finished' && !(month >= 7 && month <= 8);
+    });
+    if (mainPhase.length >= 12) leagueMatches = mainPhase;
+  }
+  const league = leagueSummary(leagueMatches, cutoff, window);
   const longWindow = Math.max(window * 3, window + 8);
-  const longHome = teamSummary(matches, match.homeTeamId, cutoff, longWindow);
-  const longAway = teamSummary(matches, match.awayTeamId, cutoff, longWindow);
+  const home = cupContext
+    ? summarizeCupTeam(matches, cupContext, {teamId: match.homeTeamId, cutoff, windowSize: window, league})
+    : teamSummary(matches, match.homeTeamId, cutoff, window);
+  const away = cupContext
+    ? summarizeCupTeam(matches, cupContext, {teamId: match.awayTeamId, cutoff, windowSize: window, league})
+    : teamSummary(matches, match.awayTeamId, cutoff, window);
+  const longHome = cupContext
+    ? summarizeCupTeam(matches, cupContext, {teamId: match.homeTeamId, cutoff, windowSize: longWindow, league})
+    : teamSummary(matches, match.homeTeamId, cutoff, longWindow);
+  const longAway = cupContext
+    ? summarizeCupTeam(matches, cupContext, {teamId: match.awayTeamId, cutoff, windowSize: longWindow, league})
+    : teamSummary(matches, match.awayTeamId, cutoff, longWindow);
   const availability = {
     home: availabilitySummary(db, {matchId: match.id, teamId: match.homeTeamId, season: match.season || '2026/27', cutoffAt}),
     away: availabilitySummary(db, {matchId: match.id, teamId: match.awayTeamId, season: match.season || '2026/27', cutoffAt}),
@@ -211,10 +371,12 @@ function generateFootballPredictions(db, {
   const targets = matches.filter(match => match.status === 'scheduled' && matchTime(match) !== null
     && matchTime(match) >= fromTime && matchTime(match) < toTime
     && (!wantedMatchIds || wantedMatchIds.has(String(match.id)))).slice(0, Math.max(1, Number(horizon) || 50));
+  const targetTeamIds = [...new Set(targets.flatMap(match => [match.homeTeamId, match.awayTeamId]))];
+  const cupContext = loadCupContext(db, {competition, season, cutoff, teamIds: targetTeamIds});
   const competitionKey = lookupCompetitionId(competition);
   const normalized = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: season});
   const cutoffIso = new Date(cutoff).toISOString();
-  const configJson = JSON.stringify({window, from, to, matchIds: wantedMatchIds ? [...wantedMatchIds].sort() : null});
+  const configJson = JSON.stringify({window, from, to, matchIds: wantedMatchIds ? [...wantedMatchIds].sort() : null, cupContext: Boolean(cupContext)});
   const existing = db.prepare(`SELECT id, model_name AS model, model_version AS modelVersion, generated_at AS generatedAt,
       cutoff_at AS cutoffAt, horizon FROM football_prediction_runs
     WHERE competition_id = ? AND season_label = ? AND model_name = ? AND model_version = ? AND cutoff_at = ? AND config_json = ?
@@ -235,7 +397,7 @@ function generateFootballPredictions(db, {
     (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const predictions = targets.map(match => {
-    const forecast = forecastFootballMatch(db, {...match, competition, season, _seasonMatches: matches}, {cutoffAt, window});
+    const forecast = forecastFootballMatch(db, {...match, competition, season, _seasonMatches: matches, _cupContext: cupContext}, {cutoffAt, window});
     const id = idFactory();
     insert.run(id, runId, match.id, new Date(now).toISOString(), new Date(cutoff).toISOString(), JSON.stringify(forecast.features), JSON.stringify(forecast), JSON.stringify(forecast.marketOdds));
     return {id, runId, matchId: match.id, forecast};
