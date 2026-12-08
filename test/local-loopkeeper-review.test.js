@@ -247,7 +247,9 @@ test('installPrePushHook resolves active git hooks dir, preserves custom hooks, 
     const forced = installPrePushHook({root: repoDir, force: true});
     assert.equal(forced.installed, true);
     assert.equal(forced.target, hookTarget);
-    assert.match(fs.readFileSync(hookTarget, 'utf8'), /review:local -- --committed --head "\$local_sha" --fail-on-p1/);
+    const hookBody = fs.readFileSync(hookTarget, 'utf8');
+    assert.match(hookBody, /review:local -- --committed .*--head "\$local_sha" --fail-on-p1/);
+    assert.match(hookBody, /rec\.trustedRevision === process\.argv\[5\]/);
     if (process.platform !== 'win32') {
       assert.ok((fs.statSync(hookTarget).mode & 0o111) !== 0);
     }

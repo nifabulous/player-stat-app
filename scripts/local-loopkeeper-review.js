@@ -462,6 +462,8 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
       headSha: staged.collected.headSha,
       treeSha,
       baseRef: staged.base.ref,
+      baseSha: staged.base.sha,
+      trustedRevision: staged.collected.trustedRevision,
       mode: options.mode,
       status: trailer.status,
       valid: Boolean(trailer.valid),

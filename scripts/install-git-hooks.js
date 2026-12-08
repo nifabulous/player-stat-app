@@ -17,6 +17,14 @@ function resolveActiveHooksDir(root) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     if (inside !== 'true') return null;
+    try {
+      const configured = execFileSync('git', ['config', '--path', '--get', 'core.hooksPath'], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (configured) return path.resolve(root, configured);
+    } catch {}
     const rawHooksDir = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], {
       cwd: root,
       encoding: 'utf8',
