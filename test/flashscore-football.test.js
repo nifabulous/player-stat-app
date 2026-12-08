@@ -115,9 +115,9 @@ test('parses explicit Flashscore starters and substitutes without guessing roles
     {participant: {id: 'unknown-1', name: 'Unknown One'}, teamId: 'team-away'},
   ]}};
   assert.deepEqual(parseFlashscoreLineups(settings), [
-    {sourcePlayerId: 'starter-1', sourceTeamId: 'team-home', name: 'Starter One', role: 'starter'},
-    {sourcePlayerId: 'bench-1', sourceTeamId: 'team-home', name: 'Bench One', role: 'sub_unused'},
-    {sourcePlayerId: 'used-1', sourceTeamId: 'team-away', name: 'Used One', role: 'sub_used'},
+    {sourcePlayerId: 'flashscore-football-player-starter-1', sourceTeamId: 'flashscore-football-team-team-home', name: 'Starter One', role: 'starter'},
+    {sourcePlayerId: 'flashscore-football-player-bench-1', sourceTeamId: 'flashscore-football-team-team-home', name: 'Bench One', role: 'sub_unused'},
+    {sourcePlayerId: 'flashscore-football-player-used-1', sourceTeamId: 'flashscore-football-team-team-away', name: 'Used One', role: 'sub_used'},
   ]);
 });
 
@@ -132,8 +132,8 @@ test('maps Flashscore EventPMS inBaseLineup flags to starters and unused substit
     {participant: {id: 'p1', name: 'Starter'}, teamId: 'team-home', inBaseLineup: true},
     {participant: {id: 'p2', name: 'Bench'}, teamId: 'team-home', inBaseLineup: false},
   ]}}), [
-    {sourcePlayerId: 'p1', sourceTeamId: 'team-home', name: 'Starter', role: 'starter'},
-    {sourcePlayerId: 'p2', sourceTeamId: 'team-home', name: 'Bench', role: 'sub_unused'},
+    {sourcePlayerId: 'flashscore-football-player-p1', sourceTeamId: 'flashscore-football-team-team-home', name: 'Starter', role: 'starter'},
+    {sourcePlayerId: 'flashscore-football-player-p2', sourceTeamId: 'flashscore-football-team-team-home', name: 'Bench', role: 'sub_unused'},
   ]);
 });
 
@@ -252,11 +252,19 @@ test('fetches a confirmed team sheet only for a scheduled fixture inside the lin
     now: '2025-11-25T18:00:00.000Z', lineupLeadMinutes: 180,
   });
   assert.deepEqual(data.matches[0].lineups, [
-    {sourcePlayerId: 'starter-1', sourceTeamId: 'h', name: 'Starter One', role: 'starter'},
-    {sourcePlayerId: 'bench-1', sourceTeamId: 'a', name: 'Bench One', role: 'sub_unused'},
+    {sourcePlayerId: 'flashscore-football-player-starter-1', sourceTeamId: 'flashscore-football-team-h', name: 'Starter One', role: 'starter'},
+    {sourcePlayerId: 'flashscore-football-player-bench-1', sourceTeamId: 'flashscore-football-team-a', name: 'Bench One', role: 'sub_unused'},
   ]);
   assert.equal(data.matches[0].lineupsObservedAt, '2025-11-25T18:00:00.000Z');
   assert.equal(calls.filter(url => url.includes('_hash=epmsse')).length, 1);
+
+  const {openDb} = require('../server/db');
+  const {importSourceSeason} = require('../server/football-import');
+  const {canonicalFlashscoreInput} = require('../server/football-source-adapters');
+  const db = openDb(':memory:');
+  const imported = importSourceSeason(db, canonicalFlashscoreInput(data), {now: '2025-11-25T18:00:00.000Z'});
+  assert.equal(imported.lineupsWritten, 2);
+  db.close();
 });
 
 test('parses daily Flashscore refresh options with a bounded correction window', () => {
