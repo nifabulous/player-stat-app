@@ -151,3 +151,34 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
   assert.equal(customAllowed.eligible.length, 1);
   db.close();
 });
+
+test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Screener by default', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec(`
+    INSERT INTO football_competitions (id, name, country, kind) VALUES ('uefa-champions-league', 'UEFA Champions League', NULL, 'cup');
+    INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000002, 'uefa-champions-league', '2026/27', 'split');
+    INSERT INTO football_teams (id, name, country) VALUES ('fb-minnow', 'Minnow FC', NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status)
+      VALUES ('fm-ucl-up', 1000002, '2026-12-09', '2026-12-09T20:00:00.000Z', 'fb-h', 'fb-minnow', 'scheduled');
+    INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json)
+      VALUES ('fr-ucl-1', 'uefa-champions-league', '2026/27', 'football-poisson-form', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 1, 'succeeded', '{}');
+  `);
+  db.prepare(`INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json)
+    VALUES ('fp-ucl-1', 'fr-ucl-1', 'fm-ucl-up', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', ?, '{}')`).run(JSON.stringify({
+    marketOdds: {bookmaker: 'sportybet', stale: false, sourceEventId: 'sb-ucl-1', capturedAt: '2026-12-08T11:00:00.000Z'},
+    recommendations: [
+      {market: 'result', selection: 'away', odds: 10.5, probability: 0.24, edge: 0.145, expectedValue: 1.52, recommended: true},
+      {market: 'total25', selection: 'over', odds: 1.5, probability: 0.72, edge: 0.08, expectedValue: 0.08, recommended: true},
+    ],
+  }));
+
+  const defaultEdges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  const uclLegs = defaultEdges.edges.filter(e => e.gameId === 'fm-ucl-up');
+  assert.deepEqual(uclLegs.map(e => `${e.market}:${e.side}`), ['total25:over']);
+
+  const unfiltered = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', suppressUntrackedCupLongshots: false});
+  const unfilteredUcl = unfiltered.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort();
+  assert.deepEqual(unfilteredUcl, ['result:away', 'total25:over']);
+  db.close();
+});
