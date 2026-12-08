@@ -143,6 +143,10 @@ async function invokeOptional(label, runner, options, warnings) {
   }
 }
 
+function defaultPredictionRunner(options) {
+  return runPredictionCycle(options.db, options);
+}
+
 async function runPregameCycle({
   db,
   env = process.env,
@@ -160,7 +164,7 @@ async function runPregameCycle({
   oddsRunner = null,
   availabilityRunner = refreshPregameAvailability,
   lineupRunner = null,
-  predictionRunner = runPredictionCycle,
+  predictionRunner = defaultPredictionRunner,
 } = {}) {
   const normalizedSeason = seasonLabel(season);
   const normalizedCaptureWindow = captureWindow === null || captureWindow === undefined ? null : normalizeCaptureWindow(captureWindow);

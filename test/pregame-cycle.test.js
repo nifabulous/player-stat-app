@@ -145,3 +145,19 @@ test('pregame cycles retry a warning window without duplicating its prediction r
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM prediction_runs').get().n, 1);
   db.close();
 });
+
+test('pregame cycle runs default runPredictionCycle without predictionRunner override', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const result = await runPregameCycle({
+    db,
+    now: '2026-12-02T10:00:00.000Z',
+    env: {PSL_BASKETBALL_SEASON: '2026/27'},
+    stakeRunner: async () => ({rows: 0}),
+    availabilityRunner: async () => ({rows: 0}),
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.ok(result.prediction.run);
+  assert.equal(result.prediction.run.modelVersion, '7');
+  db.close();
+});
