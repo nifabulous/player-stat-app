@@ -22,7 +22,9 @@ test('football core migration creates every football table empty', () => {
   for (const table of FOOTBALL_TABLES) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
   }
-  assert.equal(db.prepare('PRAGMA table_info(football_matches)').all().some(column => column.name === 'lineups_observed_at'), true);
+  const columns = db.prepare('PRAGMA table_info(football_matches)').all().map(column => column.name);
+  assert.equal(columns.includes('lineups_observed_at'), true);
+  assert.equal(columns.includes('result_observed_at'), true);
   db.close();
 });
 

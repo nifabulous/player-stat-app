@@ -134,3 +134,20 @@ test('confirmed lineup imports preserve the provider observation timestamp', () 
   assert.equal(db.prepare('SELECT lineups_observed_at AS observed FROM football_matches').get().observed, '2026-11-29T13:00:00.000Z');
   db.close();
 });
+
+test('finished match imports store result_observed_at and keep the earliest observation', () => {
+  const db = openDb(':memory:');
+  const base = {
+    source: 'flashscore', competition: 'Premier League', seasonLabel: '2026/27',
+    matches: [{sourceMatchId: 'result-match', date: '2026-11-29', kickoffTime: '15:00', status: 'finished',
+      home: {sourceTeamId: 'fs-home', name: 'Home FC', score: 2}, away: {sourceTeamId: 'fs-away', name: 'Away FC', score: 1},
+      resultObservedAt: '2026-11-29T17:05:00.000Z'}],
+  };
+  linking.importSourceSeason(db, base, {now: NOW});
+  linking.importSourceSeason(db, {
+    ...base,
+    matches: [{...base.matches[0], resultObservedAt: '2026-11-30T10:00:00.000Z'}],
+  }, {now: NOW});
+  assert.equal(db.prepare('SELECT result_observed_at AS observed FROM football_matches').get().observed, '2026-11-29T17:05:00.000Z');
+  db.close();
+});

@@ -167,6 +167,31 @@ function countsFromJson(json) {
   };
 }
 
+function lineValues(line) {
+  const counts = countsFromJson(line.countsJson);
+  const points = finite(line.points);
+  const pointsRebounds = points !== null && counts.rebounds !== null ? points + counts.rebounds : null;
+  const pra = points !== null && counts.rebounds !== null && counts.assists !== null
+    ? points + counts.rebounds + counts.assists : null;
+  const assistsRebounds = counts.assists !== null && counts.rebounds !== null ? counts.assists + counts.rebounds : null;
+  const stealsBlocks = counts.steals !== null && counts.blocks !== null ? counts.steals + counts.blocks : null;
+  return {
+    points,
+    rebounds: counts.rebounds,
+    assists: counts.assists,
+    threes: counts.threes,
+    turnovers: counts.turnovers,
+    blocks: counts.blocks,
+    steals: counts.steals,
+    pointsRebounds,
+    pra,
+    assistsRebounds,
+    stealsBlocks,
+    firstQuarterPoints: counts.firstQuarterPoints,
+    personalFouls: counts.personalFouls,
+  };
+}
+
 function mapRun(row) {
   if (!row) return null;
   return {
@@ -339,7 +364,7 @@ module.exports = {
   parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, normalCdf, probabilityAtLeast,
   poissonProbabilityAtLeast, poissonOverUnderProbabilities,
   negativeBinomialProbabilityAtLeast, negativeBinomialOverUnderProbabilities,
-  countsFromJson, mapRun, RANGE_BASES, rangeBasesFor, attachRangeBases, compactFeatureSnapshot, mapPrediction,
+  countsFromJson, lineValues, mapRun, RANGE_BASES, rangeBasesFor, attachRangeBases, compactFeatureSnapshot, mapPrediction,
   MODEL_NAME, MODEL_VERSION, MODEL_ALGORITHM, MODEL_CONFIG_FINGERPRINT, DEFAULT_HORIZON, DEFAULT_THRESHOLDS,
 };
 

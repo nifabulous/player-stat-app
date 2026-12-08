@@ -68,8 +68,8 @@ function chooseLineupsSource(db, matchId, homeTeamId, awayTeamId) {
   return best ? best.source : null;
 }
 
-function recomputeMatch(db, matchId) {
-  const match = db.prepare('SELECT home_team_id AS home, away_team_id AS away FROM football_matches WHERE id = ?').get(matchId);
+function recomputeMatch(db, matchId, {resultObservedAt = null} = {}) {
+  const match = db.prepare('SELECT home_team_id AS home, away_team_id AS away, result_observed_at AS resultObservedAt FROM football_matches WHERE id = ?').get(matchId);
   if (!match) throw new Error(`no football match ${matchId}`);
   const sources = byPriority(SCORE_PRIORITY, db.prepare(`SELECT source, match_date AS matchDate, kickoff_time AS kickoffTime,
       home_score AS homeScore, away_score AS awayScore, status FROM football_source_matches WHERE match_id = ?`).all(matchId));
@@ -80,11 +80,12 @@ function recomputeMatch(db, matchId) {
   const withLines = new Set(db.prepare('SELECT DISTINCT source FROM football_player_lines WHERE match_id = ?').all(matchId).map(row => row.source));
   const linesSource = LINES_PRIORITY.find(source => withLines.has(source)) ?? [...withLines].sort()[0] ?? null;
   const status = scored ? (scored.status === 'live' ? 'live' : 'finished') : primary.status;
+  const nextResultObservedAt = status === 'finished' ? (match.resultObservedAt || resultObservedAt || null) : null;
   db.prepare(`UPDATE football_matches SET match_date = ?, kickoff_time = ?, status = ?, home_score = ?, away_score = ?,
-      score_source = ?, lines_source = ?, lineups_source = ? WHERE id = ?`)
+      score_source = ?, lines_source = ?, lineups_source = ?, result_observed_at = ? WHERE id = ?`)
     .run(primary.matchDate, kickoff ? kickoff.kickoffTime : null, status,
       scored ? scored.homeScore : null, scored ? scored.awayScore : null, scored ? scored.source : null,
-      linesSource, chooseLineupsSource(db, matchId, match.home, match.away), matchId);
+      linesSource, chooseLineupsSource(db, matchId, match.home, match.away), nextResultObservedAt, matchId);
 }
 
 function hasMergeConflict(db, fromId, intoId, table) {
@@ -153,7 +154,7 @@ function updateSourceTeamRows(db, {matchId, source, sourceTeamId, entityTeamId})
     .run(entityTeamId, matchId, source, String(sourceTeamId));
 }
 
-function attachSourceMatch(db, {source, sourceMatchId}) {
+function attachSourceMatch(db, {source, sourceMatchId, resultObservedAt = null}) {
   const stableId = stableSourceMatchId(source, sourceMatchId);
   const row = db.prepare(`SELECT match_id AS matchId, previous_match_id AS previousMatchId, season_id AS seasonId,
       match_date AS matchDate, kickoff_time AS kickoffTime, home_source_team_id AS homeSource,
@@ -161,7 +162,7 @@ function attachSourceMatch(db, {source, sourceMatchId}) {
     FROM football_source_matches WHERE source = ? AND source_match_id = ?`).get(source, stableId);
   if (!row) throw new Error(`no staged ${source} match ${sourceMatchId}`);
   if (row.matchId) {
-    recomputeMatch(db, row.matchId);
+    recomputeMatch(db, row.matchId, {resultObservedAt});
     return {matchId: row.matchId, held: false};
   }
   const home = resolve(db, source, 'team', row.homeSource);
@@ -201,7 +202,7 @@ function attachSourceMatch(db, {source, sourceMatchId}) {
   updateSourceTeamRows(db, {matchId, source, sourceTeamId: row.awaySource, entityTeamId: away});
   db.prepare('UPDATE football_source_matches SET match_id = ?, previous_match_id = NULL WHERE source = ? AND source_match_id = ?')
     .run(matchId, source, stableId);
-  recomputeMatch(db, matchId);
+  recomputeMatch(db, matchId, {resultObservedAt});
   return {matchId, held: false};
 }
 

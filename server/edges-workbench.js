@@ -117,12 +117,45 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
   return edges;
 }
 
-function footballMatchEdges(db, {cutoffAt, minEdge}) {
+function earlierIso(left, right) {
+  const leftMs = Date.parse(left || '');
+  const rightMs = Date.parse(right || '');
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) return leftMs <= rightMs ? new Date(leftMs).toISOString() : new Date(rightMs).toISOString();
+  if (Number.isFinite(leftMs)) return new Date(leftMs).toISOString();
+  if (Number.isFinite(rightMs)) return new Date(rightMs).toISOString();
+  return null;
+}
+
+function domesticPresenceLookup(db) {
+  const query = db.prepare(`SELECT 1 AS found FROM football_matches m
+    JOIN football_seasons s ON s.id = m.season_id
+    JOIN football_competitions c ON c.id = s.competition_id
+    WHERE c.kind = 'league' AND s.label IN (?, ?) AND m.status = 'finished'
+      AND m.result_observed_at IS NOT NULL
+      AND datetime(m.result_observed_at) <= datetime(?)
+      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) < datetime(?)
+      AND (m.lineups_observed_at IS NULL OR datetime(m.lineups_observed_at) <= datetime(?))
+      AND (m.home_team_id = ? OR m.away_team_id = ?) LIMIT 1`);
+  const cache = new Map();
+  return (teamId, seasonLabel, beforeCutoff) => {
+    const season = String(seasonLabel || '');
+    const cutoffIso = earlierIso(beforeCutoff, beforeCutoff);
+    if (!cutoffIso) return false;
+    const key = `${teamId}|${season}|${cutoffIso}`;
+    if (cache.has(key)) return cache.get(key);
+    const alt = season.includes('/') ? season.slice(0, 4) : `${season}/${String((Number(season) + 1) % 100).padStart(2, '0')}`;
+    const found = Boolean(query.get(season, alt, cutoffIso, cutoffIso, cutoffIso, teamId, teamId));
+    cache.set(key, found);
+    return found;
+  };
+}
+
+function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshots = true}) {
   const cutoffDate = cutoffAt.slice(0, 10);
   const rows = db.prepare(`WITH ranked AS (
       SELECT fp.id, fp.match_id AS matchId, fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson,
-        m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
-        ht.name AS homeTeamName, at.name AS awayTeamName, c.name AS competition, s.label AS season,
+        m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId,
+        ht.name AS homeTeamName, at.name AS awayTeamName, c.name AS competition, c.kind AS competitionKind, s.label AS season,
         ROW_NUMBER() OVER (PARTITION BY fp.match_id ORDER BY fpr.generated_at DESC, fp.id DESC) AS rn
       FROM football_predictions fp
       JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
@@ -135,6 +168,7 @@ function footballMatchEdges(db, {cutoffAt, minEdge}) {
     )
     SELECT * FROM ranked WHERE rn = 1`).all(cutoffDate);
 
+  const hasDomesticGames = suppressUntrackedCupLongshots ? domesticPresenceLookup(db) : null;
   const edges = [];
   for (const row of rows) {
     const forecast = parseJson(row.forecastJson, {});
@@ -146,6 +180,12 @@ function footballMatchEdges(db, {cutoffAt, minEdge}) {
       const odds = finite(rec.odds);
       const prob = finite(rec.probability);
       if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
+      if (suppressUntrackedCupLongshots && row.competitionKind === 'cup' && rec.market === 'result' && odds > 5
+        && (rec.selection === 'home' || rec.selection === 'away')) {
+        const backedTeamId = rec.selection === 'home' ? row.homeTeamId : row.awayTeamId;
+        const effectiveCutoff = earlierIso(cutoffAt, row.cutoffAt);
+        if (!hasDomesticGames(backedTeamId, row.season, effectiveCutoff)) continue;
+      }
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketInfo = oddsMeta.markets?.[rec.market] || {};
       const opening = footballOpeningQuote(db, {matchId: row.matchId, market: rec.market, side: rec.selection});
@@ -188,12 +228,13 @@ function listUnifiedEdges(db, {
   minEdge = 0.02,
   limit = 100,
   cutoffAt = new Date().toISOString(),
+  suppressUntrackedCupLongshots = true,
 } = {}) {
   const includeBasketball = sport === 'all' || sport === 'basketball';
   const includeFootball = sport === 'all' || sport === 'football';
 
   const basketball = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge}) : [];
-  const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge}) : [];
+  const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshots}) : [];
   const footballPropsRaw = includeFootball
     ? listFootballPlayerProps(db, {minEdge, recommendationMinEdge: minEdge, cutoffAt, limit})
     : {recommendations: []};

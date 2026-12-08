@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
+const {MIGRATIONS, applyMigrations} = require('../server/migrations');
 const {quarterKellyFraction, listUnifiedEdges, analyzeSlipXRay} = require('../server/edges-workbench');
 const {handleEdgesRequest} = require('../server/edges-route');
 const {buildTicketExport} = require('../server/ticket-export');
@@ -34,12 +35,12 @@ function unifiedEdgesFixture(db) {
       ('fb-a', 'Everton', 'England');
     INSERT INTO football_players (id, display_name, birth_date) VALUES
       ('fb-saka', 'Bukayo Saka', '2001-09-05');
-    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
-      ('fm-past-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 0),
-      ('fm-past-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 3, 1),
-      ('fm-past-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 1),
-      ('fm-past-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 1, 0),
-      ('fm-up', 1000001, '2026-12-09', '2026-12-09T19:45:00.000Z', 'fb-h', 'fb-a', 'scheduled', NULL, NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at) VALUES
+      ('fm-past-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 0, '2026-11-01T17:00:00.000Z'),
+      ('fm-past-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 3, 1, '2026-11-08T17:00:00.000Z'),
+      ('fm-past-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 2, 1, '2026-11-15T17:00:00.000Z'),
+      ('fm-past-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'fb-h', 'fb-a', 'finished', 1, 0, '2026-11-22T17:00:00.000Z'),
+      ('fm-up', 1000001, '2026-12-09', '2026-12-09T19:45:00.000Z', 'fb-h', 'fb-a', 'scheduled', NULL, NULL, NULL);
     INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json) VALUES
       ('fr-1', 'premier-league', '2026/27', 'football-dixon-coles-xg', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 7, 'succeeded', '{}');
     INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json) VALUES
@@ -149,5 +150,94 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
     marketLabel: 'Over/Under', selectionLabel: 'Over', line: 2.5, odds: 1.9,
   }], {excludedTeams: []});
   assert.equal(customAllowed.eligible.length, 1);
+  db.close();
+});
+
+test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Screener by default', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec(`
+    INSERT INTO football_competitions (id, name, country, kind) VALUES ('uefa-champions-league', 'UEFA Champions League', NULL, 'cup');
+    INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000002, 'uefa-champions-league', '2026/27', 'split');
+    INSERT INTO football_teams (id, name, country) VALUES ('fb-minnow', 'Minnow FC', NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status)
+      VALUES ('fm-ucl-up', 1000002, '2026-12-09', '2026-12-09T20:00:00.000Z', 'fb-h', 'fb-minnow', 'scheduled');
+    INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json)
+      VALUES ('fr-ucl-1', 'uefa-champions-league', '2026/27', 'football-poisson-form', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 1, 'succeeded', '{}');
+  `);
+  db.prepare(`INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json)
+    VALUES ('fp-ucl-1', 'fr-ucl-1', 'fm-ucl-up', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', ?, '{}')`).run(JSON.stringify({
+    marketOdds: {bookmaker: 'sportybet', stale: false, sourceEventId: 'sb-ucl-1', capturedAt: '2026-12-08T11:00:00.000Z'},
+    recommendations: [
+      {market: 'result', selection: 'away', odds: 10.5, probability: 0.24, edge: 0.145, expectedValue: 1.52, recommended: true},
+      {market: 'total25', selection: 'over', odds: 1.5, probability: 0.72, edge: 0.08, expectedValue: 0.08, recommended: true},
+    ],
+  }));
+
+  const defaultEdges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  const uclLegs = defaultEdges.edges.filter(e => e.gameId === 'fm-ucl-up');
+  assert.deepEqual(uclLegs.map(e => `${e.market}:${e.side}`), ['total25:over']);
+
+  const unfiltered = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', suppressUntrackedCupLongshots: false});
+  const unfilteredUcl = unfiltered.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort();
+  assert.deepEqual(unfilteredUcl, ['result:away', 'total25:over']);
+
+  // A domestic match finished after the forecast cutoff (or missing result_observed_at) must not leak back.
+  db.exec(`
+    INSERT INTO football_teams (id, name, country) VALUES ('fb-minnow-opp', 'League Rival', 'LeagueLand');
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at) VALUES
+      ('fm-minnow-post-cutoff', 1000001, '2026-12-08', '2026-12-08T19:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, '2026-12-08T21:00:00.000Z'),
+      ('fm-minnow-late-result', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, '2026-12-08T14:00:00.000Z'),
+      ('fm-minnow-unverified-result', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0, NULL);
+  `);
+  const postCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.deepEqual(postCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
+
+  // Once a domestic result was observed on or before the forecast cutoff, the team counts as tracked.
+  db.exec(`
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at)
+      VALUES ('fm-minnow-pre-cutoff', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 2, 1, '2026-12-08T11:30:00.000Z');
+  `);
+  const preCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.deepEqual(preCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort(), ['result:away', 'total25:over']);
+  db.close();
+});
+
+test('migration 024 leaves legacy finished matches without synthetic result_observed_at so cup guardrails stay safe', () => {
+  const db = openDb(':memory:', {migrate: false});
+  for (const migration of MIGRATIONS.filter(entry => entry.version < 24)) {
+    db.exec(migration.sql);
+    db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(migration.version, migration.name, '2026-12-08T00:00:00.000Z');
+  }
+  db.exec(`
+    INSERT INTO football_competitions (id, name, country, kind) VALUES
+      ('premier-league', 'Premier League', 'England', 'league'),
+      ('uefa-champions-league', 'UEFA Champions League', NULL, 'cup');
+    INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES
+      (1000001, 'premier-league', '2026/27', 'split'),
+      (1000002, 'uefa-champions-league', '2026/27', 'split');
+    INSERT INTO football_teams (id, name, country) VALUES
+      ('fb-minnow', 'Minnow FC', NULL),
+      ('fb-opp', 'League Rival', 'England'),
+      ('fb-giant', 'Giant FC', 'England');
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
+      ('fm-legacy-fin', 1000001, '2026-12-08', '2026-12-08T09:00:00.000Z', 'fb-minnow', 'fb-opp', 'finished', 1, 0),
+      ('fm-ucl-up', 1000002, '2026-12-09', '2026-12-09T20:00:00.000Z', 'fb-giant', 'fb-minnow', 'scheduled', NULL, NULL);
+    INSERT INTO football_prediction_runs (id, competition_id, season_label, model_name, model_version, generated_at, cutoff_at, horizon, status, config_json)
+      VALUES ('fr-ucl-mig', 'uefa-champions-league', '2026/27', 'football-poisson-form', '2.0', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', 1, 'succeeded', '{}');
+  `);
+  db.prepare(`INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, market_json)
+    VALUES ('fp-ucl-mig', 'fr-ucl-mig', 'fm-ucl-up', '2026-12-08T12:00:00.000Z', '2026-12-08T12:00:00.000Z', '{}', ?, '{}')`).run(JSON.stringify({
+    marketOdds: {bookmaker: 'sportybet', stale: false, sourceEventId: 'sb-ucl-mig', capturedAt: '2026-12-08T11:00:00.000Z'},
+    recommendations: [
+      {market: 'result', selection: 'away', odds: 10.5, probability: 0.24, edge: 0.145, expectedValue: 1.52, recommended: true},
+      {market: 'total25', selection: 'over', odds: 1.5, probability: 0.72, edge: 0.08, expectedValue: 0.08, recommended: true},
+    ],
+  }));
+
+  applyMigrations(db);
+  assert.equal(db.prepare('SELECT result_observed_at AS observed FROM football_matches WHERE id = ?').get('fm-legacy-fin').observed, null);
+  const edges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.deepEqual(edges.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
   db.close();
 });

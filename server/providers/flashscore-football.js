@@ -483,6 +483,7 @@ async function fetchFlashscoreFootballCompetition({
       lines,
       ...(teamStats ? {teamStats} : {}),
       ...(lineups ? {lineups, lineupsObservedAt} : {}),
+      ...(event.status === 'finished' ? {resultObservedAt: new Date(observedMs).toISOString()} : {}),
       status: event.status,
       score: event.score,
       // Flashscore redirects the compact event-id URL to its canonical slug;
