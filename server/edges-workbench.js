@@ -117,19 +117,32 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
   return edges;
 }
 
+function earlierIso(left, right) {
+  const leftMs = Date.parse(left || '');
+  const rightMs = Date.parse(right || '');
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) return leftMs <= rightMs ? new Date(leftMs).toISOString() : new Date(rightMs).toISOString();
+  if (Number.isFinite(leftMs)) return new Date(leftMs).toISOString();
+  if (Number.isFinite(rightMs)) return new Date(rightMs).toISOString();
+  return null;
+}
+
 function domesticPresenceLookup(db) {
   const query = db.prepare(`SELECT 1 AS found FROM football_matches m
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_competitions c ON c.id = s.competition_id
     WHERE c.kind = 'league' AND s.label IN (?, ?) AND m.status = 'finished'
+      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T12:00:00.000Z')) < datetime(?)
+      AND (m.lineups_observed_at IS NULL OR datetime(m.lineups_observed_at) <= datetime(?))
       AND (m.home_team_id = ? OR m.away_team_id = ?) LIMIT 1`);
   const cache = new Map();
-  return (teamId, seasonLabel) => {
+  return (teamId, seasonLabel, beforeCutoff) => {
     const season = String(seasonLabel || '');
-    const key = `${teamId}|${season}`;
+    const cutoffIso = earlierIso(beforeCutoff, beforeCutoff);
+    if (!cutoffIso) return false;
+    const key = `${teamId}|${season}|${cutoffIso}`;
     if (cache.has(key)) return cache.get(key);
     const alt = season.includes('/') ? season.slice(0, 4) : `${season}/${String((Number(season) + 1) % 100).padStart(2, '0')}`;
-    const found = Boolean(query.get(season, alt, teamId, teamId));
+    const found = Boolean(query.get(season, alt, cutoffIso, cutoffIso, teamId, teamId));
     cache.set(key, found);
     return found;
   };
@@ -168,7 +181,8 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
       if (suppressUntrackedCupLongshots && row.competitionKind === 'cup' && rec.market === 'result' && odds > 5
         && (rec.selection === 'home' || rec.selection === 'away')) {
         const backedTeamId = rec.selection === 'home' ? row.homeTeamId : row.awayTeamId;
-        if (!hasDomesticGames(backedTeamId, row.season)) continue;
+        const effectiveCutoff = earlierIso(cutoffAt, row.cutoffAt);
+        if (!hasDomesticGames(backedTeamId, row.season, effectiveCutoff)) continue;
       }
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketInfo = oddsMeta.markets?.[rec.market] || {};

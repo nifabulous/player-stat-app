@@ -180,5 +180,14 @@ test('suppresses untracked-league cup longshots above 5.00 odds in the Edge Scre
   const unfiltered = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', suppressUntrackedCupLongshots: false});
   const unfilteredUcl = unfiltered.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`).sort();
   assert.deepEqual(unfilteredUcl, ['result:away', 'total25:over']);
+
+  // A domestic match finished after the forecast cutoff must not leak back to un-suppress the cup longshot.
+  db.exec(`
+    INSERT INTO football_teams (id, name, country) VALUES ('fb-minnow-opp', 'League Rival', 'LeagueLand');
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score)
+      VALUES ('fm-minnow-post-cutoff', 1000001, '2026-12-08', '2026-12-08T19:00:00.000Z', 'fb-minnow', 'fb-minnow-opp', 'finished', 1, 0);
+  `);
+  const postCutoffCheck = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.deepEqual(postCutoffCheck.edges.filter(e => e.gameId === 'fm-ucl-up').map(e => `${e.market}:${e.side}`), ['total25:over']);
   db.close();
 });
