@@ -1,0 +1,5 @@
+# Trusted architectural and modeling context for Loopkeeper PR reviews.
+README.md
+docs/architecture.md
+docs/market-integration.md
+docs/prediction-learnings.md
