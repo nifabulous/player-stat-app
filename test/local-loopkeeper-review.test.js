@@ -19,6 +19,7 @@ const {
   summarizeTrailer,
   runLocalReview,
 } = require('../scripts/local-loopkeeper-review');
+const {installPrePushHook} = require('../scripts/install-git-hooks');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -223,4 +224,21 @@ test('summarizeTrailer reads embedded loopkeeper-verdict comments and fallback t
   });
   assert.equal(summary.verdict, 'COMMENT');
   assert.deepEqual(summary.counts, {p1: 2, p2: 1, p3: 0, newOrOpen: 2, resolved: 1});
+});
+
+test('installPrePushHook installs executable pre-push script and skips gracefully without .git', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-hook-'));
+  try {
+    assert.deepEqual(installPrePushHook({root: dir}), {installed: false, reason: 'no .git directory'});
+    fs.mkdirSync(path.join(dir, '.git'), {recursive: true});
+    const res = installPrePushHook({root: dir});
+    assert.equal(res.installed, true);
+    assert.equal(fs.existsSync(res.target), true);
+    assert.match(fs.readFileSync(res.target, 'utf8'), /review:local -- --committed --fail-on-p1/);
+    if (process.platform !== 'win32') {
+      assert.ok((fs.statSync(res.target).mode & 0o111) !== 0);
+    }
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });

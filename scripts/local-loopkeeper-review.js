@@ -442,6 +442,20 @@ function runLocalReview(argv = process.argv.slice(2), env = process.env, log = c
     const trailer = JSON.parse(fs.readFileSync(trailerPath, 'utf8'));
     const summary = summarizeTrailer(trailer, reviewMd);
 
+    const treeSha = runGit(ROOT, ['rev-parse', `${staged.collected.headSha}^{tree}`], true)?.trim() || null;
+    const lastReviewPath = path.join(options.outputDir, 'last-review.json');
+    fs.writeFileSync(lastReviewPath, `${JSON.stringify({
+      headSha: staged.collected.headSha,
+      treeSha,
+      baseRef: staged.base.ref,
+      mode: options.mode,
+      status: trailer.status,
+      valid: Boolean(trailer.valid),
+      verdict: summary.verdict,
+      counts: summary.counts,
+      reviewedAt: new Date().toISOString(),
+    }, null, 2)}\n`, 'utf8');
+
     if (options.json) {
       log(JSON.stringify({reviewPath, trailerPath, status: trailer.status, ...summary}, null, 2));
     } else {
