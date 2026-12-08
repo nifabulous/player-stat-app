@@ -226,18 +226,47 @@ test('summarizeTrailer reads embedded loopkeeper-verdict comments and fallback t
   assert.deepEqual(summary.counts, {p1: 2, p2: 1, p3: 0, newOrOpen: 2, resolved: 1});
 });
 
-test('installPrePushHook installs executable pre-push script and skips gracefully without .git', () => {
+test('installPrePushHook resolves active git hooks dir, preserves custom hooks, and replaces with force', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-hook-'));
   try {
-    assert.deepEqual(installPrePushHook({root: dir}), {installed: false, reason: 'no .git directory'});
-    fs.mkdirSync(path.join(dir, '.git'), {recursive: true});
-    const res = installPrePushHook({root: dir});
-    assert.equal(res.installed, true);
-    assert.equal(fs.existsSync(res.target), true);
-    assert.match(fs.readFileSync(res.target, 'utf8'), /review:local -- --committed --fail-on-p1/);
+    assert.deepEqual(installPrePushHook({root: dir}), {installed: false, reason: 'not a git repository'});
+    const repoDir = tempGitRepo(dir);
+
+    // Custom core.hooksPath is respected, and an existing custom hook is preserved unless forced.
+    const customHooks = path.join(dir, 'custom-hooks');
+    fs.mkdirSync(customHooks, {recursive: true});
+    gitIn(repoDir, ['config', 'core.hooksPath', customHooks]);
+    const hookTarget = path.join(customHooks, 'pre-push');
+    fs.writeFileSync(hookTarget, '#!/bin/sh\necho custom\n', {mode: 0o755});
+
+    const preserved = installPrePushHook({root: repoDir});
+    assert.equal(preserved.installed, false);
+    assert.equal(preserved.preserved, true);
+    assert.match(fs.readFileSync(hookTarget, 'utf8'), /echo custom/);
+
+    const forced = installPrePushHook({root: repoDir, force: true});
+    assert.equal(forced.installed, true);
+    assert.equal(forced.target, hookTarget);
+    assert.match(fs.readFileSync(hookTarget, 'utf8'), /review:local -- --committed --head "\$local_sha" --fail-on-p1/);
     if (process.platform !== 'win32') {
-      assert.ok((fs.statSync(res.target).mode & 0o111) !== 0);
+      assert.ok((fs.statSync(hookTarget).mode & 0o111) !== 0);
     }
+
+    // Re-running without --force still updates a loopkeeper-managed hook cleanly.
+    const updated = installPrePushHook({root: repoDir});
+    assert.equal(updated.installed, true);
+
+    // Non-checked-out commit diff via --head works in --committed mode.
+    gitIn(repoDir, ['checkout', 'main']);
+    const stagedBranch = stageReviewWorkspace({
+      root: repoDir,
+      trustedRoot: path.join(dir, 'tr-head'),
+      untrustedRoot: path.join(dir, 'ur-head'),
+      manifestPath: path.join(dir, 'manifest-head.json'),
+      options: parseArgs(['--base', 'main', '--head', 'feat/sample', '--committed']),
+      keyInfo: ensureTrustKeyFile(path.join(dir, 'keys.json')),
+    });
+    assert.match(stagedBranch.collected.diff, /const x = 2;/);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

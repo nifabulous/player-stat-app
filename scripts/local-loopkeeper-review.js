@@ -21,6 +21,7 @@ const DEFAULT_MAX_OUTPUT_TOKENS = '32000';
 function parseArgs(argv = []) {
   const options = {
     base: null,
+    head: 'HEAD',
     mode: 'branch',
     outputDir: DEFAULT_OUTPUT_DIR,
     keyFile: null,
@@ -41,6 +42,8 @@ function parseArgs(argv = []) {
     else if (arg === '--committed') options.mode = 'committed';
     else if (arg === '--base') options.base = requireOptionValue(arg, argv[++i]);
     else if (arg.startsWith('--base=')) options.base = requireOptionValue('--base', arg.slice('--base='.length));
+    else if (arg === '--head') options.head = requireOptionValue(arg, argv[++i]);
+    else if (arg.startsWith('--head=')) options.head = requireOptionValue('--head', arg.slice('--head='.length));
     else if (arg === '--output-dir') options.outputDir = path.resolve(requireOptionValue(arg, argv[++i]));
     else if (arg.startsWith('--output-dir=')) options.outputDir = path.resolve(requireOptionValue('--output-dir', arg.slice('--output-dir='.length)));
     else if (arg === '--key-file') options.keyFile = path.resolve(requireOptionValue(arg, argv[++i]));
@@ -266,18 +269,24 @@ function boundUtf8(text, maxBytes) {
   return {text: `${sliced}${notice}`, truncated: true};
 }
 
-function collectLocalDiff(root, {baseRef, mode, maxDiffBytes}) {
-  const headSha = runGit(root, ['rev-parse', 'HEAD']).trim();
-  const branch = runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-  const mergeBase = runGit(root, ['merge-base', baseRef, 'HEAD'], true)?.trim() || baseRef;
+function collectLocalDiff(root, {baseRef, headRef = 'HEAD', mode, maxDiffBytes}) {
+  const headSha = runGit(root, ['rev-parse', '--verify', headRef]).trim();
+  const currentHeadSha = runGit(root, ['rev-parse', 'HEAD']).trim();
+  if (headRef !== 'HEAD' && headSha !== currentHeadSha && mode !== 'committed') {
+    throw new Error('--head for a non-checked-out commit requires --committed');
+  }
+  const branch = headSha === currentHeadSha
+    ? runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    : headRef;
+  const mergeBase = runGit(root, ['merge-base', baseRef, headSha], true)?.trim() || baseRef;
   let diffTargetArgs;
   if (mode === 'staged') diffTargetArgs = ['--cached'];
-  else if (mode === 'committed') diffTargetArgs = [`${mergeBase}...HEAD`];
+  else if (mode === 'committed') diffTargetArgs = [`${mergeBase}...${headSha}`];
   else diffTargetArgs = [mergeBase];
 
   const rawDiff = runGit(root, ['diff', '--no-color', ...diffTargetArgs]);
   const changedFiles = runGit(root, ['diff', '--name-only', ...diffTargetArgs], true)?.trim().split(/\r?\n/).filter(Boolean) || [];
-  const untracked = mode === 'branch'
+  const untracked = mode === 'branch' && headSha === currentHeadSha
     ? (runGit(root, ['ls-files', '--others', '--exclude-standard'], true)?.trim().split(/\r?\n/).filter(Boolean) || [])
     : [];
   const bounded = boundUtf8(rawDiff, maxDiffBytes);
@@ -295,7 +304,12 @@ function collectLocalDiff(root, {baseRef, mode, maxDiffBytes}) {
 function stageReviewWorkspace({root, trustedRoot, untrustedRoot, manifestPath, options, keyInfo}) {
   const base = resolveBaseRef(root, options.base);
   const repo = parseRepoSlug(runGit(root, ['remote', 'get-url', 'origin'], true));
-  const collected = collectLocalDiff(root, {baseRef: base.ref, mode: options.mode, maxDiffBytes: options.maxDiffBytes});
+  const collected = collectLocalDiff(root, {
+    baseRef: base.ref,
+    headRef: options.head || 'HEAD',
+    mode: options.mode,
+    maxDiffBytes: options.maxDiffBytes,
+  });
   if (!collected.diff.trim()) {
     const untrackedHint = collected.untrackedFiles.length
       ? ` (untracked files exist: ${collected.untrackedFiles.join(', ')}; stage them with git add)`
@@ -378,7 +392,7 @@ function summarizeTrailer(trailer, reviewMd = '') {
 function runLocalReview(argv = process.argv.slice(2), env = process.env, log = console.log) {
   const options = parseArgs(argv);
   if (options.help) {
-    log('Usage: npm run review:local -- [--base main] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--dry-run] [--json]');
+    log('Usage: npm run review:local -- [--base main] [--head REV] [--staged|--committed] [--model MODEL] [--output-dir DIR] [--key-file PATH] [--max-diff-bytes N] [--fail-on-p1] [--dry-run] [--json]');
     return {help: true};
   }
   loadDotEnv(path.join(ROOT, '.env'));
