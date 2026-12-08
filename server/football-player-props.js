@@ -51,6 +51,8 @@ function foldSpecialLatin(text) {
     .replace(/[øØ]/g, 'o')
     .replace(/[łŁ]/g, 'l')
     .replace(/[đĐ]/g, 'd')
+    .replace(/[ı]/g, 'i')
+    .replace(/[İ]/g, 'I')
     .replace(/[ß]/g, 'ss')
     .replace(/[æÆ]/g, 'ae')
     .replace(/[œŒ]/g, 'oe');
@@ -108,18 +110,26 @@ function recentHistoryFloorDate(cutoffAt, days = 730) {
   return new Date(base - days * 86_400_000).toISOString().slice(0, 10);
 }
 
+const RECENCY_GAP_MS = 30 * 86_400_000;
+
 function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt}) {
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
-  const rows = db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId
+  const rows = db.prepare(`SELECT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId,
+      COUNT(DISTINCT l.match_id) AS teamGames,
+      MAX(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) AS lastPlayedAt,
+      0 AS inLineup
     FROM football_player_lines l
     JOIN football_players p ON p.id = l.player_id
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.team_id IN (?, ?)
       AND m.status = 'finished'
       AND m.match_date >= ?
-      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?`).all(homeTeamId, awayTeamId, floorDate, cutoffAt);
+      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
+    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, floorDate, cutoffAt);
   const lineupRows = matchId
-    ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId
+    ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId,
+          0 AS teamGames, COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS lastPlayedAt,
+          1 AS inLineup
         FROM football_lineups lu
         JOIN football_players p ON p.id = lu.player_id
         JOIN football_matches m ON m.id = lu.match_id
@@ -139,11 +149,55 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
       tokens,
       sortedTokenKey: [...new Set(tokens)].sort().join(' '),
       teamIds: new Set(),
+      teamStats: new Map(),
+      lastPlayedAt: '',
+      maxTeamGames: 0,
+      inLineup: false,
     };
     entry.teamIds.add(row.teamId);
+    const prev = entry.teamStats.get(row.teamId) || {teamGames: 0, lastPlayedAt: '', inLineup: false};
+    const mergedTeam = {
+      teamGames: Math.max(prev.teamGames, Number(row.teamGames || 0)),
+      lastPlayedAt: row.lastPlayedAt && row.lastPlayedAt > prev.lastPlayedAt ? row.lastPlayedAt : prev.lastPlayedAt,
+      inLineup: prev.inLineup || Boolean(row.inLineup),
+    };
+    entry.teamStats.set(row.teamId, mergedTeam);
+    if (mergedTeam.lastPlayedAt > entry.lastPlayedAt) entry.lastPlayedAt = mergedTeam.lastPlayedAt;
+    if (mergedTeam.teamGames > entry.maxTeamGames) entry.maxTeamGames = mergedTeam.teamGames;
+    if (mergedTeam.inLineup) entry.inLineup = true;
     byId.set(row.playerId, entry);
   }
   return [...byId.values()];
+}
+
+function candidateTeamStats(candidate, preferredTeamId) {
+  if (preferredTeamId && candidate.teamStats?.has(preferredTeamId)) {
+    return candidate.teamStats.get(preferredTeamId);
+  }
+  return {
+    teamGames: candidate.maxTeamGames || 0,
+    lastPlayedAt: candidate.lastPlayedAt || '',
+    inLineup: Boolean(candidate.inLineup),
+  };
+}
+
+function pickBestMatchedPlayer(candidates, preferredTeamId, parsedNormalized) {
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  // Active Last-First player rows (Flashscore) must win over stale First-Last duplicates (fbref).
+  return [...candidates].sort((a, b) => {
+    const aStats = candidateTeamStats(a, preferredTeamId);
+    const bStats = candidateTeamStats(b, preferredTeamId);
+    if (aStats.inLineup !== bStats.inLineup) return bStats.inLineup ? 1 : -1;
+    const aMs = Date.parse(aStats.lastPlayedAt || '') || 0;
+    const bMs = Date.parse(bStats.lastPlayedAt || '') || 0;
+    if (Math.abs(bMs - aMs) > RECENCY_GAP_MS) return bMs - aMs;
+    if (bStats.teamGames !== aStats.teamGames) return bStats.teamGames - aStats.teamGames;
+    const aExact = a.normalized === parsedNormalized ? 1 : 0;
+    const bExact = b.normalized === parsedNormalized ? 1 : 0;
+    if (bExact !== aExact) return bExact - aExact;
+    return bMs - aMs;
+  })[0];
 }
 
 function matchQuotePlayer(quote, squad, teamNames) {
@@ -159,12 +213,12 @@ function matchQuotePlayer(quote, squad, teamNames) {
   const scoped = preferredTeamId ? squad.filter(p => p.teamIds.has(preferredTeamId)) : squad;
   const pool = scoped.length ? scoped : squad;
 
-  const exact = pool.filter(p => p.normalized === parsed.normalized);
-  if (exact.length === 1) return exact[0];
-
   const parsedTokenKey = [...new Set(parsed.tokens)].sort().join(' ');
-  const tokenMatches = parsedTokenKey ? pool.filter(p => p.sortedTokenKey === parsedTokenKey) : [];
-  if (tokenMatches.length === 1) return tokenMatches[0];
+  const strongMatches = pool.filter(p =>
+    p.normalized === parsed.normalized || (parsedTokenKey && p.sortedTokenKey === parsedTokenKey));
+  if (strongMatches.length) {
+    return pickBestMatchedPlayer(strongMatches, preferredTeamId, parsed.normalized);
+  }
 
   if (parsed.tokens.length >= 2) {
     const firstInitial = parsed.tokens[0][0];

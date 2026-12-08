@@ -174,18 +174,20 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
     const forecast = parseJson(row.forecastJson, {});
     const oddsMeta = forecast.marketOdds || {};
     if (oddsMeta.stale) continue;
+    if (suppressUntrackedCupLongshots && row.competitionKind === 'cup') {
+      // Cup priors collapse untracked teams to baseline averages, inflating edges across 1X2 and totals alike.
+      const effectiveCutoff = earlierIso(cutoffAt, row.cutoffAt);
+      if (!hasDomesticGames(row.homeTeamId, row.season, effectiveCutoff)
+        || !hasDomesticGames(row.awayTeamId, row.season, effectiveCutoff)) {
+        continue;
+      }
+    }
     const recs = Array.isArray(forecast.recommendations) ? forecast.recommendations.filter(r => r.recommended) : [];
     for (const rec of recs) {
       const edge = finite(rec.edge);
       const odds = finite(rec.odds);
       const prob = finite(rec.probability);
       if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
-      if (suppressUntrackedCupLongshots && row.competitionKind === 'cup' && rec.market === 'result' && odds > 5
-        && (rec.selection === 'home' || rec.selection === 'away')) {
-        const backedTeamId = rec.selection === 'home' ? row.homeTeamId : row.awayTeamId;
-        const effectiveCutoff = earlierIso(cutoffAt, row.cutoffAt);
-        if (!hasDomesticGames(backedTeamId, row.season, effectiveCutoff)) continue;
-      }
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketInfo = oddsMeta.markets?.[rec.market] || {};
       const opening = footballOpeningQuote(db, {matchId: row.matchId, market: rec.market, side: rec.selection});

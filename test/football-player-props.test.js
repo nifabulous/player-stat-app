@@ -113,3 +113,39 @@ test('serves GET /api/football/player-props and rejects invalid query params', (
   assert.equal(badMarket.status, 400);
   db.close();
 });
+
+test('prefers recently active Last-First duplicate player row over stale First-Last historical row', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO football_competitions (id, name, country, kind) VALUES ('premier-league', 'Premier League', 'England', 'league');
+    INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
+      (1000001, 'premier-league', '2026/27', 'split', '2025-08-01', '2027-05-31');
+    INSERT INTO football_teams (id, name, country) VALUES
+      ('ft-home', 'Aston Villa', 'England'),
+      ('ft-away', 'PSG', 'France');
+    INSERT INTO football_players (id, display_name, birth_date) VALUES
+      ('fp-old', 'Aaron Wan-Bissaka', '1997-11-26'),
+      ('fp-active', 'Wan-Bissaka Aaron', NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
+      ('fm-old', 1000001, '2025-12-14', '2025-12-14T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 1),
+      ('fm-new-1', 1000001, '2026-10-17', '2026-10-17T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0),
+      ('fm-new-2', 1000001, '2026-11-21', '2026-11-21T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0),
+      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL);
+    INSERT INTO football_player_lines
+      (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, passes, tackles, fouls, yellow_cards, red_cards, xg, xa)
+    VALUES
+      ('fm-old', 'fbref', 'old-1', 'fp-old', 'st-h', 'ft-home', 'DF', 90, 0, 0, 0, 0, 65, 2, 1, 0, 0, 0, 0),
+      ('fm-new-1', 'flashscore', 'new-1', 'fp-active', 'st-h', 'ft-home', 'DF', 90, 0, 0, 0, 0, 34, 1, 1, 0, 0, 0, 0),
+      ('fm-new-2', 'flashscore', 'new-2', 'fp-active', 'st-h', 'ft-home', 'DF', 85, 0, 0, 0, 0, 32, 1, 0, 0, 0, 0, 0);
+    INSERT INTO football_market_quotes
+      (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
+    VALUES
+      ('fm-up', 'sportybet', 'sportybet', 'player_passes', 'pre_close', 'k-wb', 55, 'Wan-Bissaka, Aaron (Aston Villa) 55+', 3.9, 'player', 'wb-1', 'Wan-Bissaka, Aaron (Aston Villa)', '2026-12-08T13:00:00.000Z');
+  `);
+
+  const report = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T14:00:00.000Z'});
+  assert.equal(report.matchedProps, 1);
+  assert.equal(report.props[0].playerId, 'fp-active');
+  assert.equal(report.props[0].sampleMatches, 2);
+  db.close();
+});
