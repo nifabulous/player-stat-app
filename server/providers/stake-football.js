@@ -131,11 +131,12 @@ function safeCompetitionId(name) {
 }
 
 function tournamentCompatible(tournamentName, targetCompetition = null) {
+  const targetText = String(targetCompetition || '').trim();
+  const targetId = targetText ? safeCompetitionId(targetText) : null;
+  if (targetText && !targetId) return false;
   const label = String(tournamentName || '').trim();
   if (!label) return true;
   if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves|amateur/i.test(label)) return false;
-  if (!targetCompetition) return true;
-  const targetId = safeCompetitionId(targetCompetition);
   if (!targetId) return true;
   const shared = SHORT_LEAGUE_OVERRIDES.get(normalizedName(label));
   if (shared) return shared.has(targetId);

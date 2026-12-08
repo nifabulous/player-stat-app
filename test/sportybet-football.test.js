@@ -120,4 +120,8 @@ test('SportyBet matching ignores Youth League and SRL tournaments with identical
     eventId: 'sr:match:ll2', startsAt: '2026-12-08T17:45:00.000Z', tournamentName: 'LaLiga 2',
     homeTeam: 'Viking', awayTeam: 'Feyenoord',
   }, games, {competition: 'La Liga'}), null);
+  assert.equal(matchCanonical({
+    eventId: 'sr:match:unk', startsAt: '2026-12-08T17:45:00.000Z', tournamentName: 'Premier League',
+    homeTeam: 'Viking', awayTeam: 'Feyenoord',
+  }, games, {competition: 'Unknown Cup'}), null);
 });
