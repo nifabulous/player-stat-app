@@ -23,12 +23,12 @@ function footballPropsFixture(db) {
     INSERT INTO football_players (id, display_name, birth_date) VALUES
       ('fp-saka', 'Bukayo Saka', '2001-09-05'),
       ('fp-sub', 'Ethan Nwaneri', '2007-03-21');
-    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
-      ('fm-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 1),
-      ('fm-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 3, 1),
-      ('fm-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0),
-      ('fm-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0),
-      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at) VALUES
+      ('fm-1', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 1, '2026-11-01T17:30:00.000Z'),
+      ('fm-2', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 3, 1, '2026-11-08T17:30:00.000Z'),
+      ('fm-3', 1000001, '2026-11-15', '2026-11-15T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0, '2026-11-15T17:30:00.000Z'),
+      ('fm-4', 1000001, '2026-11-22', '2026-11-22T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0, '2026-11-22T17:30:00.000Z'),
+      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL, NULL);
   `);
   const insertLine = db.prepare(`INSERT INTO football_player_lines
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, passes, tackles, fouls, yellow_cards, red_cards, xg, xa)
@@ -126,11 +126,11 @@ test('prefers recently active Last-First duplicate player row over stale First-L
     INSERT INTO football_players (id, display_name, birth_date) VALUES
       ('fp-old', 'Aaron Wan-Bissaka', '1997-11-26'),
       ('fp-active', 'Wan-Bissaka Aaron', NULL);
-    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score) VALUES
-      ('fm-old', 1000001, '2025-12-14', '2025-12-14T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 1),
-      ('fm-new-1', 1000001, '2026-10-17', '2026-10-17T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0),
-      ('fm-new-2', 1000001, '2026-11-21', '2026-11-21T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0),
-      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at, lineups_source, lineups_observed_at) VALUES
+      ('fm-old', 1000001, '2025-12-14', '2025-12-14T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 1, '2025-12-14T17:30:00.000Z', NULL, NULL),
+      ('fm-new-1', 1000001, '2026-10-17', '2026-10-17T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0, '2026-10-17T17:30:00.000Z', NULL, NULL),
+      ('fm-new-2', 1000001, '2026-11-21', '2026-11-21T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0, '2026-11-21T17:30:00.000Z', NULL, NULL),
+      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL, NULL, NULL, NULL);
     INSERT INTO football_player_lines
       (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, passes, tackles, fouls, yellow_cards, red_cards, xg, xa)
     VALUES
@@ -147,5 +147,46 @@ test('prefers recently active Last-First duplicate player row over stale First-L
   assert.equal(report.matchedProps, 1);
   assert.equal(report.props[0].playerId, 'fp-active');
   assert.equal(report.props[0].sampleMatches, 2);
+  db.close();
+});
+
+test('does not rank duplicate player rows using null or post-cutoff observation timestamps', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO football_competitions (id, name, country, kind) VALUES ('premier-league', 'Premier League', 'England', 'league');
+    INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
+      (1000001, 'premier-league', '2026/27', 'split', '2025-08-01', '2027-05-31');
+    INSERT INTO football_teams (id, name, country) VALUES
+      ('ft-home', 'Aston Villa', 'England'),
+      ('ft-away', 'PSG', 'France');
+    INSERT INTO football_players (id, display_name, birth_date) VALUES
+      ('fp-old', 'Aaron Wan-Bissaka', '1997-11-26'),
+      ('fp-late', 'Wan-Bissaka Aaron', NULL);
+    INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at, lineups_source, lineups_observed_at) VALUES
+      ('fm-old', 1000001, '2025-12-14', '2025-12-14T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 1, '2025-12-14T17:30:00.000Z', NULL, NULL),
+      ('fm-late-obs', 1000001, '2026-11-21', '2026-11-21T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0, '2026-12-08T16:00:00.000Z', NULL, NULL),
+      ('fm-null-obs', 1000001, '2026-11-28', '2026-11-28T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 0, NULL, NULL, NULL),
+      ('fm-up', 1000001, '2026-12-08', '2026-12-08T20:00:00.000Z', 'ft-home', 'ft-away', 'scheduled', NULL, NULL, NULL, 'fixture', '2026-12-08T19:00:00.000Z');
+    INSERT INTO football_player_lines
+      (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, passes, tackles, fouls, yellow_cards, red_cards, xg, xa)
+    VALUES
+      ('fm-old', 'fbref', 'old-1', 'fp-old', 'st-h', 'ft-home', 'DF', 90, 0, 0, 0, 0, 65, 2, 1, 0, 0, 0, 0),
+      ('fm-late-obs', 'flashscore', 'new-1', 'fp-late', 'st-h', 'ft-home', 'DF', 90, 0, 0, 0, 0, 34, 1, 1, 0, 0, 0, 0),
+      ('fm-null-obs', 'flashscore', 'new-2', 'fp-late', 'st-h', 'ft-home', 'DF', 85, 0, 0, 0, 0, 32, 1, 0, 0, 0, 0, 0);
+    INSERT INTO football_lineups (match_id, source, source_player_id, player_id, source_team_id, team_id, role)
+      VALUES ('fm-up', 'fixture', 'new-lu', 'fp-late', 'st-h', 'ft-home', 'starter');
+    INSERT INTO football_market_quotes
+      (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
+    VALUES
+      ('fm-up', 'sportybet', 'sportybet', 'player_passes', 'pre_close', 'k-wb', 55, 'Wan-Bissaka, Aaron (Aston Villa) 55+', 3.9, 'player', 'wb-1', 'Wan-Bissaka, Aaron (Aston Villa)', '2026-12-08T13:00:00.000Z');
+  `);
+
+  const preCutoff = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T14:00:00.000Z'});
+  assert.equal(preCutoff.matchedProps, 1);
+  assert.equal(preCutoff.props[0].playerId, 'fp-old');
+
+  const postObs = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T17:00:00.000Z'});
+  assert.equal(postObs.matchedProps, 1);
+  assert.equal(postObs.props[0].playerId, 'fp-late');
   db.close();
 });

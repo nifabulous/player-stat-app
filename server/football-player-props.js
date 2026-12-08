@@ -123,18 +123,23 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.team_id IN (?, ?)
       AND m.status = 'finished'
+      AND m.result_observed_at IS NOT NULL
+      AND datetime(m.result_observed_at) <= datetime(?)
+      AND (m.lineups_observed_at IS NULL OR datetime(m.lineups_observed_at) <= datetime(?))
       AND m.match_date >= ?
-      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
-    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, floorDate, cutoffAt);
+      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) < datetime(?)
+    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const lineupRows = matchId
     ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId,
-          0 AS teamGames, COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS lastPlayedAt,
+          0 AS teamGames, m.lineups_observed_at AS lastPlayedAt,
           1 AS inLineup
         FROM football_lineups lu
         JOIN football_players p ON p.id = lu.player_id
         JOIN football_matches m ON m.id = lu.match_id
         WHERE lu.match_id = ?
-          AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') <= ?`).all(matchId, cutoffAt)
+          AND m.lineups_source = lu.source
+          AND m.lineups_observed_at IS NOT NULL
+          AND datetime(m.lineups_observed_at) <= datetime(?)`).all(matchId, cutoffAt)
     : [];
 
   const byId = new Map();
