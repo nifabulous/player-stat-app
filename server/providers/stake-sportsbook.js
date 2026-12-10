@@ -258,7 +258,62 @@ function lineValue(offer, selection) {
   return number(selection?.line ?? selection?.points ?? selection?.handicap ?? offer?.line ?? offer?.points ?? offer?.handicap);
 }
 
+// Browser/API exports of Stake's Same Game Multi pages: {capturedAt, games: [{title|fixture, url, scheduled, rows: [...]}]}
+// where each row is one player prop with both default-line sides.
+function isStakeSgmCapture(payload) {
+  return Boolean(payload) && !Array.isArray(payload) && Array.isArray(payload.games)
+    && payload.games.some(game => Array.isArray(game?.rows));
+}
+
+function sgmSkipMarket(name) {
+  const key = normalizedName(name);
+  if (/first scorer|last scorer|first basket|anytime/.test(key)) return true;
+  // normalizedMarket() would store "First Quarter Rebounds" as full-game rebounds, so only first-quarter points is allowed.
+  return /quarter|half/.test(key) && !/^(first|1st) quarter points$/.test(key);
+}
+
+function sgmTeams(game) {
+  const text = String(game?.title || game?.fixture || '').replace(/\s*-\s*Stake\.com\s*$/i, '').trim();
+  const parts = text.split(/\s+vs\.?\s+/i).map(part => part.trim()).filter(Boolean);
+  return parts.length === 2 ? parts : null;
+}
+
+function sgmStart(game) {
+  const epoch = String(game?.url || '').match(/\/(\d{12,13})-/);
+  if (epoch) return new Date(Number(epoch[1])).toISOString();
+  // "2026-12-09 01:00" carries no zone; read as UTC. The 6h game-match window absorbs a local-time offset.
+  const scheduled = String(game?.scheduled || '').trim().replace(' ', 'T');
+  const parsed = Date.parse(/T\d{2}:\d{2}$/.test(scheduled) ? `${scheduled}:00Z` : scheduled);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+function sgmOffer(row) {
+  const over = row?.over;
+  const under = row?.under;
+  const line = number(row?.line);
+  const usable = leg => leg && leg.disabled !== true && number(leg.odds) !== null && number(leg.odds) > 1;
+  if (!row?.market || !row?.player || line === null || !usable(over) || !usable(under)) return null;
+  const playerName = String(row.player).replace(/\s*\([A-Z]{1,2}(?:\/[A-Z]{1,2})?\)\s*$/, '').trim();
+  return {market: String(row.market), playerName, line, selections: [
+    {side: 'Over', odds: number(over.odds), line}, {side: 'Under', odds: number(under.odds), line}]};
+}
+
+function sgmMatch(game) {
+  const teams = sgmTeams(game);
+  const startsAt = sgmStart(game);
+  if (!teams || !startsAt) return null;
+  const offers = [];
+  let skippedRows = 0;
+  for (const row of Array.isArray(game.rows) ? game.rows : []) {
+    const offer = sgmSkipMarket(row?.market) ? null : sgmOffer(row);
+    if (offer) offers.push(offer); else skippedRows++;
+  }
+  return {id: game.url || game.title || game.fixture, startsAt, sourceUrl: game.url || null,
+    competitors: [{name: teams[0], role: 'home'}, {name: teams[1], role: 'away'}], offers, skippedRows};
+}
+
 function stakeMatchesFromPayload(payload) {
+  if (isStakeSgmCapture(payload)) return payload.games.map(sgmMatch).filter(Boolean);
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.matches)) return payload.matches;
   if (Array.isArray(payload?.data?.matches)) return payload.data.matches;
@@ -271,9 +326,12 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
   const games = gameRows(db, season);
   const players = playerCatalog(db);
   const rows = [];
+  const unresolvedPlayers = new Set();
   let matched = 0;
   let skipped = 0;
+  let skippedRows = 0;
   for (const match of Array.isArray(matches) ? matches : []) {
+    skippedRows += Number(match?.skippedRows) || 0;
     const game = matchGame(match, games);
     const {home, away} = competitorPair(match);
     if (!game) { skipped++; continue; }
@@ -296,7 +354,10 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
         const side = selectionSide(selection);
         const line = lineValue(offer, selection);
         const isOverUnder = /^(over|under)$/.test(side) || /\b(over|under)\b/.test(side);
-        const entityKey = player?.id ? `player:${player.id}` : team?.teamId ? `team:${team.teamId}` : market === 'points' && !offerTeam && !offerPlayer ? 'match' : null;
+        // An offer that names a player but did not resolve must never fall through to a game-total row.
+        const namesPlayer = Boolean(offer?.playerName || offer?.player || offer?.athlete);
+        const entityKey = player?.id ? `player:${player.id}` : team?.teamId ? `team:${team.teamId}` : market === 'points' && !offerTeam && !offerPlayer && !namesPlayer ? 'match' : null;
+        if (isOverUnder && !entityKey && namesPlayer) unresolvedPlayers.add(String(offer.playerName || offer.player?.name || offer.player || offer.athlete?.name || offer.athlete));
         if (isOverUnder && entityKey) {
           const key = `${market}|${entityKey}|${line ?? ''}`;
           const current = pairRows.get(key) || {gameId: game.gameId, playerId: player?.id || null, teamId: team?.teamId || null,
@@ -317,7 +378,7 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
     matched++;
     rows.push(...eventRows);
   }
-  return {provider, capturedAt: new Date(capturedAt).toISOString(), rows, matched, skipped};
+  return {provider, capturedAt: new Date(capturedAt).toISOString(), rows, matched, skipped, skippedRows, unresolvedPlayers: [...unresolvedPlayers].sort()};
 }
 
-module.exports = {DEFAULT_BASE_URL, fetchStakeMatches, normalizeStakeMatches, matchStart, competitorPair, stakeMatchesFromPayload};
+module.exports = {DEFAULT_BASE_URL, fetchStakeMatches, normalizeStakeMatches, matchStart, competitorPair, stakeMatchesFromPayload, isStakeSgmCapture};
