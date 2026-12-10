@@ -22,6 +22,17 @@ const {nextLocalCalendarDate} = require('./prediction-schedule');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
+function laterIso(left, right) {
+  const leftMs = Date.parse(left || '');
+  const rightMs = Date.parse(right || '');
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) {
+    return new Date(Math.max(leftMs, rightMs)).toISOString();
+  }
+  if (Number.isFinite(rightMs)) return new Date(rightMs).toISOString();
+  if (Number.isFinite(leftMs)) return new Date(leftMs).toISOString();
+  return new Date().toISOString();
+}
+
 function parseDailyArgs(argv = []) {
   const out = {source: 'espn-schedule', season: null, date: null, dryRun: false, positionsOnly: false, flashscoreCapture: null};
   for (let index = 0; index < argv.length; index++) {
@@ -136,11 +147,15 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       // New ESPN aliases bring public names; rebuild the read model when any name changed.
       const preferredNamesChanged = refreshPreferredNames(db, {season: normalizedSeason});
       if (reviewedAliasReconciliation.merged || preferredNamesChanged) rebuildCurrentBasketballDataset(db, {season: normalizedSeason, now});
-      const settledPredictions = settlePredictions(db, {now});
+      // ESPN's live feed timestamp can land seconds after process startup; keep
+      // the prediction cutoff at least as recent as the imported injury snapshot
+      // so fresh OUT/questionable statuses take effect immediately.
+      const effectiveNow = injuryReport?.status === 'succeeded' ? laterIso(now, injuryReport.observedAt) : now;
+      const settledPredictions = settlePredictions(db, {now: effectiveNow});
       let learning = {status: 'skipped'};
       if (learningCycleRunner) {
         try {
-          learning = await learningCycleRunner({db, sport: 'basketball', season: normalizedSeason, now, settledPredictions, importRunId: run.id, selectedSource: provider});
+          learning = await learningCycleRunner({db, sport: 'basketball', season: normalizedSeason, now: effectiveNow, settledPredictions, importRunId: run.id, selectedSource: provider});
           if (learning?.status === 'failed') log(`Daily learning cycle failed; import remains successful: ${learning.error}`);
         } catch (error) {
           learning = {status: 'failed', error: error.message};
@@ -150,7 +165,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       let prediction = {status: 'skipped'};
       if (predictionRunner) {
         try {
-          prediction = await predictionRunner({db, env, sport: 'basketball', season: normalizedSeason, now, date, settledPredictions, importRunId: run.id, selectedSource: provider});
+          prediction = await predictionRunner({db, env, sport: 'basketball', season: normalizedSeason, now: effectiveNow, date, settledPredictions, importRunId: run.id, selectedSource: provider});
           if (prediction?.status === 'failed') log(`Daily prediction cycle failed; import remains successful: ${prediction.error}`);
         } catch (error) {
           prediction = {status: 'failed', error: error.message};

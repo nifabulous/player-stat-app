@@ -28,7 +28,9 @@ function played(actual) {
 function forecastEstimate(row, key) {
   const forecast = row.forecast || {};
   const value = key === 'minutes' ? forecast.minutes : forecast.production?.[key];
-  return finite(value?.estimate);
+  // Measure residuals against rawEstimate so prior calibration adjustments do
+  // not feed back into subsequent residual means across prediction runs.
+  return finite(value?.rawEstimate) ?? finite(value?.estimate);
 }
 
 function buildResidualCalibrationFromRows(rows, {before = null, minSamples = 50, window = 5000} = {}) {

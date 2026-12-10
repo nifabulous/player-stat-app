@@ -180,11 +180,12 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
   const rawEstimate = Math.max(0, Number(estimate) || 0);
   const usableCalibration = calibration?.ready === true ? calibration : null;
   // Correct only the learned bias, never more than 15% of the raw estimate or
-  // three units. This keeps a short-lived residual swing from becoming a new
-  // point estimate while still addressing the demonstrated composite overcall.
+  // three units. Residuals are (actual - rawEstimate), so negative residualMean
+  // indicates over-projection and subtracts from rawEstimate, while positive
+  // residualMean indicates under-projection and adds to rawEstimate.
   const residualMean = finite(usableCalibration?.residualMean);
   const correctionCap = Math.min(3, Math.max(0.5, rawEstimate * 0.15));
-  const calibrationAdjustment = residualMean === null ? 0 : round(clamp(-residualMean, -correctionCap, correctionCap));
+  const calibrationAdjustment = residualMean === null ? 0 : round(clamp(residualMean, -correctionCap, correctionCap));
   const adjustedEstimate = Math.max(0, rawEstimate + calibrationAdjustment);
   const deviation = Math.max(standardDeviation(observed, 0), adjustedEstimate * 0.15, 0.5, finite(usableCalibration?.deviationFloor) || 0, finite(minimumDeviation) || 0);
   const variance = deviation * deviation;
