@@ -277,6 +277,22 @@ test('runs the scheduled prediction handoff after promotion and reports its targ
   db.close();
 });
 
+test('advances prediction cutoff when ESPN injury report timestamp is later than import start', async () => {
+  const db = openDb(':memory:');
+  let handoffNow = null;
+  const result = await runDailyImport({
+    db,
+    env: {PSL_BASKETBALL_SOURCE: 'espn-schedule'},
+    now: '2026-11-25T09:00:00.000Z',
+    espnAdapter: {fetchEspnScheduleBatch: async () => batch('espn-schedule')},
+    injuryAdapter: {fetchEspnInjuryReport: async () => ({season: '2026/27', sourceUrl: 'https://injuries.test', observedAt: '2026-11-25T09:00:22.000Z', injuries: []})},
+    predictionRunner: async args => { handoffNow = args.now; return {status: 'succeeded', targetDate: '2026-11-26', predictions: 2}; },
+  });
+  assert.equal(result.injuryReport.observedAt, '2026-11-25T09:00:22.000Z');
+  assert.equal(handoffNow, '2026-11-25T09:00:22.000Z');
+  db.close();
+});
+
 test('default learning runner passes the database through to the learning cycle', async () => {
   const db = openDb(':memory:');
   const result = await defaultLearningCycleRunner({

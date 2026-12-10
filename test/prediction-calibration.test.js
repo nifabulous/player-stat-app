@@ -38,15 +38,41 @@ test('residual calibration is point-in-time, excludes DNPs, and reports empirica
   assert.equal(calibration.metrics.points.residualMean, 1.6667);
 });
 
-test('ready residual calibration applies a bounded bias correction and exposes the raw estimate', () => {
-  const forecast = metricForecast(20, [18, 20, 22], 10, 'normal', {
+test('ready residual calibration applies a bounded bias correction in the residual direction and exposes the raw estimate', () => {
+  const underProjected = metricForecast(20, [18, 20, 22], 10, 'normal', {
     ready: true,
     residualMean: 4,
     deviationFloor: 2,
   });
-  assert.equal(forecast.rawEstimate, 20);
-  assert.equal(forecast.calibrationAdjustment, -3);
-  assert.equal(forecast.estimate, 17);
+  assert.equal(underProjected.rawEstimate, 20);
+  assert.equal(underProjected.calibrationAdjustment, 3);
+  assert.equal(underProjected.estimate, 23);
+
+  const overProjected = metricForecast(20, [18, 20, 22], 10, 'normal', {
+    ready: true,
+    residualMean: -2.2,
+    deviationFloor: 2,
+  });
+  assert.equal(overProjected.rawEstimate, 20);
+  assert.equal(overProjected.calibrationAdjustment, -2.2);
+  assert.equal(overProjected.estimate, 17.8);
+});
+
+test('residual calibration prefers rawEstimate over calibrated estimate when computing settled residuals', () => {
+  const rows = [
+    {
+      ...settledRow(1, {actual: 18}),
+      forecast: {minutes: {estimate: 30}, production: {points: {rawEstimate: 20, estimate: 17}}},
+    },
+    {
+      ...settledRow(2, {actual: 19}),
+      forecast: {minutes: {estimate: 30}, production: {points: {rawEstimate: 20, estimate: 17}}},
+    },
+  ];
+  const calibration = buildResidualCalibrationFromRows(rows, {
+    before: '2026-11-20T00:00:00.000Z', minSamples: 2,
+  });
+  assert.equal(calibration.metrics.points.residualMean, -1.5);
 });
 
 test('unready residual calibration does not change the estimate', () => {
