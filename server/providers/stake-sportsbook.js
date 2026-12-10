@@ -294,6 +294,8 @@ function sgmOffer(row) {
   const usable = leg => leg && leg.disabled !== true && number(leg.odds) !== null && number(leg.odds) > 1;
   if (!row?.market || !row?.player || line === null || !usable(over) || !usable(under)) return null;
   const playerName = String(row.player).replace(/\s*\([A-Z]{1,2}(?:\/[A-Z]{1,2})?\)\s*$/, '').trim();
+  // A blank name would no longer read as a player prop downstream and could become a game-total row.
+  if (!playerName) return null;
   return {market: String(row.market), playerName, line, selections: [
     {side: 'Over', odds: number(over.odds), line}, {side: 'Under', odds: number(under.odds), line}]};
 }

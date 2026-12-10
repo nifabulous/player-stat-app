@@ -86,6 +86,20 @@ test('normalizes complete player pairs and reports what it dropped instead of hi
   database.close();
 });
 
+test('a player name that is blank after trimming is skipped, never stored as a game total', () => {
+  const database = db();
+  const rows = [
+    row('Points', '20.5', '  ', side(1.8, 'Over'), side(1.9, 'Under')),
+    row('Points', '20.5', ' (SG)', side(1.8, 'Over'), side(1.9, 'Under')),
+    row('Assists', '3.5', 'VJ Edgecombe (SG)', side(1.64, 'Over'), side(2.08, 'Under')),
+  ];
+  const result = normalizeStakeMatches(stakeMatchesFromPayload(capture(rows)), {db: database, season: '2026/27', capturedAt: '2026-12-10T17:42:45.650Z'});
+  assert.deepEqual(result.rows.map(item => `${item.playerId}:${item.market}`), ['vj:assists']);
+  assert.equal(result.rows.some(item => item.selection === 'match'), false);
+  assert.equal(result.skippedRows, 2);
+  database.close();
+});
+
 test('import-stake --file stores SGM props at the capture time and a repeat import adds nothing', async () => {
   const database = db();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stake-sgm-'));
