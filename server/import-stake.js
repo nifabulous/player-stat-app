@@ -7,7 +7,7 @@ const {openDb} = require('./db');
 const {loadDotEnv} = require('./env');
 const {importMarketLines} = require('./market-lines');
 const {normalizeCaptureWindow} = require('./market-capture');
-const {fetchStakeMatches, normalizeStakeMatches, DEFAULT_BASE_URL, matchStart, stakeMatchesFromPayload} = require('./providers/stake-sportsbook');
+const {fetchStakeMatches, normalizeStakeMatches, DEFAULT_BASE_URL, matchStart, stakeMatchesFromPayload, isStakeSgmCapture} = require('./providers/stake-sportsbook');
 const {normalizeStakeFootballMatches, importStakeFootballOdds} = require('./providers/stake-football');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
@@ -99,7 +99,7 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
   const season = seasonLabel(args.season || (sport === 'football' ? env.PSL_FOOTBALL_SEASON : env.PSL_BASKETBALL_SEASON) || '2026/27');
   const captureWindow = args.captureWindow === null || args.captureWindow === undefined ? null : normalizeCaptureWindow(args.captureWindow);
   if (captureWindow === 'auto') throw new Error('captureWindow must be t24, t1, or closing');
-  const capturedAt = args.capturedAt || now;
+  let capturedAt = args.capturedAt || now;
   if (!Number.isFinite(Date.parse(capturedAt))) throw new Error('capturedAt must be an ISO timestamp');
   let matches;
   let meta = {requests: 0, cacheHits: 0, remaining: null};
@@ -110,6 +110,11 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
     catch (error) { throw new Error(`Stake capture file could not be read: ${error.message}`); }
     matches = stakeMatchesFromPayload(payload);
     if (!matches.length) throw new Error('Stake capture file did not contain any matches');
+    // SGM captures record when they were taken; other files keep using the run time unless --captured-at is given.
+    if (!args.capturedAt && isStakeSgmCapture(payload)) {
+      if (!Number.isFinite(Date.parse(payload.capturedAt))) throw new Error('Stake SGM capture is missing a valid capturedAt');
+      capturedAt = payload.capturedAt;
+    }
   } else {
     if (sport === 'football' && args.provider && args.provider !== 'stake-sportsbook') throw new Error('non-Stake football imports require --file');
     const catalog = await fetchStakeMatches({apiKey: env.PSL_STAKE_API_KEY || '', accessToken: env.PSL_STAKE_API_TOKEN || '', baseUrl: env.PSL_STAKE_API_BASE_URL || DEFAULT_BASE_URL,
@@ -136,6 +141,7 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
   return {status: args.dryRun ? 'dry-run' : 'succeeded', provider: normalized.provider, season, date: args.date || null,
     captureWindow, capturedAt: normalized.capturedAt,
     requests: meta.requests, cacheHits: meta.cacheHits, matched: normalized.matched, skipped: normalized.skipped, rows: normalized.rows.length,
+    skippedRows: normalized.skippedRows, unresolvedPlayers: normalized.unresolvedPlayers,
     rateLimitRemaining: meta.remaining};
 }
 

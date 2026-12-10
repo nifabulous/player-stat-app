@@ -65,14 +65,18 @@ function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows
   const normalized = rows.map((row, index) => validateRow(db, row, index));
   const insert = db.prepare(`INSERT INTO market_lines
     (id, provider, captured_at, game_id, player_id, team_id, scope, market, selection, line, odds, over_odds, under_odds, source_url, payload_json, imported_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(provider, captured_at, game_id, player_id, team_id, market, selection, line) DO NOTHING`);
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM market_lines WHERE provider = ? AND captured_at = ? AND game_id = ?
+      AND player_id IS ? AND team_id IS ? AND market = ? AND selection IS ? AND line IS ?)`);
+  // The table's UNIQUE key includes nullable columns, and SQLite treats NULLs as distinct, so ON CONFLICT never
+  // fires for player or team rows. The null-safe NOT EXISTS keeps a repeated capture from duplicating snapshots.
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const row of normalized) {
       const payload = normalizedCaptureWindow ? {...row, captureWindow: normalizedCaptureWindow} : row;
       insert.run(crypto.randomUUID(), source, captured, row.gameId, row.playerId, row.teamId, row.scope, row.market, row.selection,
-        row.line, row.odds, row.overOdds, row.underOdds, row.sourceUrl, JSON.stringify(payload), importedAt);
+        row.line, row.odds, row.overOdds, row.underOdds, row.sourceUrl, JSON.stringify(payload), importedAt,
+        source, captured, row.gameId, row.playerId, row.teamId, row.market, row.selection, row.line);
     }
     db.exec('COMMIT');
   } catch (error) {
