@@ -146,15 +146,15 @@ function listMarketLines(db, {gameId = null, playerId = null, teamId = null, sco
   return normalizedCaptureWindow === null ? mapped : mapped.filter(row => row.captureWindow === normalizedCaptureWindow).slice(0, safeLimit);
 }
 
-function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
-  const game = db.prepare(`SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId
+function gameMarketSnapshot(db, {gameId, game: providedGame = null, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
+  const game = providedGame || db.prepare(`SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId
     FROM games WHERE id = ?`).get(gameId);
   const unavailable = {available: false, market: 'moneyline', capturedAt: null, provider: null, home: null, away: null, overround: null};
   if (!game) {
     return {
       ...unavailable,
       total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
-      spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
+      spread: gameSpreadSnapshot(db, {gameId, game: null, cutoffAt, maxAgeHours}),
     };
   }
   const rows = listMarketLines(db, {gameId, scope: 'team', market: 'moneyline', before: cutoffAt, maxAgeHours, limit: 500})
@@ -170,7 +170,7 @@ function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_
     return {...unavailable, capturedAt: home?.capturedAt || away?.capturedAt || null,
       provider: home?.provider || away?.provider || null,
       total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
-      spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
+      spread: gameSpreadSnapshot(db, {gameId, game, cutoffAt, maxAgeHours})};
   }
   const homeImplied = 1 / home.odds;
   const awayImplied = 1 / away.odds;
@@ -181,7 +181,7 @@ function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_
   return {available: true, market: 'moneyline', capturedAt: home.capturedAt >= away.capturedAt ? home.capturedAt : away.capturedAt,
     provider: home.provider === away.provider ? home.provider : 'mixed', home: side(home), away: side(away), overround: round(overround, 6),
     total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
-    spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
+    spread: gameSpreadSnapshot(db, {gameId, game, cutoffAt, maxAgeHours})};
 }
 
 function pairedTotalSnapshot(rows, {market = 'points'} = {}) {
@@ -217,12 +217,12 @@ function gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_M
   return pairedTotalSnapshot(listMarketLines(db, {gameId, scope: 'game', market: 'points', selection: 'match', before: cutoffAt, maxAgeHours, limit: 500}));
 }
 
-function gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
+function gameSpreadSnapshot(db, {gameId, game: providedGame = null, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
   const unavailable = {
     available: false, market: 'spread', capturedAt: null, provider: null,
     absSpread: null, homeLine: null, awayLine: null, homeOdds: null, awayOdds: null,
   };
-  const game = db.prepare('SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId FROM games WHERE id = ?').get(gameId);
+  const game = providedGame || db.prepare('SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId FROM games WHERE id = ?').get(gameId);
   if (!game) return unavailable;
   const rows = listMarketLines(db, {gameId, scope: 'team', market: 'spread', before: cutoffAt, maxAgeHours, limit: 500})
     .filter(row => row.teamId && finite(row.line) !== null && finite(row.odds) !== null && row.odds > 1);

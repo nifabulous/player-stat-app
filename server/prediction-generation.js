@@ -242,7 +242,7 @@ function opportunitySnapshot(game, teamId, lines, {previousTeamGame = null} = {}
   };
 }
 
-function buildForecast(db, {game, player, teamId, teamName, opponentId, season, cutoffAt, thresholds, strengths, historicalPriors, nameKeysById = null, intervalCalibration = null, marketSelection = {}, marketMaxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS}) {
+function buildForecast(db, {game, player, teamId, teamName, opponentId, season, cutoffAt, thresholds, strengths, historicalPriors, nameKeysById = null, intervalCalibration = null, marketSelection = {}, marketMaxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS, gameMarkets: cachedGameMarkets = null}) {
   const lines = recentLines(db, {playerId: player.playerId, teamId, season, before: cutoffAt});
   if (!lines.length) return null;
   const participationQuality = zeroHeavyRecentLog(recentParticipation(db, {playerId: player.playerId, teamId, season, before: cutoffAt}));
@@ -277,15 +277,21 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const playProbability = evidenceStatus === 'unknown' || freshnessScore === null || freshnessScore >= 0.95
     ? basePlayProbability
     : round(1 - (1 - basePlayProbability) * freshnessScore, 4);
-  const gameMarkets = gameMarketSnapshot(db, {gameId: game.gameId, cutoffAt, maxAgeHours: marketMaxAgeHours});
-  const spreadContext = spreadMinutesAdjustment(adjustedMinutesBase, gameMarkets);
+  const gameMarkets = cachedGameMarkets || gameMarketSnapshot(db, {gameId: game.gameId, game: {homeTeamId: game.homeTeamId, awayTeamId: game.awayTeamId}, cutoffAt, maxAgeHours: marketMaxAgeHours});
   // Sportsbook props void on DNP and settled accuracy metrics exclude DNPs, so
   // non-out forecasts remain conditional on playing rather than taking a 20%
   // unconditional playProbability haircut that creates false Under edges.
-  const preSpreadMinutes = Math.max(0, adjustedMinutesBase);
-  const minutesEstimate = evidenceStatus === 'out'
+  const availabilityMinutes = evidenceStatus === 'out'
     ? Math.max(0, adjustedMinutesBase * playProbability)
-    : Math.max(0, preSpreadMinutes * spreadContext.minutesFactor);
+    : Math.max(0, adjustedMinutesBase);
+  const spreadContext = evidenceStatus === 'out'
+    ? {
+        minutesFactor: 1,
+        blowoutRisk: finite(gameMarkets?.spread?.absSpread) !== null && finite(gameMarkets?.spread?.absSpread) >= 8 ? 'elevated' : 'normal',
+        absSpread: finite(gameMarkets?.spread?.absSpread),
+      }
+    : spreadMinutesAdjustment(availabilityMinutes, gameMarkets);
+  const minutesEstimate = Math.max(0, availabilityMinutes * spreadContext.minutesFactor);
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
@@ -423,8 +429,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     recommendationGuard: recommendationGuardResult,
     minutes: {
       estimate: round(minutesEstimate),
-      rawEstimate: round(preSpreadMinutes),
-      spreadAdjustment: round(minutesEstimate - preSpreadMinutes),
+      rawEstimate: round(availabilityMinutes),
+      spreadAdjustment: round(minutesEstimate - availabilityMinutes),
       lower: round(Math.max(0, minutesEstimate - 1.25 * minutesDeviation)),
       upper: round(minutesEstimate + 1.25 * minutesDeviation),
       deviation: round(minutesDeviation),
@@ -515,6 +521,12 @@ function generatePredictions(db, {
   try {
     runInsert.run(run.id, sport, season, MODEL_NAME, MODEL_VERSION, horizon, now, cutoffAt, JSON.stringify(config), cycleKey || null);
     for (const game of games) {
+      const gameMarkets = gameMarketSnapshot(db, {
+        gameId: game.gameId,
+        game: {homeTeamId: game.homeTeamId, awayTeamId: game.awayTeamId},
+        cutoffAt,
+        maxAgeHours: marketMaxAgeHours,
+      });
       const sides = [
         {teamId: game.homeTeamId, teamName: game.homeTeamName, opponentId: game.awayTeamId, opponentName: game.awayTeamName},
         {teamId: game.awayTeamId, teamName: game.awayTeamName, opponentId: game.homeTeamId, opponentName: game.homeTeamName},
@@ -524,7 +536,7 @@ function generatePredictions(db, {
       for (const player of playersForGame(db, {teamIds: selectedSides.map(side => side.teamId), season, before: cutoffAt})) {
         const side = sideByTeam.get(player.teamId);
         if (!side) continue;
-        const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours});
+        const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours, gameMarkets});
         if (!forecast) continue;
         const id = crypto.randomUUID();
         insertPrediction.run(id, run.id, game.gameId, player.playerId, now, cutoffAt,

@@ -377,6 +377,14 @@ test('applies spread-aware minutes reduction on large pregame spreads for starte
   assert.equal(spreadPlayer.featureSnapshot.opportunity.blowoutRisk, 'elevated');
   assert.equal(spreadPlayer.featureSnapshot.opportunity.absSpread, 12.5);
   assert.ok(spreadPlayer.production.points.rawEstimate < basePlayer.production.points.rawEstimate);
+
+  db.prepare(`INSERT INTO player_availability_evidence
+    (game_id, player_id, status, expected_role, starter_status, source, observed_at, confidence, payload_json)
+    VALUES ('pred-upcoming-1', 'pred-player-1', 'out', 'starter', 'not_expected', 'fixture', '2026-11-24T08:45:00.000Z', 1.0, '{}')`).run();
+  const outRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T09:00:00.000Z'});
+  const outPlayer = outRun.predictions.find(row => row.gameId === 'pred-upcoming-1' && row.playerId === 'pred-player-1');
+  assert.equal(outPlayer.minutes.estimate, 0);
+  assert.equal(outPlayer.minutes.spreadAdjustment, 0);
   db.close();
 });
 

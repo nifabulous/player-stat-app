@@ -16,6 +16,7 @@ const {
 const {loadHistoricalPriors, previousSeasonLabel} = require('./prediction-history');
 const {playerNameKeys} = require('./player-names');
 const {buildResidualCalibrationFromRows} = require('./prediction-calibration');
+const {gameMarketSnapshot} = require('./market-lines');
 
 function replayCutoff(scheduledAt, leadTimeMs = 60 * 60 * 1000) {
   const timestamp = Date.parse(scheduledAt);
@@ -114,6 +115,11 @@ function replaySeason(db, {
     ];
     const sideByTeam = new Map(sides.map(side => [side.teamId, side]));
     const players = playersForGame(db, {teamIds: sides.map(side => side.teamId), season, before: cutoffAt});
+    const gameMarkets = gameMarketSnapshot(db, {
+      gameId: game.gameId,
+      game: {homeTeamId: game.homeTeamId, awayTeamId: game.awayTeamId},
+      cutoffAt,
+    });
     const recordedAt = new Date(Date.parse(game.scheduledAt) + actualDelayMs).toISOString();
     for (const player of players) {
       const side = sideByTeam.get(player.teamId);
@@ -130,6 +136,7 @@ function replaySeason(db, {
         historicalPriors,
         nameKeysById,
         intervalCalibration,
+        gameMarkets,
       });
       if (!forecast) continue;
       const actual = actualFromLine(line.get(game.gameId, player.playerId));
