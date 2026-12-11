@@ -278,20 +278,14 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     ? basePlayProbability
     : round(1 - (1 - basePlayProbability) * freshnessScore, 4);
   const gameMarkets = cachedGameMarkets || gameMarketSnapshot(db, {gameId: game.gameId, game: {homeTeamId: game.homeTeamId, awayTeamId: game.awayTeamId}, cutoffAt, maxAgeHours: marketMaxAgeHours});
+  const absSpread = finite(gameMarkets?.spread?.absSpread);
+  const blowoutRisk = absSpread !== null && absSpread >= 8 ? 'elevated' : 'normal';
   // Sportsbook props void on DNP and settled accuracy metrics exclude DNPs, so
   // non-out forecasts remain conditional on playing rather than taking a 20%
   // unconditional playProbability haircut that creates false Under edges.
-  const availabilityMinutes = evidenceStatus === 'out'
+  const minutesEstimate = evidenceStatus === 'out'
     ? Math.max(0, adjustedMinutesBase * playProbability)
     : Math.max(0, adjustedMinutesBase);
-  const spreadContext = evidenceStatus === 'out'
-    ? {
-        minutesFactor: 1,
-        blowoutRisk: finite(gameMarkets?.spread?.absSpread) !== null && finite(gameMarkets?.spread?.absSpread) >= 8 ? 'elevated' : 'normal',
-        absSpread: finite(gameMarkets?.spread?.absSpread),
-      }
-    : spreadMinutesAdjustment(availabilityMinutes, gameMarkets);
-  const minutesEstimate = Math.max(0, availabilityMinutes * spreadContext.minutesFactor);
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
@@ -382,9 +376,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     opponentHistory,
     opportunity: {
       ...opportunity,
-      blowoutRisk: spreadContext.blowoutRisk,
-      absSpread: spreadContext.absSpread,
-      spreadMinutesFactor: spreadContext.minutesFactor,
+      blowoutRisk,
+      absSpread,
     },
     confidenceBreakdown,
     confidence,
@@ -429,8 +422,6 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     recommendationGuard: recommendationGuardResult,
     minutes: {
       estimate: round(minutesEstimate),
-      rawEstimate: round(availabilityMinutes),
-      spreadAdjustment: round(minutesEstimate - availabilityMinutes),
       lower: round(Math.max(0, minutesEstimate - 1.25 * minutesDeviation)),
       upper: round(minutesEstimate + 1.25 * minutesDeviation),
       deviation: round(minutesDeviation),
@@ -554,23 +545,6 @@ function generatePredictions(db, {
 }
 
 
-function spreadMinutesAdjustment(minutesBase, gameMarkets) {
-  const base = Math.max(0, Number(minutesBase) || 0);
-  const absSpread = finite(gameMarkets?.spread?.absSpread);
-  if (gameMarkets?.spread?.available !== true || absSpread === null || absSpread < 7.5 || base < 26) {
-    return {
-      minutesFactor: 1,
-      blowoutRisk: absSpread !== null && absSpread >= 8 ? 'elevated' : 'normal',
-      absSpread,
-    };
-  }
-  // Large pregame spreads (>= 7.5 pts) increase fourth-quarter blowout risk,
-  // trimming starter minutes by up to 8% (~2.9 min at -17.5+ spreads).
-  const excess = Math.min(10, absSpread - 7.5);
-  const minutesFactor = round(1 - Math.min(0.08, excess * 0.008), 4);
-  return {minutesFactor, blowoutRisk: 'elevated', absSpread};
-}
-
 module.exports = {
   generatePredictions,
   settlePredictions,
@@ -584,7 +558,6 @@ module.exports = {
   metricForecast,
   recommendationGuard,
   recentParticipation,
-  spreadMinutesAdjustment,
   zeroHeavyRecentLog,
 };
 
