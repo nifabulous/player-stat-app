@@ -154,6 +154,23 @@ test('builds a fair pre-cutoff game moneyline snapshot and excludes later captur
   db.close();
 });
 
+test('selects the balanced main pre-cutoff spread from alternate handicap lines', () => {
+  const db = openDb(':memory:');
+  marketFixture(db);
+  importMarketLines(db, {provider: 'stake-sportsbook', capturedAt: '2026-11-27T16:50:00.000Z', now: '2026-11-27T16:51:00.000Z', rows: [
+    {gameId: 'market-game', teamId: 'market-home', market: 'spread', selection: 'home', line: -14.5, odds: 2.9},
+    {gameId: 'market-game', teamId: 'market-away', market: 'spread', selection: 'away', line: 14.5, odds: 1.38},
+    {gameId: 'market-game', teamId: 'market-home', market: 'spread', selection: 'home', line: -9.5, odds: 1.88},
+    {gameId: 'market-game', teamId: 'market-away', market: 'spread', selection: 'away', line: 9.5, odds: 1.86},
+  ]});
+  const snapshot = gameMarketSnapshot(db, {gameId: 'market-game', cutoffAt: '2026-11-28T01:00:00.000Z'});
+  assert.equal(snapshot.spread.available, true);
+  assert.equal(snapshot.spread.absSpread, 9.5);
+  assert.equal(snapshot.spread.homeLine, -9.5);
+  assert.equal(snapshot.spread.awayLine, 9.5);
+  db.close();
+});
+
 test('selects only fresh positive-edge market sides and sorts strongest first', () => {
   const recommendations = selectMarketRecommendations({
     points: {
