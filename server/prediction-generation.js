@@ -277,12 +277,15 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const playProbability = evidenceStatus === 'unknown' || freshnessScore === null || freshnessScore >= 0.95
     ? basePlayProbability
     : round(1 - (1 - basePlayProbability) * freshnessScore, 4);
+  const gameMarkets = gameMarketSnapshot(db, {gameId: game.gameId, cutoffAt, maxAgeHours: marketMaxAgeHours});
+  const spreadContext = spreadMinutesAdjustment(adjustedMinutesBase, gameMarkets);
   // Sportsbook props void on DNP and settled accuracy metrics exclude DNPs, so
   // non-out forecasts remain conditional on playing rather than taking a 20%
   // unconditional playProbability haircut that creates false Under edges.
+  const preSpreadMinutes = Math.max(0, adjustedMinutesBase);
   const minutesEstimate = evidenceStatus === 'out'
     ? Math.max(0, adjustedMinutesBase * playProbability)
-    : Math.max(0, adjustedMinutesBase);
+    : Math.max(0, preSpreadMinutes * spreadContext.minutesFactor);
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
@@ -344,7 +347,6 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     ? selectMarketRecommendations(markets, marketSelection)
     : [];
   const marketCoverage = marketCoverageSummary(markets, recommendedMarkets);
-  const gameMarkets = gameMarketSnapshot(db, {gameId: game.gameId, cutoffAt, maxAgeHours: marketMaxAgeHours});
   const teamMarkets = teamMarketSnapshot(db, {gameId: game.gameId, teamId, cutoffAt, maxAgeHours: marketMaxAgeHours});
   const confidenceBreakdown = confidenceDetails({availability, lines, minutesValues, teamContext: matchup, opponentHistory});
   const confidence = confidenceBreakdown.score;
@@ -372,7 +374,12 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     availability: {...availability},
     teamContext: matchup,
     opponentHistory,
-    opportunity,
+    opportunity: {
+      ...opportunity,
+      blowoutRisk: spreadContext.blowoutRisk,
+      absSpread: spreadContext.absSpread,
+      spreadMinutesFactor: spreadContext.minutesFactor,
+    },
     confidenceBreakdown,
     confidence,
     playProbability,
@@ -416,6 +423,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     recommendationGuard: recommendationGuardResult,
     minutes: {
       estimate: round(minutesEstimate),
+      rawEstimate: round(preSpreadMinutes),
+      spreadAdjustment: round(minutesEstimate - preSpreadMinutes),
       lower: round(Math.max(0, minutesEstimate - 1.25 * minutesDeviation)),
       upper: round(minutesEstimate + 1.25 * minutesDeviation),
       deviation: round(minutesDeviation),
@@ -533,6 +542,23 @@ function generatePredictions(db, {
 }
 
 
+function spreadMinutesAdjustment(minutesBase, gameMarkets) {
+  const base = Math.max(0, Number(minutesBase) || 0);
+  const absSpread = finite(gameMarkets?.spread?.absSpread);
+  if (gameMarkets?.spread?.available !== true || absSpread === null || absSpread < 7.5 || base < 26) {
+    return {
+      minutesFactor: 1,
+      blowoutRisk: absSpread !== null && absSpread >= 8 ? 'elevated' : 'normal',
+      absSpread,
+    };
+  }
+  // Large pregame spreads (>= 7.5 pts) increase fourth-quarter blowout risk,
+  // trimming starter minutes by up to 8% (~2.9 min at -17.5+ spreads).
+  const excess = Math.min(10, absSpread - 7.5);
+  const minutesFactor = round(1 - Math.min(0.08, excess * 0.008), 4);
+  return {minutesFactor, blowoutRisk: 'elevated', absSpread};
+}
+
 module.exports = {
   generatePredictions,
   settlePredictions,
@@ -546,6 +572,7 @@ module.exports = {
   metricForecast,
   recommendationGuard,
   recentParticipation,
+  spreadMinutesAdjustment,
   zeroHeavyRecentLog,
 };
 

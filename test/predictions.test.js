@@ -356,6 +356,30 @@ test('joins only pre-cutoff game moneylines into every player feature snapshot',
   db.close();
 });
 
+test('applies spread-aware minutes reduction on large pregame spreads for starters', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  const baseline = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T09:00:00.000Z'});
+  const basePlayer = baseline.predictions.find(row => row.gameId === 'pred-upcoming-1' && row.playerId === 'pred-player-1');
+
+  importMarketLines(db, {
+    provider: 'stake-sportsbook', capturedAt: '2026-11-24T08:30:00.000Z', now: '2026-11-24T08:31:00.000Z',
+    rows: [
+      {gameId: 'pred-upcoming-1', teamId: 'pred-home', market: 'spread', selection: 'home', line: -12.5, odds: 1.86},
+      {gameId: 'pred-upcoming-1', teamId: 'pred-away', market: 'spread', selection: 'away', line: 12.5, odds: 1.88},
+    ],
+  });
+  const spreadRun = generatePredictions(db, {sport: 'basketball', season: '2026/27', horizon: 1, now: '2026-11-24T09:00:00.000Z'});
+  const spreadPlayer = spreadRun.predictions.find(row => row.gameId === 'pred-upcoming-1' && row.playerId === 'pred-player-1');
+  assert.equal(spreadPlayer.minutes.rawEstimate, basePlayer.minutes.estimate);
+  assert.ok(spreadPlayer.minutes.spreadAdjustment < 0);
+  assert.ok(spreadPlayer.minutes.estimate < basePlayer.minutes.estimate);
+  assert.equal(spreadPlayer.featureSnapshot.opportunity.blowoutRisk, 'elevated');
+  assert.equal(spreadPlayer.featureSnapshot.opportunity.absSpread, 12.5);
+  assert.ok(spreadPlayer.production.points.rawEstimate < basePlayer.production.points.rawEstimate);
+  db.close();
+});
+
 test('paginates and filters prediction rows at the query boundary', () => {
   const db = openDb(':memory:');
   predictionFixture(db);

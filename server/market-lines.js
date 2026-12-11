@@ -150,7 +150,13 @@ function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_
   const game = db.prepare(`SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId
     FROM games WHERE id = ?`).get(gameId);
   const unavailable = {available: false, market: 'moneyline', capturedAt: null, provider: null, home: null, away: null, overround: null};
-  if (!game) return {...unavailable, total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
+  if (!game) {
+    return {
+      ...unavailable,
+      total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
+      spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
+    };
+  }
   const rows = listMarketLines(db, {gameId, scope: 'team', market: 'moneyline', before: cutoffAt, maxAgeHours, limit: 500})
     .filter(row => row.teamId && Number.isFinite(Number(row.odds)) && Number(row.odds) > 1);
   const latest = new Map();
@@ -162,7 +168,9 @@ function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_
   const away = latest.get('away');
   if (!home || !away) {
     return {...unavailable, capturedAt: home?.capturedAt || away?.capturedAt || null,
-      provider: home?.provider || away?.provider || null, total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
+      provider: home?.provider || away?.provider || null,
+      total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
+      spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
   }
   const homeImplied = 1 / home.odds;
   const awayImplied = 1 / away.odds;
@@ -172,7 +180,8 @@ function gameMarketSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_
     capturedAt: row.capturedAt, provider: row.provider, sourceUrl: row.sourceUrl});
   return {available: true, market: 'moneyline', capturedAt: home.capturedAt >= away.capturedAt ? home.capturedAt : away.capturedAt,
     provider: home.provider === away.provider ? home.provider : 'mixed', home: side(home), away: side(away), overround: round(overround, 6),
-    total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
+    total: gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours}),
+    spread: gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours})};
 }
 
 function pairedTotalSnapshot(rows, {market = 'points'} = {}) {
@@ -206,6 +215,50 @@ function pairedTotalSnapshot(rows, {market = 'points'} = {}) {
 
 function gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
   return pairedTotalSnapshot(listMarketLines(db, {gameId, scope: 'game', market: 'points', selection: 'match', before: cutoffAt, maxAgeHours, limit: 500}));
+}
+
+function gameSpreadSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
+  const unavailable = {
+    available: false, market: 'spread', capturedAt: null, provider: null,
+    absSpread: null, homeLine: null, awayLine: null, homeOdds: null, awayOdds: null,
+  };
+  const game = db.prepare('SELECT home_team_id AS homeTeamId, away_team_id AS awayTeamId FROM games WHERE id = ?').get(gameId);
+  if (!game) return unavailable;
+  const rows = listMarketLines(db, {gameId, scope: 'team', market: 'spread', before: cutoffAt, maxAgeHours, limit: 500})
+    .filter(row => row.teamId && finite(row.line) !== null && finite(row.odds) !== null && row.odds > 1);
+  if (!rows.length) return unavailable;
+  const latestAt = rows[0].capturedAt;
+  const pairs = new Map();
+  for (const row of rows) {
+    if (row.capturedAt !== latestAt) continue;
+    const absKey = String(Math.abs(row.line));
+    const entry = pairs.get(absKey) || {absLine: Math.abs(row.line), home: null, away: null};
+    if (row.teamId === game.homeTeamId && !entry.home) entry.home = row;
+    else if (row.teamId === game.awayTeamId && !entry.away) entry.away = row;
+    pairs.set(absKey, entry);
+  }
+  let best = null;
+  for (const entry of pairs.values()) {
+    const score = entry.home && entry.away
+      ? Math.abs(entry.home.odds - entry.away.odds)
+      : 1 + Math.abs(1 / (entry.home || entry.away).odds - 0.525);
+    if (!best || score < best.score) best = {...entry, score};
+  }
+  if (!best) return unavailable;
+  const provider = best.home && best.away && best.home.provider !== best.away.provider
+    ? 'mixed'
+    : (best.home || best.away).provider;
+  return {
+    available: true,
+    market: 'spread',
+    capturedAt: latestAt,
+    provider,
+    absSpread: round(best.absLine, 2),
+    homeLine: best.home ? best.home.line : null,
+    awayLine: best.away ? best.away.line : null,
+    homeOdds: best.home ? best.home.odds : null,
+    awayOdds: best.away ? best.away.odds : null,
+  };
 }
 
 function teamMarketSnapshot(db, {gameId, teamId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
@@ -315,5 +368,5 @@ function selectMarketRecommendations(markets, {
     || left.side.localeCompare(right.side));
 }
 
-module.exports = {importMarketLines, listMarketLines, marketRow, marketComparisons, marketCoverageSummary, gameMarketSnapshot, gameTotalSnapshot, teamMarketSnapshot, selectMarketRecommendations, DEFAULT_MARKET_MAX_AGE_HOURS};
+module.exports = {importMarketLines, listMarketLines, marketRow, marketComparisons, marketCoverageSummary, gameMarketSnapshot, gameTotalSnapshot, gameSpreadSnapshot, teamMarketSnapshot, selectMarketRecommendations, DEFAULT_MARKET_MAX_AGE_HOURS};
 
