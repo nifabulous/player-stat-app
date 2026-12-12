@@ -960,3 +960,20 @@ regressions are visible in CI or during local tuning.
 - The server is for your own machine. It has no login, so do not expose it to a network.
 - Sample teams and players are fictional. Any resemblance to real people is a coincidence.
 - Check the terms of use for API-Sports and for any data you publish from live feeds.
+
+### Slip pricing and NBA paper results
+
+In Slip X-Ray, enter the decimal price offered for the exact set of picks. A multi without a quote
+shows probability and fair odds only. A changed subset needs a new quote. A single pick uses its
+own price. POST /api/slip-xray accepts optional numeric `quotedOdds` greater than 1. Unpriced slips
+return null for combinedOdds, expectedValue, quarterKelly and recommendedStake.
+
+Run `npm run paper:nba` for a read-only replay of stored NBA recommendations. Add `-- --details`
+to include individual records. Set PSL_DB and PSL_BASKETBALL_SEASON in the shell to override
+data/app.db and 2026/27. The report uses the first eligible recommendation per game, player and
+market across runs. It checks the stored side, line, price and capture time against the forecast
+snapshot and excludes stale prices and forecasts generated at or after scheduled tipoff.
+Each win, loss or push counts as one simulated unit. Only wins and losses enter hit rate and
+Brier score. Missing stats, pending outcomes and nonparticipants stay separate. ROI is a decimal
+fraction. This replay depends on retained snapshots. It cannot establish real execution prices
+or independence between picks in the same game.

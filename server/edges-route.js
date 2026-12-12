@@ -37,7 +37,7 @@ async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, 
     const maxKeep = body.maxKeep == null ? 3 : Number(body.maxKeep);
     if (!Number.isFinite(bankroll) || bankroll <= 0) return reply(400, {error: 'bankroll must be positive'});
     try {
-      return reply(200, analyzeSlipXRay(db, {legs: body.legs, bankroll, maxKeep, cutoffAt: body.cutoff || new Date().toISOString()}));
+      return reply(200, analyzeSlipXRay(db, {legs: body.legs, quotedOdds: body.quotedOdds, bankroll, maxKeep, cutoffAt: body.cutoff || new Date().toISOString()}));
     } catch (error) {
       return reply(400, {error: error.message});
     }

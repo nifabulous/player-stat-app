@@ -286,7 +286,7 @@ function listUnifiedEdges(db, {
   };
 }
 
-function summarizeSlipProbability(db, legs, {iterations = 5000, cutoffAt = new Date().toISOString()} = {}) {
+function summarizeSlipProbability(db, legs, {quotedOdds, iterations = 5000, cutoffAt = new Date().toISOString()} = {}) {
   const byGame = new Map();
   for (const leg of legs) {
     const key = leg.gameId || `solo:${leg.id}`;
@@ -317,20 +317,24 @@ function summarizeSlipProbability(db, legs, {iterations = 5000, cutoffAt = new D
     jointProbability *= sim.jointProbability;
     gameSimulations.push({gameId, legs: simGroup.map(l => l.id), jointProbability: sim.jointProbability, correlationSource: corr?.source || 'conservative-fallback'});
   }
-  const combinedOdds = legs.reduce((acc, item) => acc * (item.odds > 1 ? item.odds : 1 / item.modelProbability), 1);
+  const singlePrice = legs.length === 1 ? legs[0].odds : null;
+  const combinedOdds = quotedOdds ?? singlePrice;
+  const pricingSource = quotedOdds != null ? 'manual' : singlePrice ? 'single-leg' : 'unpriced';
   return {
     jointProbability: round(jointProbability, 4),
     naiveJointProbability: round(naiveJointProbability, 4),
     correlationAdjustment: round(jointProbability - naiveJointProbability, 4),
-    combinedOdds: round(combinedOdds, 3),
+    combinedOdds,
+    pricingSource,
     fairOdds: jointProbability > 0 ? round(1 / jointProbability, 3) : null,
-    expectedValue: round(jointProbability * combinedOdds - 1, 4),
+    expectedValue: combinedOdds == null ? null : round(jointProbability * combinedOdds - 1, 4),
     gameSimulations,
   };
 }
 
 function analyzeSlipXRay(db, {
   legs: rawLegs,
+  quotedOdds = null,
   bankroll = 100,
   iterations = 5000,
   maxKeep = 3,
@@ -338,6 +342,10 @@ function analyzeSlipXRay(db, {
 } = {}) {
   if (!Array.isArray(rawLegs) || !rawLegs.length) throw new Error('at least one leg is required');
   if (rawLegs.length > 12) throw new Error('at most 12 legs are supported in Slip X-Ray');
+
+  if (quotedOdds != null && (!Number.isFinite(quotedOdds) || quotedOdds <= 1)) {
+    throw new Error('quotedOdds must be decimal odds greater than 1');
+  }
 
   const audited = rawLegs.map((raw, index) => {
     const id = String(raw?.id || `leg-${index + 1}`);
@@ -388,7 +396,7 @@ function analyzeSlipXRay(db, {
     leg.keepCandidate = !leg.stale && leg.expectedValue > 0 && leg.edge >= 0.02;
   }
 
-  const fullStats = summarizeSlipProbability(db, audited, {iterations, cutoffAt});
+  const fullStats = summarizeSlipProbability(db, audited, {iterations, cutoffAt, quotedOdds});
   const keepPool = audited
     .filter(leg => leg.keepCandidate)
     .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge);
@@ -400,9 +408,10 @@ function analyzeSlipXRay(db, {
     kept.push(leg);
     if (kept.length >= Math.max(1, Math.min(3, Number(maxKeep) || 3))) break;
   }
-  const trimmedStats = kept.length ? summarizeSlipProbability(db, kept, {iterations, cutoffAt}) : null;
-  const fullKelly = quarterKellyFraction(fullStats.jointProbability, fullStats.combinedOdds);
-  const trimmedKelly = trimmedStats ? quarterKellyFraction(trimmedStats.jointProbability, trimmedStats.combinedOdds) : null;
+  const trimmedStats = kept.length ? summarizeSlipProbability(db, kept, {iterations, cutoffAt,
+    quotedOdds: kept.length === audited.length ? quotedOdds : null}) : null;
+  const fullKelly = fullStats.combinedOdds == null ? null : quarterKellyFraction(fullStats.jointProbability, fullStats.combinedOdds);
+  const trimmedKelly = trimmedStats?.combinedOdds != null ? quarterKellyFraction(trimmedStats.jointProbability, trimmedStats.combinedOdds) : null;
 
   return {
     researchOnly: true,
@@ -412,7 +421,7 @@ function analyzeSlipXRay(db, {
     fullSlip: {
       ...fullStats,
       quarterKelly: fullKelly,
-      recommendedStake: round(bankroll * fullKelly.fraction, 2),
+      recommendedStake: !fullKelly ? null : round(bankroll * fullKelly.fraction, 2),
     },
     trimmedBestSlip: trimmedStats
       ? {
@@ -420,7 +429,7 @@ function analyzeSlipXRay(db, {
         strippedCount: audited.length - kept.length,
         ...trimmedStats,
         quarterKelly: trimmedKelly,
-        recommendedStake: round(bankroll * trimmedKelly.fraction, 2),
+        recommendedStake: !trimmedKelly ? null : round(bankroll * trimmedKelly.fraction, 2),
       }
       : {legs: [], strippedCount: audited.length, reason: 'no positive-ev non-stale legs remaining'},
   };

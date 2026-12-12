@@ -7,6 +7,7 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
     "sync": "node --disable-warning=ExperimentalWarning server/sync.js",

@@ -91,6 +91,7 @@ test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
   const xray = analyzeSlipXRay(db, {
+    quotedOdds: 9.25,
     bankroll: 200,
     maxKeep: 3,
     legs: [
@@ -105,8 +106,9 @@ test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip
   assert.equal(xray.trimmedBestSlip.legs.length, 2);
   assert.equal(xray.trimmedBestSlip.strippedCount, 2);
   assert.ok(xray.trimmedBestSlip.jointProbability > xray.fullSlip.jointProbability);
-  assert.ok(xray.trimmedBestSlip.expectedValue > xray.fullSlip.expectedValue);
-  assert.ok(xray.trimmedBestSlip.recommendedStake > 0);
+  assert.equal(xray.fullSlip.combinedOdds, 9.25);
+  assert.equal(xray.trimmedBestSlip.expectedValue, null);
+  assert.equal(xray.trimmedBestSlip.recommendedStake, null);
   db.close();
 });
 
@@ -240,4 +242,19 @@ test('migration 024 leaves legacy finished matches without synthetic result_obse
   const edges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
   assert.deepEqual(edges.edges.filter(e => e.gameId === 'fm-ucl-up'), []);
   db.close();
+});
+
+test('Slip pricing uses only the exact quote, never the product of odds', () => {
+  const legs = ['a','b'].map(gameId => ({gameId, odds: 2, modelProbability: 0.6}));
+  const unpriced = analyzeSlipXRay(null, {legs});
+  for (const slip of [unpriced.fullSlip, unpriced.trimmedBestSlip]) {
+    assert.equal(slip.jointProbability, 0.36);
+    for (const key of ['combinedOdds','expectedValue','quarterKelly','recommendedStake']) assert.equal(slip[key], null);
+  }
+  const quoted = analyzeSlipXRay(null, {legs, quotedOdds: 2.5});
+  assert.equal(quoted.fullSlip.expectedValue, -0.1);
+  assert.equal(quoted.trimmedBestSlip.combinedOdds, 2.5);
+  assert.equal(quoted.fullSlip.recommendedStake, 0);
+  assert.equal(analyzeSlipXRay(null, {legs, maxKeep: 1, quotedOdds: 2.5}).trimmedBestSlip.combinedOdds, 2);
+  for (const quotedOdds of [1, 0, Infinity, '2.5']) assert.throws(() => analyzeSlipXRay(null, {legs, quotedOdds}), /quotedOdds/);
 });
