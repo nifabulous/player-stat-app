@@ -240,7 +240,7 @@ function nbaForecastAuditHtml(audit){
     ${f.fixtures?.length ? table(['Tipoff (local time)', 'Game', 'Status', 'Locked', 'Scored', 'Pending', 'Excluded'],
       f.fixtures.map(g => [new Date(g.tip).toLocaleString(), g.away + ' at ' + g.home, g.status,
         g.locked, g.scored, g.pending, g.excluded])) : ''}</details>`;
-  const forward = f ? (f.original ? scorecard(f.original, 'Forward test of production per minute · Original group', true) : '')
+  const forward = f ? (f.original ? scorecard(f.original, 'Forward test of production per minute (original group)', true) : '')
     + scorecard(f, f.original ? 'All forecasts including later games' : 'Forward test of production per minute', !f.original) : '';
   const scores = [['Saved model', c.model], ['Prior forecast errors', c.empirical],
     ['Equal model and market weights', c.blend], ['Market without margin', c.market]];
