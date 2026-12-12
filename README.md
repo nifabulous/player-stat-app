@@ -1047,3 +1047,8 @@ There is no automatic promotion.
 The Stake file importer also accepts a single player board with fixture, scheduled,
 capturedAt, sourceUrl and rows. It requires an exact unambiguous player match among
 the game's predictions or box scores. Preview with `npm run import-stake -- --file board.json --dry-run`.
+
+The forward report keeps the original registration separate from the rolling sample.
+Use `original.metrics` for the fixed comparison and `original.fixtures` for game progress.
+Check `original.unmatched` before interpreting results. It counts registrations that no
+longer match a valid pregame prediction. A final game can still have pending player lines.

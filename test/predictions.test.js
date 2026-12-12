@@ -1146,3 +1146,35 @@ test('registration locks existing upcoming forecasts without rewriting past snap
   assert.equal(forwardReport(db, season).pending, 2);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_predictions WHERE json_extract(feature_snapshot_json,'$.rateTrial') IS NOT NULL").get().n, 0);
 });
+
+test('original forward group stays separate when new games arrive and flags missing registrations', t => {
+  const {freezeScheduled, forwardReport} = require('../server/nba-rate-trial');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nba-cohort-'));
+  const db = openDb(path.join(dir, 'test.db'));
+  t.after(() => { db.close(); fs.rmSync(dir, {recursive: true, force: true}); });
+  predictionFixture(db);
+  const season = '2026/27';
+  const now = '2026-11-24T09:00:00.000Z';
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse(now)});
+  generatePredictions(db, {season, now, affectedGameIds: ['pred-upcoming-1']});
+  assert.equal(freezeScheduled(db, season, now).count, 2);
+  generatePredictions(db, {season, now, affectedGameIds: ['pred-upcoming-2']});
+  db.exec(`UPDATE games SET status='final' WHERE id='pred-upcoming-1';
+    UPDATE player_predictions SET actual_json='{"points":18,"minutes":31}', actual_recorded_at='2026-11-25T15:00:00Z'
+    WHERE game_id='pred-upcoming-1' AND player_id='pred-player-1'`);
+  const report = forwardReport(db, season);
+  assert.equal(report.games, 2);
+  assert.equal(report.original.games, 1);
+  assert.equal(report.original.locked, 2);
+  assert.equal(report.original.unmatched, 0);
+  const [game] = report.original.fixtures;
+  assert.equal(game.gameId, 'pred-upcoming-1');
+  assert.equal(game.pending, 1);
+  assert.equal(game.scored, 1);
+  assert.equal(game.metrics[0].count, 1);
+  assert.deepEqual(game.metrics, report.original.metrics);
+  db.exec("UPDATE player_predictions SET generated_at='2026-11-26T12:00:00Z' WHERE game_id='pred-upcoming-1'");
+  assert.equal(forwardReport(db, season).original.unmatched, 2);
+});

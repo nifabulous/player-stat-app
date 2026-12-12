@@ -66,11 +66,13 @@ function forwardReport(db, season) {
   const seed = new Map((file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []).map(x => [x.id, x]));
   const rows = db.prepare(`SELECT p.id, p.game_id AS gameId, p.player_id AS playerId, p.generated_at AS generatedAt,
     p.cutoff_at AS cutoffAt, p.actual_json AS actual, p.actual_recorded_at AS recordedAt, p.excluded_reason AS excluded,
-    g.status, g.scheduled_at AS tip, json_extract(p.feature_snapshot_json, '$.rateTrial') AS trial
+    g.status, g.scheduled_at AS tip, h.name AS home, a.name AS away, json_extract(p.feature_snapshot_json, '$.rateTrial') AS trial
     FROM player_predictions p JOIN games g ON g.id=p.game_id JOIN prediction_runs r ON r.id=p.run_id
+    LEFT JOIN canonical_teams h ON h.id=g.home_team_id LEFT JOIN canonical_teams a ON a.id=g.away_team_id
     WHERE g.league='NBA' AND g.season=? AND r.model_name=? AND r.model_version=?
     ORDER BY julianday(p.generated_at), p.id`).iterate(season, MODEL_NAME, MODEL_VERSION);
   const locked = new Map();
+  const original = new Map();
   for (const row of rows) {
     const initial = seed.get(row.id);
     const trial = initial || JSON.parse(row.trial);
@@ -80,8 +82,26 @@ function forwardReport(db, season) {
     if (!(Date.parse(row.cutoffAt) <= Date.parse(row.generatedAt) && Date.parse(row.generatedAt) <= time
       && time < Date.parse(row.tip) && time < Date.parse(trial.tip))) continue;
     const key = JSON.stringify([row.gameId, row.playerId]);
+    if (initial) original.set(key, {...row, time, pairs: trial.pairs});
     if (!locked.has(key) || locked.get(key).time > time) locked.set(key, {...row, time, pairs: trial.pairs});
   }
+  const report = scoreLocks(locked);
+  if (seed.size) {
+    const groups = new Map();
+    for (const [key, row] of original) {
+      if (!groups.has(row.gameId)) groups.set(row.gameId, new Map());
+      groups.get(row.gameId).set(key, row);
+    }
+    const fixtures = Array.from(groups.values(), group => {
+      const {gameId, home, away, tip, status} = group.values().next().value;
+      return {gameId, home, away, tip, status, ...scoreLocks(group)};
+    }).sort((a, b) => Date.parse(a.tip) - Date.parse(b.tip));
+    report.original = {...scoreLocks(original), registered: seed.size, unmatched: seed.size - original.size, fixtures};
+  }
+  return report;
+}
+
+function scoreLocks(locked) {
   const stats = STATS.map(key => ({key, count: 0, baseline: 0, trial: 0}));
   const games = new Set();
   const settledGames = new Set();

@@ -229,13 +229,19 @@ function nbaForecastAuditHtml(audit){
     <tbody>${rows.map(row => `<tr>${row.map(value => `<td>${esc(String(value))}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>`;
   const f = audit.forward;
-  const forward = f ? `<details open><summary>Forward test of production per minute</summary>
+  const scorecard = (f, title, open) => `<details ${open ? 'open' : ''}><summary>${title}</summary>
+    ${f.unmatched ? `<p>${fmtInt(f.unmatched)} of ${fmtInt(f.registered)} registered forecasts could not be verified.</p>` : ''}
     <p>${fmtInt(f.locked)} player forecasts locked before tipoff across ${fmtInt(f.games)} games.
     ${fmtInt(f.scored)} scored, ${fmtInt(f.pending)} pending and ${fmtInt(f.excluded)} excluded.</p>
     <p class="note">Both forecasts use the same minutes. A negative change in mean absolute error favours the trial.</p>
     ${f.scored ? table(['Stat','Matched results','Saved error','Trial error','Change'], f.metrics.map(m =>
       [edgeMarketLabel(m.key), m.count, decimal(m.baseline), decimal(m.trial), decimal(m.delta)]))
-    : '<p class="note">Waiting for the first eligible final box score.</p>'}</details>` : '';
+    : '<p class="note">Waiting for the first eligible final box score.</p>'}
+    ${f.fixtures?.length ? table(['Tipoff (local time)', 'Game', 'Status', 'Locked', 'Scored', 'Pending', 'Excluded'],
+      f.fixtures.map(g => [new Date(g.tip).toLocaleString(), g.away + ' at ' + g.home, g.status,
+        g.locked, g.scored, g.pending, g.excluded])) : ''}</details>`;
+  const forward = f ? (f.original ? scorecard(f.original, 'Forward test of production per minute · Original group', true) : '')
+    + scorecard(f, f.original ? 'All forecasts including later games' : 'Forward test of production per minute', !f.original) : '';
   const scores = [['Saved model', c.model], ['Prior forecast errors', c.empirical],
     ['Equal model and market weights', c.blend], ['Market without margin', c.market]];
   const probability = c.count ? `<p>${fmtInt(c.count)} picks across ${fmtInt(c.games)} games on ${fmtInt(c.dates)} UTC tipoff date(s).
