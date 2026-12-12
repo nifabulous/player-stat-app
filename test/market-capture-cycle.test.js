@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {selectDueCaptureWindows, runMarketCaptureCycle, parseArgs} = require('../server/market-capture-cycle');
+const {playerPriceCoverage, selectDueCaptureWindows, runMarketCaptureCycle, parseArgs} = require('../server/market-capture-cycle');
 
 function fixture(db) {
   db.exec(`
@@ -66,4 +66,17 @@ test('successful batches report missing prop windows without retrying paid reque
   assert.equal(report.playerPrices.covered, 1);
   assert.deepEqual(report.playerPrices.missing.map(item => item.captureWindow), ['t24', 't15', 'closing']);
   assert.equal((await runMarketCaptureCycle({...opts, dryRun: true})).playerPrices, null);
+});
+
+test('player price coverage resolves schedules from due game ids', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  db.exec(`INSERT INTO canonical_players (id,sport,display_name,created_at)
+    VALUES ('p2','basketball','Example Two','2026-12-01T00:00:00.000Z');
+    INSERT INTO market_lines
+      (id,provider,captured_at,game_id,player_id,scope,market,line,over_odds,under_odds,payload_json,imported_at)
+      VALUES ('coverage-id','fixture','2026-12-03T00:00:00Z','capture-1','p2','player','points',21.5,1.9,1.9,'{}','2026-12-03T00:00:00Z');`);
+  const result = playerPriceCoverage(db, [{captureWindow: 't1', gameIds: ['capture-1']}], '2026-12-03T00:00:00.000Z');
+  assert.deepEqual(result, {expected: 1, covered: 1, missing: []});
+  db.close();
 });

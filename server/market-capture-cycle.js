@@ -63,11 +63,18 @@ function playerPriceCoverage(db, due, now) {
   const query = db.prepare(`SELECT DISTINCT captured_at AS capturedAt FROM market_lines
     WHERE game_id=? AND scope='player' AND line IS NOT NULL AND over_odds>1 AND under_odds>1
       AND julianday(captured_at)<=julianday(?) AND julianday(captured_at)<julianday(?)`);
+  const scheduled = db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id=?');
   const missing = [];
   let expected = 0;
-  for (const {games, captureWindow} of due) {
-    for (const {id, scheduledAt} of games) {
+  for (const {gameIds, captureWindow} of due) {
+    for (const id of gameIds) {
       expected++;
+      const game = scheduled.get(id);
+      const scheduledAt = game?.scheduledAt;
+      if (!scheduledAt) {
+        missing.push({gameId: id, captureWindow});
+        continue;
+      }
       const found = query.all(id, now, scheduledAt).some(({capturedAt}) =>
         captureWindowForGame({scheduledAt, capturedAt}) === captureWindow);
       if (!found) missing.push({gameId: id, captureWindow});
@@ -131,4 +138,4 @@ if (require.main === module) {
   main().then(code => { process.exitCode = code; }, error => { process.stderr.write(`Market capture cycle failed: ${error.message}\n`); process.exitCode = 1; });
 }
 
-module.exports = {DEFAULT_TOLERANCE_MINUTES, parseArgs, runMarketCaptureCycle, selectDueCaptureWindows};
+module.exports = {DEFAULT_TOLERANCE_MINUTES, parseArgs, playerPriceCoverage, runMarketCaptureCycle, selectDueCaptureWindows};
