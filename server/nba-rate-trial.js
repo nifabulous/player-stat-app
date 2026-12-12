@@ -139,4 +139,4 @@ if (require.main === module) {
   } finally { db.close(); }
 }
 
-module.exports = {blendRate, freezeScheduled, forwardReport, seedPath};
+module.exports = {blendRate, freezeScheduled, forwardReport, projectRate, seedPath};
