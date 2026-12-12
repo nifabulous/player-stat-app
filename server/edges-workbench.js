@@ -66,9 +66,15 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
       JOIN canonical_players cp ON cp.id = pp.player_id
       JOIN canonical_teams ht ON ht.id = g.home_team_id
       JOIN canonical_teams at ON at.id = g.away_team_id
-      WHERE pr.sport = 'basketball' AND pr.season = ? AND g.status = 'scheduled' AND g.scheduled_at > ?
+      WHERE pr.sport = 'basketball' AND pr.season = ? AND g.status = 'scheduled' AND julianday(g.scheduled_at) > julianday(?)
+        AND julianday(pr.generated_at) <= julianday(?)
+        AND julianday(pp.generated_at) <= julianday(?)
+        AND julianday(pp.cutoff_at) <= julianday(?)
+        AND julianday(pr.generated_at) < julianday(g.scheduled_at)
+        AND julianday(pp.generated_at) < julianday(g.scheduled_at)
+        AND julianday(pp.cutoff_at) < julianday(g.scheduled_at)
     )
-    SELECT * FROM ranked WHERE rn = 1`).all(season, cutoffAt);
+    SELECT * FROM ranked WHERE rn = 1`).all(season, cutoffAt, cutoffAt, cutoffAt, cutoffAt);
 
   const edges = [];
   for (const row of rows) {

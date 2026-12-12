@@ -87,6 +87,25 @@ test('merges NBA props, football match edges, and football player props with CLV
   db.close();
 });
 
+test('NBA edge history ignores forecasts generated after the requested cutoff', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec(`INSERT INTO prediction_runs
+    (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+    VALUES ('run-nba-future', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 2,
+      '2026-12-08T14:00:00.000Z', '2026-12-08T14:00:00.000Z', 'succeeded', '{}')`);
+  db.prepare(`INSERT INTO player_predictions
+    (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+    VALUES ('pp-future', 'run-nba-future', 'nba-g1', 'nba-p1', '2026-12-08T14:00:00.000Z', '2026-12-08T14:00:00.000Z', ?, '{}', '{}', '{}')`).run('{}');
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+    recommendedMarkets: [{market: 'points', side: 'over', line: 26.5, odds: 1.7, modelProbability: 0.8, edge: 0.21, expectedValue: 0.36}],
+    markets: {points: {provider: 'stake', capturedAt: '2026-12-08T13:30:00.000Z'}},
+  }), 'pp-future');
+  const historical = listUnifiedEdges(db, {sport: 'basketball', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.equal(historical.edges.find(edge => edge.category === 'nba_player_prop').odds, 1.95);
+  db.close();
+});
+
 test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip', () => {
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
