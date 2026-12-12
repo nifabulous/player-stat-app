@@ -193,7 +193,7 @@ function paperDashboardHtml(report){
     ${fmtInt(totals.void)} void, ${fmtInt(totals.pending)} pending, ${fmtInt(totals.missing)} missing stats.</p>
     <p>On ${fmtInt(paired.count)} settled picks with two prices and no possible push, the model averaged ${edgePercent(paired.model)},
     the market averaged ${edgePercent(paired.market)} after removing its margin, and ${edgePercent(paired.hitRate)} won.</p>
-    <p class="note">Lower Brier scores indicate more accurate probabilities. Model ${score(paired.model)}, market ${score(paired.market)}.</p>${tables}`;
+    <p class="note">Lower Brier scores indicate more accurate probabilities. Model ${score(paired.modelBrier)}, market ${score(paired.marketBrier)}.</p>${nbaForecastAuditHtml(report.audit)}${tables}`;
 }
 
 document.addEventListener('click', async event => {
