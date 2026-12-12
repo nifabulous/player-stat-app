@@ -1128,6 +1128,20 @@ test('rate trial records pre-tip pairs once, keeps current forecasts intact and 
   assert.equal(forwardReport(db, season).metrics[0].baseline, Math.abs(pair.base - 24));
 });
 
+test('rate trial uses the supplied forecast time during historical regeneration', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  const result = generatePredictions(db, {
+    season: '2026/27',
+    now: '2026-11-24T09:00:00.000Z',
+    affectedGameIds: ['pred-upcoming-1'],
+  });
+  const forecast = result.predictions.find(row => row.playerId === 'pred-player-1');
+  assert.ok(forecast.featureSnapshot.rateTrial);
+  assert.equal(forecast.featureSnapshot.rateTrial.lockedAt, '2026-11-24T09:00:00.000Z');
+  db.close();
+});
+
 test('registration locks existing upcoming forecasts without rewriting past snapshots', t => {
   const {freezeScheduled, forwardReport} = require('../server/nba-rate-trial');
   const fs = require('node:fs');

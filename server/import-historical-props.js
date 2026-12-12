@@ -21,12 +21,14 @@ function nameKey(name) {
 
 function historicalProps(db, envelope, {season, book, apply = false}) {
   const event = envelope?.data;
-  if (!event || event.sport_key !== 'basketball_nba' || (event.oddsFormat && event.oddsFormat !== 'decimal')) {
+  if (!event || event.sport_key !== 'basketball_nba' || (event.oddsFormat && event.oddsFormat !== 'decimal')
+    || !Array.isArray(event.bookmakers)) {
     throw new Error('Expected a historical NBA event with decimal prices');
   }
   if (!/^[a-z0-9_-]{1,60}$/.test(book || '')) throw new Error('Provide one bookmaker key');
-  const books = event.bookmakers.filter(b => b.key === book);
+  const books = event.bookmakers.filter(b => b?.key === book);
   if (books.length !== 1) throw new Error('Expected one matching bookmaker');
+  if (!Array.isArray(books[0].markets)) throw new Error('Historical bookmaker markets must be an array');
   const matches = gameRows(db, season).filter(g => matchGame(event, [g]));
   if (matches.length !== 1) throw new Error('Expected one matching NBA game');
   const [game] = matches;
@@ -47,13 +49,15 @@ function historicalProps(db, envelope, {season, book, apply = false}) {
   const pairs = new Map();
   let skippedOutcomes = 0;
   for (const source of books[0].markets) {
-    const market = markets.get(source.key);
-    const updated = source.last_update || books[0].last_update;
+    const outcomes = Array.isArray(source?.outcomes) ? source.outcomes : [];
+    const market = markets.get(source?.key);
+    const updated = source?.last_update || books[0].last_update;
     if (!market || (updated && !(Date.parse(updated) <= capture))) {
-      skippedOutcomes += source.outcomes.length;
+      skippedOutcomes += outcomes.length;
       continue;
     }
-    for (const {description, point, price, name} of source.outcomes) {
+    for (const outcome of outcomes) {
+      const {description, point, price, name} = outcome || {};
       const ids = players.get(nameKey(description));
       if (ids?.size !== 1 || !Number.isFinite(point) || point < 0 || !Number.isFinite(price)
         || price <= 1 || !['Over','Under'].includes(name)) { skippedOutcomes++; continue; }

@@ -336,4 +336,6 @@ test('historical props require matching sides, game, player and pregame timestam
   assert.throws(() => historicalProps(db, {...snapshot, timestamp: snapshot.data.commence_time}, options), /precede/);
   outcomes.push({...outcomes[0], price: 3});
   assert.throws(() => historicalProps(db, snapshot, options), /Conflicting/);
+  assert.throws(() => historicalProps(db, {...snapshot, data: {...snapshot.data, bookmakers: null}}, options), /historical NBA event/);
+  assert.throws(() => historicalProps(db, {...snapshot, data: {...snapshot.data, bookmakers: [{key: options.book, markets: null}]}}, options), /markets must be an array/);
 });
