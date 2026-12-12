@@ -177,7 +177,7 @@ document.addEventListener('input', event => {
 
 function paperDashboardHtml(report){
   const {totals, analysis, games, repeated, season} = report;
-  if (!games) return '<p class="note">No eligible NBA recommendations for this season.</p>';
+  if (!games) return '<p class="note">No eligible NBA recommendations for this season.</p>' + nbaForecastAuditHtml(report.audit);
   const paired = analysis.comparison;
   const groups = [['Strategy comparison', analysis.strategies], ['Markets', analysis.markets],
     ['Model confidence', analysis.bands], ['Games', analysis.byGame], ['Tipoff dates (UTC)', analysis.byDate]];
@@ -219,3 +219,52 @@ document.addEventListener('click', async event => {
     output.textContent = 'Could not load NBA paper results. Try again.';
   } finally { button.disabled = false; }
 });
+
+function nbaForecastAuditHtml(audit){
+  if (!audit) return '';
+  const {calibration: c, production, daily, coverage, usage} = audit;
+  const decimal = x => Number.isFinite(x) ? x.toFixed(3) : 'n/a';
+  const table = (headers, rows) => `<div class="tableWrap"><table class="grid-table">
+    <thead><tr>${headers.map(label => `<th>${esc(label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map(value => `<td>${esc(String(value))}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+  const f = audit.forward;
+  const scorecard = (f, title, open) => `<details ${open ? 'open' : ''}><summary>${title}</summary>
+    ${f.unmatched ? `<p>${fmtInt(f.unmatched)} of ${fmtInt(f.registered)} registered forecasts could not be verified.</p>` : ''}
+    <p>${fmtInt(f.locked)} player forecasts locked before tipoff across ${fmtInt(f.games)} games.
+    ${fmtInt(f.scored)} scored, ${fmtInt(f.pending)} pending and ${fmtInt(f.excluded)} excluded.</p>
+    <p class="note">Both forecasts use the same minutes. A negative change in mean absolute error favours the trial.</p>
+    ${f.scored ? table(['Stat','Matched results','Saved error','Trial error','Change'], f.metrics.map(m =>
+      [edgeMarketLabel(m.key), m.count, decimal(m.baseline), decimal(m.trial), decimal(m.delta)]))
+    : '<p class="note">Waiting for the first eligible final box score.</p>'}
+    ${f.fixtures?.length ? table(['Tipoff (local time)', 'Game', 'Status', 'Locked', 'Scored', 'Pending', 'Excluded'],
+      f.fixtures.map(g => [new Date(g.tip).toLocaleString(), g.away + ' at ' + g.home, g.status,
+        g.locked, g.scored, g.pending, g.excluded])) : ''}</details>`;
+  const forward = f ? (f.original ? scorecard(f.original, 'Forward test of production per minute (original group)', true) : '')
+    + scorecard(f, f.original ? 'All forecasts including later games' : 'Forward test of production per minute', !f.original) : '';
+  const scores = [['Saved model', c.model], ['Prior forecast errors', c.empirical],
+    ['Equal model and market weights', c.blend], ['Market without margin', c.market]];
+  const probability = c.count ? `<p>${fmtInt(c.count)} picks across ${fmtInt(c.games)} games on ${fmtInt(c.dates)} UTC tipoff date(s).
+    ${edgePercent(c.hitRate)} won. Lower Brier scores are better.</p>
+    ${table(['Method','Average probability','Brier score'], scores.map(([name, score]) =>
+      [name, edgePercent(score.mean), decimal(score.brier)]))}`
+    : '<p>Waiting for settled two-sided picks with at least 50 earlier observations across five games per market.</p>';
+  const productionRows = production.map(m => [edgeMarketLabel(m.key), m.games, m.count, decimal(m.baseline),
+    decimal(m.minutesOnly), decimal(m.rateOnly), decimal(m.both)]);
+  const changes = daily.map(group => [group.date, ...group.metrics.map(m =>
+    m.count ? decimal(m.both - m.baseline) : 'n/a')]);
+  return `<h4>Forecast research for version ${esc(String(audit.modelVersion))}</h4>
+    <p class="note">These comparisons leave live predictions unchanged. ${coverage.priced} of ${coverage.games} completed games have pregame player prices.
+    ${coverage.pricedForecast} of ${coverage.withForecast} games with forecasts have prices. ${fmtInt(coverage.missingWindows)} scheduled capture windows are missing.</p>
+    ${forward}
+    <details open><summary>Probability calibration</summary>${probability}</details>
+    <details open><summary>Minutes and production</summary>
+    <p class="note">Average absolute error per player and game. Lower is better. The trials give equal weight to the saved forecast and recent median minutes or production per minute.</p>
+    ${table(['Stat','Games','Players × games','Saved','Minutes only','Rate only','Combined'], productionRows)}
+    <p class="note">Combined error minus saved error by UTC date. Negative values mean improvement.</p>
+    ${table(['Tipoff', ...production.map(m => edgeMarketLabel(m.key))], changes)}</details>
+    <details><summary>Teammate absences</summary>
+    <p class="note">Average absolute error for players who received a usage increase. The comparison removes only that increase and keeps projected minutes fixed.</p>
+    ${table(['Stat','Games','Players × games','With increase','Without increase'], usage.map(m =>
+      [edgeMarketLabel(m.key), m.games, m.count, decimal(m.baseline), decimal(m.neutral)]))}</details>`;
+}

@@ -1,5 +1,6 @@
 'use strict';
 
+const {projectRate} = require('./nba-rate-trial');
 const crypto = require('node:crypto');
 const {
   parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, probabilityAtLeast,
@@ -465,6 +466,8 @@ function generatePredictions(db, {
   if (model !== MODEL_NAME) throw new Error(`unknown prediction model: ${model}`);
   if (!Number.isInteger(horizon) || horizon < 1 || horizon > 2) throw new Error('horizon must be 1 or 2');
   if (targetDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(targetDate))) throw new Error('targetDate must be YYYY-MM-DD or null');
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) throw new Error('now must be an ISO timestamp');
   const cutoffAt = now;
   const config = {
     thresholds: {...DEFAULT_THRESHOLDS, ...thresholds},
@@ -529,6 +532,14 @@ function generatePredictions(db, {
         if (!side) continue;
         const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours, gameMarkets});
         if (!forecast) continue;
+        // Research trials must be locked at the forecast's point-in-time, not
+        // at the wall clock of the process replaying or regenerating it.
+        const lockedAt = new Date(nowMs).toISOString();
+        if (nowMs < Date.parse(game.scheduledAt)) {
+          const trial = projectRate({recent: forecast.featureSnapshot.recent, gameId: game.gameId,
+            cutoffAt, minutes: forecast.minutes.estimate, production: forecast.production});
+          if (trial) forecast.featureSnapshot.rateTrial = {...trial, lockedAt, tip: game.scheduledAt};
+        }
         const id = crypto.randomUUID();
         insertPrediction.run(id, run.id, game.gameId, player.playerId, now, cutoffAt,
           JSON.stringify(forecast.featureSnapshot), JSON.stringify(forecast.minutes), JSON.stringify(forecast.production), JSON.stringify(forecast.probabilities));

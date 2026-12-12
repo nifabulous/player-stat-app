@@ -1002,3 +1002,53 @@ to check chronological folds without installing dependencies. For actual fitting
 compares residual predictions for minutes, points, assists and rebounds against matched baseline
 rows, using only results recorded before each validation cutoff. It prints per-fold scores without
 changing the production model. The default training workflow still uses ridge regression.
+
+### NBA calibration, usage and coverage
+
+The paper dashboard compares the current model version with research alternatives. The live
+forecast stays unchanged. Each production comparison takes the earliest eligible pregame
+prediction per player and game, requires positive actual and projected minutes and at least
+three prior appearances. The minutes trial averages the saved estimate with recent median
+minutes. The rate trial averages the saved projection with recent total production divided
+by minutes played, scaled to the saved minutes. The usage comparison removes the saved
+teammate-absence multiplier while holding minutes and the recorded bias adjustment fixed.
+Each table uses matching observations across alternatives. Daily changes are descriptive.
+
+For each eligible two-sided, non-integer pick, the probability trial uses standardized errors
+from the same model version recorded by that forecast cutoff. It requires at least 50 prior
+observations from five games for the stat. The estimated chance of going over is the fraction
+of earlier errors above the standardized line, with one extra observation on each side for
+smoothing. The other trial averages the saved and margin-adjusted market probabilities.
+Neither comparison establishes performance on future slates.
+
+Run `npm run audit:replay -- data/exports/prediction-replay-2026-27.jsonl` to repeat production
+tests separately per model version and season. Run `npm run paper:nba -- --details` for
+`audit.coverage.missing`, ordered with forecasted games first. Targets use the scheduler's
+24-hour, 1-hour, 15-minute and closing windows. A game with prices outside these windows still
+counts as priced. The live capture cycle reports missing two-sided player prices separately
+from provider success. This diagnostic does not trigger additional provider requests.
+
+### Forward test for player production per minute
+
+The research branch stores a separate recent-rate-v1 forecast inside new pregame snapshots.
+For points, rebounds, assists and made threes, average the saved estimate and the recent
+total per minute multiplied by the same projected minutes. Require three prior appearances
+with positive minutes and a recorded stat. The trial does not change recommendations.
+
+To include forecasts already saved for upcoming fixtures, run `npm run forward:nba -- --freeze`
+once. This selects the latest available pregame forecast per player and game, locks the
+matched estimates under the database directory in exports, and never replaces that file.
+Keep it with the database. Use the same PSL_DB and PSL_BASKETBALL_SEASON for future reports.
+Run `npm run forward:nba` or refresh NBA paper performance after the normal score import
+and settlement. Reports use the earliest registered pair per player and game, omit DNPs
+and missing stats, and reflect corrected scores. Negative error changes favour the trial.
+There is no automatic promotion.
+
+The Stake file importer also accepts a single player board with fixture, scheduled,
+capturedAt, sourceUrl and rows. It requires an exact unambiguous player match among
+the game's predictions or box scores. Preview with `npm run import-stake -- --file board.json --dry-run`.
+
+The forward report keeps the original registration separate from the rolling sample.
+Use `original.metrics` for the fixed comparison and `original.fixtures` for game progress.
+Check `original.unmatched` before interpreting results. It counts registrations that no
+longer match a valid pregame prediction. A final game can still have pending player lines.

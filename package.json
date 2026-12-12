@@ -9,6 +9,8 @@
   "scripts": {
     "props:history": "node --disable-warning=ExperimentalWarning server/import-historical-props.js",
     "benchmark:catboost": "python3 ml/benchmark_catboost.py",
+    "audit:replay": "node server/audit-nba-replay.js",
+    "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",

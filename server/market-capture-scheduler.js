@@ -54,6 +54,10 @@ function createMarketCaptureScheduler({
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
       const combined = football ? {...result, status: football.status === 'completed-with-warnings' ? 'completed-with-warnings' : result.status, football} : result;
+      if (result.playerPrices?.missing.length) {
+        const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
+        logger.warn?.('Missing two-sided NBA player prices for ' + gaps.join(', '));
+      }
       logger.info?.(`Stake market capture: ${combined.status}`);
       return combined;
     } catch (error) {

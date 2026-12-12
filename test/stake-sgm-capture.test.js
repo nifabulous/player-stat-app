@@ -146,3 +146,45 @@ test('legacy capture files keep using the run time even if they carry a captured
   fs.rmSync(dir, {recursive: true, force: true});
   database.close();
 });
+
+test('single-fixture player boards retain source, timestamp and only exact game roster matches', async t => {
+  const database = db();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stake-board-'));
+  t.after(() => { database.close(); fs.rmSync(dir, {recursive: true, force: true}); });
+  const file = path.join(dir, 'capture.json');
+  database.exec(`INSERT INTO player_game_lines(game_id,player_id,team_id,provider,counts_json,updated_at)
+    VALUES ('phi-det','vj','phi','fixture','{}','2026-12-11T04:00:00Z')`);
+  const board = {capturedAt: '2026-12-10T17:00:00Z', fixture: 'Philadelphia 76ers vs Detroit Pistons',
+    scheduled: '2026-12-11T01:00:00+01:00', sourceUrl: URL_EVENT, rows: capture().games[0].rows};
+  fs.writeFileSync(file, JSON.stringify(board));
+  const args = {season: '2026/27', file};
+  const first = await stake.run({db: database, env: {}, args});
+  assert.equal(first.rows, 2);
+  assert.deepEqual(first.unresolvedPlayers, ['LeBron James','Nobody Known']);
+  await stake.run({db: database, env: {}, args});
+  const stored = database.prepare('SELECT player_id, source_url, captured_at FROM market_lines').all();
+  assert.equal(stored.length, 2);
+  assert.ok(stored.every(r => r.player_id === 'vj' && r.source_url === URL_EVENT && r.captured_at === '2026-12-10T17:00:00.000Z'));
+  await assert.rejects(stake.run({db: database, env: {}, args: {...args, capturedAt: '2026-12-11T00:00:00Z'}}), /precede tipoff/);
+});
+
+test('single-fixture boards reject a selection-level player outside the exact offer roster', () => {
+  const database = db();
+  database.exec(`INSERT INTO player_game_lines(game_id,player_id,team_id,provider,counts_json,updated_at)
+    VALUES ('phi-det','vj','phi','fixture','{}','2026-12-11T04:00:00Z')`);
+  const match = {
+    singleBoard: true,
+    startsAt: '2026-12-11T00:00:00.000Z',
+    sourceUrl: URL_EVENT,
+    competitors: [{name: 'Philadelphia 76ers', role: 'home'}, {name: 'Detroit Pistons', role: 'away'}],
+    offers: [{market: 'Points', playerName: 'VJ Edgecombe', line: 10.5, selections: [
+      {name: 'Over', playerName: 'LeBron James', odds: 1.8, line: 10.5},
+      {name: 'Under', playerName: 'LeBron James', odds: 1.9, line: 10.5},
+    ]}],
+  };
+  const result = normalizeStakeMatches([match], {db: database, season: '2026/27', capturedAt: '2026-12-10T17:00:00.000Z'});
+  assert.equal(result.rows.length, 0);
+  assert.deepEqual(result.unresolvedPlayers, ['LeBron James']);
+  assert.equal(result.skippedRows, 2);
+  database.close();
+});

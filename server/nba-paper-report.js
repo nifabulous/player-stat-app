@@ -2,6 +2,7 @@
 
 const {normalizeTwoWayOdds} = require('./market-math');
 const {analyzePaper} = require('./paper-analysis');
+const {forecastAudit} = require('./nba-forecast-audit');
 const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 
@@ -88,7 +89,9 @@ if (require.main === module) {
   const db = new DatabaseSync(process.env.PSL_DB || path.join(__dirname, '../data/app.db'), {readOnly: true});
   try {
     const report = paperReport(db, process.env.PSL_BASKETBALL_SEASON || '2026/27');
-    if (!process.argv.includes('--details')) delete report.entries;
+    const details = process.argv.includes('--details');
+    report.audit = forecastAudit(db, report.season, report.entries, details);
+    if (!details) delete report.entries;
     console.log(JSON.stringify(report, null, 2));
   } finally { db.close(); }
 }

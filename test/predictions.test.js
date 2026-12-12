@@ -1095,3 +1095,100 @@ test('applies bounded teammate-absence usage and minutes boost only on fresh pre
   assert.equal(staleForecast.production.points.estimate, healthyForecast.production.points.estimate);
   db.close();
 });
+
+test('rate trial records pre-tip pairs once, keeps current forecasts intact and scores matched results', t => {
+  const {forwardReport} = require('../server/nba-rate-trial');
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  predictionFixture(db);
+  const season = '2026/27';
+  const now = '2026-11-24T09:00:00.000Z';
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse(now)});
+  const options = {season, now, affectedGameIds: ['pred-upcoming-1']};
+  const first = generatePredictions(db, options).predictions;
+  assert.equal(first.length, 2);
+  const player = first.find(p => p.playerId === 'pred-player-1');
+  const pair = player.featureSnapshot.rateTrial.pairs.points;
+  assert.equal(pair.base, player.production.points.estimate);
+  assert.equal(pair.trial, (pair.base + 66 / 90 * player.minutes.estimate) / 2);
+  assert.equal(forwardReport(db, season).pending, 2);
+  t.mock.timers.tick(60000);
+  generatePredictions(db, {...options, now: new Date().toISOString()});
+  assert.equal(forwardReport(db, season).locked, 2);
+  db.exec("UPDATE games SET status='final' WHERE id='pred-upcoming-1'");
+  const settle = db.prepare("UPDATE player_predictions SET actual_json=?,actual_recorded_at='2026-11-25T15:00:00Z' WHERE id=?");
+  settle.run(JSON.stringify({points: 20, assists: null, minutes: 30}), player.id);
+  settle.run(JSON.stringify({played: false}), first.find(p => p !== player).id);
+  const result = forwardReport(db, season);
+  assert.equal(result.scored, 1);
+  assert.equal(result.excluded, 1);
+  assert.equal(result.metrics[0].trial, Math.abs(pair.trial - 20));
+  assert.equal(result.metrics[2].trial, null);
+  settle.run(JSON.stringify({points: 24, minutes: 30}), player.id);
+  assert.equal(forwardReport(db, season).metrics[0].baseline, Math.abs(pair.base - 24));
+});
+
+test('rate trial uses the supplied forecast time during historical regeneration', () => {
+  const db = openDb(':memory:');
+  predictionFixture(db);
+  const result = generatePredictions(db, {
+    season: '2026/27',
+    now: '2026-11-24T09:00:00.000Z',
+    affectedGameIds: ['pred-upcoming-1'],
+  });
+  const forecast = result.predictions.find(row => row.playerId === 'pred-player-1');
+  assert.ok(forecast.featureSnapshot.rateTrial);
+  assert.equal(forecast.featureSnapshot.rateTrial.lockedAt, '2026-11-24T09:00:00.000Z');
+  db.close();
+});
+
+test('registration locks existing upcoming forecasts without rewriting past snapshots', t => {
+  const {freezeScheduled, forwardReport} = require('../server/nba-rate-trial');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nba-rate-'));
+  const db = openDb(path.join(dir, 'test.db'));
+  t.after(() => { db.close(); fs.rmSync(dir, {recursive: true, force: true}); });
+  predictionFixture(db);
+  const season = '2026/27';
+  const now = '2026-11-24T09:00:00.000Z';
+  generatePredictions(db, {season, now, affectedGameIds: ['pred-upcoming-1']});
+  db.exec("UPDATE player_predictions SET feature_snapshot_json=json_remove(feature_snapshot_json,'$.rateTrial')");
+  assert.equal(freezeScheduled(db, season, '2026-11-25T11:00:00Z').created, false);
+  assert.equal(freezeScheduled(db, season, now).count, 2);
+  assert.equal(freezeScheduled(db, season, now).created, false);
+  assert.equal(forwardReport(db, season).pending, 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_predictions WHERE json_extract(feature_snapshot_json,'$.rateTrial') IS NOT NULL").get().n, 0);
+});
+
+test('original forward group stays separate when new games arrive and flags missing registrations', t => {
+  const {freezeScheduled, forwardReport} = require('../server/nba-rate-trial');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nba-cohort-'));
+  const db = openDb(path.join(dir, 'test.db'));
+  t.after(() => { db.close(); fs.rmSync(dir, {recursive: true, force: true}); });
+  predictionFixture(db);
+  const season = '2026/27';
+  const now = '2026-11-24T09:00:00.000Z';
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse(now)});
+  generatePredictions(db, {season, now, affectedGameIds: ['pred-upcoming-1']});
+  assert.equal(freezeScheduled(db, season, now).count, 2);
+  generatePredictions(db, {season, now, affectedGameIds: ['pred-upcoming-2']});
+  db.exec(`UPDATE games SET status='final' WHERE id='pred-upcoming-1';
+    UPDATE player_predictions SET actual_json='{"points":18,"minutes":31}', actual_recorded_at='2026-11-25T15:00:00Z'
+    WHERE game_id='pred-upcoming-1' AND player_id='pred-player-1'`);
+  const report = forwardReport(db, season);
+  assert.equal(report.games, 2);
+  assert.equal(report.original.games, 1);
+  assert.equal(report.original.locked, 2);
+  assert.equal(report.original.unmatched, 0);
+  const [game] = report.original.fixtures;
+  assert.equal(game.gameId, 'pred-upcoming-1');
+  assert.equal(game.pending, 1);
+  assert.equal(game.scored, 1);
+  assert.equal(game.metrics[0].count, 1);
+  assert.deepEqual(game.metrics, report.original.metrics);
+  db.exec("UPDATE player_predictions SET generated_at='2026-11-26T12:00:00Z' WHERE game_id='pred-upcoming-1'");
+  assert.equal(forwardReport(db, season).original.unmatched, 2);
+});

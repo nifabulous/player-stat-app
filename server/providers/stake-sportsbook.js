@@ -260,7 +260,13 @@ function lineValue(offer, selection) {
 
 // Browser/API exports of Stake's Same Game Multi pages: {capturedAt, games: [{title|fixture, url, scheduled, rows: [...]}]}
 // where each row is one player prop with both default-line sides.
+function isSingleBoard(payload) {
+  return Boolean(payload?.fixture && payload?.scheduled && Array.isArray(payload.rows)
+    && !payload.games && !payload.matches);
+}
+
 function isStakeSgmCapture(payload) {
+  if (isSingleBoard(payload)) return true;
   return Boolean(payload) && !Array.isArray(payload) && Array.isArray(payload.games)
     && payload.games.some(game => Array.isArray(game?.rows));
 }
@@ -290,6 +296,7 @@ function sgmStart(game) {
 function sgmOffer(row) {
   const over = row?.over;
   const under = row?.under;
+  if (row?.line == null || !String(row.line).trim()) return null;
   const line = number(row?.line);
   const usable = leg => leg && leg.disabled !== true && number(leg.odds) !== null && number(leg.odds) > 1;
   if (!row?.market || !row?.player || line === null || !usable(over) || !usable(under)) return null;
@@ -315,6 +322,10 @@ function sgmMatch(game) {
 }
 
 function stakeMatchesFromPayload(payload) {
+  if (isSingleBoard(payload)) {
+    const match = sgmMatch({...payload, url: payload.sourceUrl || payload.url});
+    return match ? [{...match, singleBoard: true}] : [];
+  }
   if (isStakeSgmCapture(payload)) return payload.games.map(sgmMatch).filter(Boolean);
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.matches)) return payload.matches;
@@ -337,6 +348,12 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
     const game = matchGame(match, games);
     const {home, away} = competitorPair(match);
     if (!game) { skipped++; continue; }
+    if (match.singleBoard && !(Date.parse(capturedAt) < Math.min(Date.parse(game.scheduledAt), Date.parse(match.startsAt)))) {
+      throw new Error('The player board capture must precede tipoff');
+    }
+    const roster = match.singleBoard ? db.prepare(`SELECT id, display_name AS displayName, preferred_name AS preferredName
+      FROM canonical_players WHERE id IN (SELECT player_id FROM player_game_lines WHERE game_id=?
+        UNION SELECT player_id FROM player_predictions WHERE game_id=?)`).all(game.gameId, game.gameId) : null;
     const teamByName = new Map([[normalizedName(home.name), {teamId: game.homeTeamId, selection: 'home'}], [normalizedName(away.name), {teamId: game.awayTeamId, selection: 'away'}]]);
     const eventRows = [];
     const pairRows = new Map();
@@ -344,13 +361,35 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
     for (const offer of offerList(match)) {
       const name = offerName(offer);
       const market = normalizedMarket(name);
-      if (!market || String(offer?.status || '').toLowerCase() === 'suspended') continue;
+      if (!market || String(offer?.status || '').toLowerCase() === 'suspended') {
+        if (match.singleBoard) skippedRows++;
+        continue;
+      }
       const offerTeam = resolveTeam(offer?.teamName || offer?.team?.name || offer?.competitorName || name, teamByName);
-      const offerPlayer = resolvePlayer(offer?.playerName || offer?.player || offer?.athlete || name, players);
+      const exact = roster?.filter(p => [p.displayName, p.preferredName].some(n => normalizedName(n) === normalizedName(offer.playerName)));
+      if (exact && exact.length !== 1) {
+        unresolvedPlayers.add(offer.playerName);
+        skippedRows++;
+        continue;
+      }
+      const offerPlayer = exact?.[0] || resolvePlayer(offer?.playerName || offer?.player || offer?.athlete || name, players);
       for (const selection of selections(offer)) {
         const selectionText = selection?.name || selection?.label || selection?.competitorName;
         const team = resolveTeam(selection?.teamName || selection?.team?.name || selectionText, teamByName) || offerTeam;
-        const player = resolvePlayer(selection?.playerName || selection?.player || selection?.athlete || selectionText, players) || offerPlayer;
+        const selectionPlayerValue = selection?.playerName || selection?.player || selection?.athlete;
+        let player = offerPlayer;
+        if (match.singleBoard && selectionPlayerValue) {
+          const selectionName = typeof selectionPlayerValue === 'object' ? selectionPlayerValue.name : selectionPlayerValue;
+          const selectionExact = roster.filter(p => [p.displayName, p.preferredName]
+            .some(n => normalizedName(n) === normalizedName(selectionName)));
+          if (selectionExact.length !== 1 || !offerPlayer || selectionExact[0].id !== offerPlayer.id) {
+            unresolvedPlayers.add(String(selectionName || offer.playerName || 'unknown player'));
+            skippedRows++;
+            continue;
+          }
+        } else if (!match.singleBoard) {
+          player = resolvePlayer(selectionPlayerValue || selectionText, players) || offerPlayer;
+        }
         const odds = selectionOdds(selection);
         if (selection?.available === false || odds === null || odds <= 1) continue;
         const side = selectionSide(selection);

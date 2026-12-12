@@ -1,14 +1,29 @@
 'use strict';
 
+const fs = require('node:fs');
+const {forecastAudit} = require('./nba-forecast-audit');
 const {paperReport} = require('./nba-paper-report');
+const {seedPath} = require('./nba-rate-trial');
 const {listUnifiedEdges, analyzeSlipXRay} = require('./edges-workbench');
+
+function forwardSeedToken(db, season) {
+  const file = seedPath(db, season);
+  if (!file) return 'none';
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'missing';
+    throw error;
+  }
+}
 
 async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, send}) {
   const reply = (status, body, type, options) => { send(status, body, type, options); return true; };
   if (url.pathname === '/api/edges/paper') {
     const season = url.searchParams.get('season') || process.env.PSL_BASKETBALL_SEASON || '2026/27';
     if (!/^\d{4}(?:\/\d{2})?$/.test(season)) return reply(400, {error: 'season is invalid'});
-    const data = memoByDbVersion(db, 'nba-paper|' + season, () => {
+    const data = memoByDbVersion(db, 'nba-paper|' + season + '|' + forwardSeedToken(db, season), () => {
       const {entries, byMarket, ...report} = paperReport(db, season);
       const fixture = db.prepare(`SELECT h.name AS home, a.name AS away, g.scheduled_at AS tip
         FROM games g JOIN canonical_teams h ON g.home_team_id=h.id
@@ -17,6 +32,7 @@ async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, 
         const game = fixture.get(row.label);
         if (game) row.label = game.tip.slice(0, 10) + ' ' + game.away + ' at ' + game.home;
       }
+      report.audit = forecastAudit(db, season, entries);
       return report;
     });
     return reply(200, data);
