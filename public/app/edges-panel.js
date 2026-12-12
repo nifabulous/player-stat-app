@@ -23,7 +23,7 @@ function renderSlipXRayResult(){
   function pricing(slip) {
     if (slip.combinedOdds == null) return 'Unpriced. EV and stake unavailable.';
     const source = slip.pricingSource === 'manual' ? 'Entered odds' : 'Single odds';
-    return `${source} ${edgeNumber(slip.combinedOdds)} · EV ${edgePercent(slip.expectedValue)} · 0.25 Kelly ${edgeNumber(slip.recommendedStake)}u`;
+    return `${source} ${edgeNumber(slip.combinedOdds)}, EV ${edgePercent(slip.expectedValue)}, 0.25 Kelly ${edgeNumber(slip.recommendedStake)}u`;
   }
   return `<div class="tiles">
     <div class="tile"><div class="l">Full slip hit probability</div><div class="v">${edgePercent(full.jointProbability)}</div>

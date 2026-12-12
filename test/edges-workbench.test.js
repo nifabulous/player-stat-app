@@ -137,6 +137,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
     memoByDbVersion: (_d, _k, fn) => fn(),
     readJsonBody: async () => ({
       bankroll: 100,
+      quotedOdds: 2.71,
       legs: [
         {id: 'l1', gameId: 'g1', odds: 1.95, modelProbability: 0.62},
         {id: 'l2', gameId: 'g2', odds: 1.90, modelProbability: 0.58},
@@ -145,6 +146,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
     send: (status, payload) => { xrayReply = {status, payload}; },
   });
   assert.equal(xrayReply.status, 200);
+  assert.equal(xrayReply.payload.fullSlip.combinedOdds, 2.71);
   assert.equal(xrayReply.payload.trimmedBestSlip.legs.length, 2);
 
   const customAllowed = buildTicketExport([{
