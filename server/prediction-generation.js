@@ -1,5 +1,6 @@
 'use strict';
 
+const {projectRate} = require('./nba-rate-trial');
 const crypto = require('node:crypto');
 const {
   parseJson, finite, round, mean, standardDeviation, clamp, weightedMean, probabilityAtLeast,
@@ -529,6 +530,12 @@ function generatePredictions(db, {
         if (!side) continue;
         const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours, gameMarkets});
         if (!forecast) continue;
+        const lockedAt = new Date().toISOString();
+        if (Date.parse(now) <= Date.parse(lockedAt) && Date.parse(lockedAt) < Date.parse(game.scheduledAt)) {
+          const trial = projectRate({recent: forecast.featureSnapshot.recent, gameId: game.gameId,
+            cutoffAt, minutes: forecast.minutes.estimate, production: forecast.production});
+          if (trial) forecast.featureSnapshot.rateTrial = {...trial, lockedAt, tip: game.scheduledAt};
+        }
         const id = crypto.randomUUID();
         insertPrediction.run(id, run.id, game.gameId, player.playerId, now, cutoffAt,
           JSON.stringify(forecast.featureSnapshot), JSON.stringify(forecast.minutes), JSON.stringify(forecast.production), JSON.stringify(forecast.probabilities));

@@ -1,5 +1,6 @@
 'use strict';
 
+const {blendRate, forwardReport} = require('./nba-rate-trial');
 const {MODEL_NAME, MODEL_VERSION} = require('./prediction-core');
 const {CAPTURE_WINDOWS, captureWindowForGame} = require('./market-capture');
 
@@ -61,10 +62,8 @@ function productionAudit(rows) {
       if (!Number.isFinite(base) || !Number.isFinite(actual)) continue;
       let rateOnly = base;
       if (key !== 'minutes') {
-        const lines = row.recent.filter(line => Number.isFinite(line[key]));
-        if (lines.length < 3) continue;
-        const rate = lines.reduce((sum, line) => sum + line[key], 0) / lines.reduce((sum, line) => sum + line.minutes, 0);
-        rateOnly = (base + rate * row.minutes) / 2;
+        rateOnly = blendRate(row.recent, key, base, row.minutes);
+        if (rateOnly === null) continue;
       }
       const error = value => Math.abs(value - actual);
       errors[key].push({game: row.gameId, baseline: error(base), minutesOnly: error(base * minutes / row.minutes),
@@ -175,7 +174,7 @@ function forecastAudit(db, season, entries, details = false) {
   if (!details) delete coverage.missing;
   const dates = Object.groupBy(rows, row => row.scheduledAt.slice(0, 10));
   const daily = Object.keys(dates).sort().map(date => ({date, metrics: productionAudit(dates[date])}));
-  return {modelVersion: MODEL_VERSION, production: productionAudit(rows), daily, usage: usageAudit(rows),
+  return {modelVersion: MODEL_VERSION, forward: forwardReport(db, season), production: productionAudit(rows), daily, usage: usageAudit(rows),
     calibration: calibrationAudit(rows, entries), coverage};
 }
 

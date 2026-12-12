@@ -1027,3 +1027,23 @@ tests separately per model version and season. Run `npm run paper:nba -- --detai
 24-hour, 1-hour, 15-minute and closing windows. A game with prices outside these windows still
 counts as priced. The live capture cycle reports missing two-sided player prices separately
 from provider success. This diagnostic does not trigger additional provider requests.
+
+### Forward test for player production per minute
+
+The research branch stores a separate recent-rate-v1 forecast inside new pregame snapshots.
+For points, rebounds, assists and made threes, average the saved estimate and the recent
+total per minute multiplied by the same projected minutes. Require three prior appearances
+with positive minutes and a recorded stat. The trial does not change recommendations.
+
+To include forecasts already saved for upcoming fixtures, run `npm run forward:nba -- --freeze`
+once. This selects the latest available pregame forecast per player and game, locks the
+matched estimates under the database directory in exports, and never replaces that file.
+Keep it with the database. Use the same PSL_DB and PSL_BASKETBALL_SEASON for future reports.
+Run `npm run forward:nba` or refresh NBA paper performance after the normal score import
+and settlement. Reports use the earliest registered pair per player and game, omit DNPs
+and missing stats, and reflect corrected scores. Negative error changes favour the trial.
+There is no automatic promotion.
+
+The Stake file importer also accepts a single player board with fixture, scheduled,
+capturedAt, sourceUrl and rows. It requires an exact unambiguous player match among
+the game's predictions or box scores. Preview with `npm run import-stake -- --file board.json --dry-run`.

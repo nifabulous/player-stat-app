@@ -228,6 +228,14 @@ function nbaForecastAuditHtml(audit){
     <thead><tr>${headers.map(label => `<th>${esc(label)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map(value => `<td>${esc(String(value))}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>`;
+  const f = audit.forward;
+  const forward = f ? `<details open><summary>Forward test of production per minute</summary>
+    <p>${fmtInt(f.locked)} player forecasts locked before tipoff across ${fmtInt(f.games)} games.
+    ${fmtInt(f.scored)} scored, ${fmtInt(f.pending)} pending and ${fmtInt(f.excluded)} excluded.</p>
+    <p class="note">Both forecasts use the same minutes. A negative change in mean absolute error favours the trial.</p>
+    ${f.scored ? table(['Stat','Matched results','Saved error','Trial error','Change'], f.metrics.map(m =>
+      [edgeMarketLabel(m.key), m.count, decimal(m.baseline), decimal(m.trial), decimal(m.delta)]))
+    : '<p class="note">Waiting for the first eligible final box score.</p>'}</details>` : '';
   const scores = [['Saved model', c.model], ['Prior forecast errors', c.empirical],
     ['Equal model and market weights', c.blend], ['Market without margin', c.market]];
   const probability = c.count ? `<p>${fmtInt(c.count)} picks across ${fmtInt(c.games)} games on ${fmtInt(c.dates)} UTC tipoff date(s).
@@ -242,6 +250,7 @@ function nbaForecastAuditHtml(audit){
   return `<h4>Forecast research for version ${esc(String(audit.modelVersion))}</h4>
     <p class="note">These comparisons leave live predictions unchanged. ${coverage.priced} of ${coverage.games} completed games have pregame player prices.
     ${coverage.pricedForecast} of ${coverage.withForecast} games with forecasts have prices. ${fmtInt(coverage.missingWindows)} scheduled capture windows are missing.</p>
+    ${forward}
     <details open><summary>Probability calibration</summary>${probability}</details>
     <details open><summary>Minutes and production</summary>
     <p class="note">Average absolute error per player and game. Lower is better. The trials give equal weight to the saved forecast and recent median minutes or production per minute.</p>
