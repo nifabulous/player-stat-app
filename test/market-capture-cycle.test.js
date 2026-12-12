@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {playerPriceCoverage, selectDueCaptureWindows, runMarketCaptureCycle, parseArgs} = require('../server/market-capture-cycle');
+const {coverageTargets, playerPriceCoverage, selectDueCaptureWindows, runMarketCaptureCycle, parseArgs} = require('../server/market-capture-cycle');
 
 function fixture(db) {
   db.exec(`
@@ -76,7 +76,9 @@ test('player price coverage resolves schedules from due game ids', () => {
     INSERT INTO market_lines
       (id,provider,captured_at,game_id,player_id,scope,market,line,over_odds,under_odds,payload_json,imported_at)
       VALUES ('coverage-id','fixture','2026-12-03T00:00:00Z','capture-1','p2','player','points',21.5,1.9,1.9,'{}','2026-12-03T00:00:00Z');`);
-  const result = playerPriceCoverage(db, [{captureWindow: 't1', gameIds: ['capture-1']}], '2026-12-03T00:00:00.000Z');
+  const due = [{captureWindow: 't1', gameIds: ['capture-1']}];
+  assert.deepEqual(coverageTargets(due), [{gameId: 'capture-1', captureWindow: 't1'}]);
+  const result = playerPriceCoverage(db, coverageTargets(due), '2026-12-03T00:00:00.000Z');
   assert.deepEqual(result, {expected: 1, covered: 1, missing: []});
   db.close();
 });
