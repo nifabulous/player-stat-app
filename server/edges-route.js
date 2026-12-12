@@ -1,5 +1,6 @@
 'use strict';
 
+const {forecastAudit} = require('./nba-forecast-audit');
 const {paperReport} = require('./nba-paper-report');
 const {listUnifiedEdges, analyzeSlipXRay} = require('./edges-workbench');
 
@@ -17,6 +18,7 @@ async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, 
         const game = fixture.get(row.label);
         if (game) row.label = game.tip.slice(0, 10) + ' ' + game.away + ' at ' + game.home;
       }
+      report.audit = forecastAudit(db, season, entries);
       return report;
     });
     return reply(200, data);

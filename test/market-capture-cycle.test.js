@@ -47,3 +47,23 @@ test('runs T−24h and closing as capture-only while T−1h and T−15 refresh p
   assert.equal(parseArgs(['--tolerance-minutes', '7', '--dry-run']).toleranceMinutes, 7);
   db.close();
 });
+
+test('successful batches report missing prop windows without retrying paid requests', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  fixture(db);
+  db.exec(`INSERT INTO canonical_players (id,sport,display_name,created_at)
+    VALUES ('p','basketball','Example','2026-12-01T00:00:00.000Z')`);
+  const add = db.prepare(`INSERT INTO market_lines
+    (id,provider,captured_at,game_id,player_id,scope,market,line,over_odds,under_odds,payload_json,imported_at)
+    VALUES (?,'fixture',?,?,'p','player','points',21.5,1.9,1.9,'{}','2026-12-03T00:00:00Z')`);
+  add.run('valid', '2026-12-03T00:00:00Z', 'capture-1');
+  add.run('early', '2026-12-02T23:15:00Z', 'capture-15');
+  add.run('future', '2026-12-03T00:01:00Z', 'capture-close');
+  const opts = {db, now: '2026-12-03T00:00:00.000Z', pregameRunner: async () => ({status: 'succeeded'})};
+  const report = await runMarketCaptureCycle(opts);
+  assert.equal(report.status, 'succeeded');
+  assert.equal(report.playerPrices.covered, 1);
+  assert.deepEqual(report.playerPrices.missing.map(item => item.captureWindow), ['t24', 't15', 'closing']);
+  assert.equal((await runMarketCaptureCycle({...opts, dryRun: true})).playerPrices, null);
+});

@@ -1002,3 +1002,28 @@ to check chronological folds without installing dependencies. For actual fitting
 compares residual predictions for minutes, points, assists and rebounds against matched baseline
 rows, using only results recorded before each validation cutoff. It prints per-fold scores without
 changing the production model. The default training workflow still uses ridge regression.
+
+### NBA calibration, usage and coverage
+
+The paper dashboard compares the current model version with research alternatives. The live
+forecast stays unchanged. Each production comparison takes the earliest eligible pregame
+prediction per player and game, requires positive actual and projected minutes and at least
+three prior appearances. The minutes trial averages the saved estimate with recent median
+minutes. The rate trial averages the saved projection with recent total production divided
+by minutes played, scaled to the saved minutes. The usage comparison removes the saved
+teammate-absence multiplier while holding minutes and the recorded bias adjustment fixed.
+Each table uses matching observations across alternatives. Daily changes are descriptive.
+
+For each eligible two-sided, non-integer pick, the probability trial uses standardized errors
+from the same model version recorded by that forecast cutoff. It requires at least 50 prior
+observations from five games for the stat. The estimated chance of going over is the fraction
+of earlier errors above the standardized line, with one extra observation on each side for
+smoothing. The other trial averages the saved and margin-adjusted market probabilities.
+Neither comparison establishes performance on future slates.
+
+Run `npm run audit:replay -- data/exports/prediction-replay-2026-27.jsonl` to repeat production
+tests separately per model version and season. Run `npm run paper:nba -- --details` for
+`audit.coverage.missing`, ordered with forecasted games first. Targets use the scheduler's
+24-hour, 1-hour, 15-minute and closing windows. A game with prices outside these windows still
+counts as priced. The live capture cycle reports missing two-sided player prices separately
+from provider success. This diagnostic does not trigger additional provider requests.

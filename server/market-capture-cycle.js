@@ -5,7 +5,7 @@ const path = require('node:path');
 const {openDb} = require('./db');
 const {loadDotEnv} = require('./env');
 const {runPregameCycle, seasonLabel} = require('./pregame-cycle');
-const {CAPTURE_WINDOWS, dueCaptureWindows} = require('./market-capture');
+const {CAPTURE_WINDOWS, dueCaptureWindows, captureWindowForGame} = require('./market-capture');
 
 const DEFAULT_TOLERANCE_MINUTES = 10;
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
@@ -59,6 +59,23 @@ function selectDueCaptureWindows(db, {
     .map(entry => ({...entry, gameIds: [...new Set(entry.gameIds)]}));
 }
 
+function playerPriceCoverage(db, due, now) {
+  const query = db.prepare(`SELECT DISTINCT captured_at AS capturedAt FROM market_lines
+    WHERE game_id=? AND scope='player' AND line IS NOT NULL AND over_odds>1 AND under_odds>1
+      AND julianday(captured_at)<=julianday(?) AND julianday(captured_at)<julianday(?)`);
+  const missing = [];
+  let expected = 0;
+  for (const {games, captureWindow} of due) {
+    for (const {id, scheduledAt} of games) {
+      expected++;
+      const found = query.all(id, now, scheduledAt).some(({capturedAt}) =>
+        captureWindowForGame({scheduledAt, capturedAt}) === captureWindow);
+      if (!found) missing.push({gameId: id, captureWindow});
+    }
+  }
+  return {expected, covered: expected - missing.length, missing};
+}
+
 async function runMarketCaptureCycle({
   db,
   env = process.env,
@@ -91,7 +108,10 @@ async function runMarketCaptureCycle({
   const status = captures.some(result => ['completed-with-warnings', 'failed'].includes(result?.status))
     ? 'completed-with-warnings'
     : 'succeeded';
-  return {status, season: normalizedSeason, sport, now, toleranceMinutes, captures};
+  // A successful moneyline import can still leave every player prop missing.
+  // Report this separately so the scheduler never repeats a paid request for coverage alone.
+  const playerPrices = dryRun ? null : playerPriceCoverage(db, due, now);
+  return {status, season: normalizedSeason, sport, now, toleranceMinutes, captures, playerPrices};
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
