@@ -960,3 +960,45 @@ regressions are visible in CI or during local tuning.
 - The server is for your own machine. It has no login, so do not expose it to a network.
 - Sample teams and players are fictional. Any resemblance to real people is a coincidence.
 - Check the terms of use for API-Sports and for any data you publish from live feeds.
+
+### Slip pricing and NBA paper results
+
+In Slip X-Ray, enter the decimal price offered for the exact set of picks. A multi without a quote
+shows probability and fair odds only. A changed subset needs a new quote. A single pick uses its
+own price. POST /api/slip-xray accepts optional numeric `quotedOdds` greater than 1. Unpriced slips
+return null for combinedOdds, expectedValue, quarterKelly and recommendedStake.
+
+Run `npm run paper:nba` for a read-only replay of stored NBA recommendations. Add `-- --details`
+to include individual records. Set PSL_DB and PSL_BASKETBALL_SEASON in the shell to override
+data/app.db and 2026/27. The report uses the first eligible recommendation per game, player and
+market across runs. It checks the stored side, line, price and capture time against the forecast
+snapshot and excludes stale prices and forecasts generated at or after scheduled tipoff.
+Each win, loss or push counts as one simulated unit. Only wins and losses enter hit rate and
+Brier score. Missing stats, pending outcomes and nonparticipants stay separate. ROI is a decimal
+fraction. This replay depends on retained snapshots. It cannot establish real execution prices
+or independence between picks in the same game.
+
+### NBA research tools
+
+Open Predictions and choose Load results under NBA paper performance. The read-only
+`GET /api/edges/paper?season=2026/27` summary compares fixed strategies, confidence bands,
+markets, games and dates. Each comparison uses the same first eligible picks. Only wins and losses
+with non-integer lines and both prices qualify for paired Brier scores. The market benchmark
+normalizes the two implied probabilities at forecast time. It is not a closing price.
+Treat the group results as descriptive. Validate changes on later slates before promotion.
+
+To preview one licensed historical event export from The Odds API, run
+`npm run props:history -- snapshot.json bookmaker_key`. Supply the historical event-odds
+envelope with timestamp, data, NBA teams, commencement time and bookmaker markets in decimal
+format. Append `--apply` to write matched pairs to the existing database. The importer requires
+a pregame snapshot, a unique game and a unique player name from game lines or stored predictions.
+It keeps each book separate and skips incomplete price pairs. Repeating a snapshot does not
+replace rows. Importing historical lines never changes previously saved forecast snapshots.
+These commands use PSL_DB and PSL_BASKETBALL_SEASON from the shell.
+
+Run `npm run benchmark:catboost -- --input data/exports/prediction-training-2026-27.jsonl --check-only`
+to check chronological folds without installing dependencies. For actual fitting, install
+`catboost` in the active Python environment and omit `--check-only`. The optional runner
+compares residual predictions for minutes, points, assists and rebounds against matched baseline
+rows, using only results recorded before each validation cutoff. It prints per-fold scores without
+changing the production model. The default training workflow still uses ridge regression.

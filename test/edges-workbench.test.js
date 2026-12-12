@@ -87,10 +87,30 @@ test('merges NBA props, football match edges, and football player props with CLV
   db.close();
 });
 
+test('NBA edge history ignores forecasts generated after the requested cutoff', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec(`INSERT INTO prediction_runs
+    (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+    VALUES ('run-nba-future', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 2,
+      '2026-12-08T14:00:00.000Z', '2026-12-08T14:00:00.000Z', 'succeeded', '{}')`);
+  db.prepare(`INSERT INTO player_predictions
+    (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+    VALUES ('pp-future', 'run-nba-future', 'nba-g1', 'nba-p1', '2026-12-08T14:00:00.000Z', '2026-12-08T14:00:00.000Z', ?, '{}', '{}', '{}')`).run('{}');
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+    recommendedMarkets: [{market: 'points', side: 'over', line: 26.5, odds: 1.7, modelProbability: 0.8, edge: 0.21, expectedValue: 0.36}],
+    markets: {points: {provider: 'stake', capturedAt: '2026-12-08T13:30:00.000Z'}},
+  }), 'pp-future');
+  const historical = listUnifiedEdges(db, {sport: 'basketball', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.equal(historical.edges.find(edge => edge.category === 'nba_player_prop').odds, 1.95);
+  db.close();
+});
+
 test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip', () => {
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
   const xray = analyzeSlipXRay(db, {
+    quotedOdds: 9.25,
     bankroll: 200,
     maxKeep: 3,
     legs: [
@@ -105,8 +125,9 @@ test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip
   assert.equal(xray.trimmedBestSlip.legs.length, 2);
   assert.equal(xray.trimmedBestSlip.strippedCount, 2);
   assert.ok(xray.trimmedBestSlip.jointProbability > xray.fullSlip.jointProbability);
-  assert.ok(xray.trimmedBestSlip.expectedValue > xray.fullSlip.expectedValue);
-  assert.ok(xray.trimmedBestSlip.recommendedStake > 0);
+  assert.equal(xray.fullSlip.combinedOdds, 9.25);
+  assert.equal(xray.trimmedBestSlip.expectedValue, null);
+  assert.equal(xray.trimmedBestSlip.recommendedStake, null);
   db.close();
 });
 
@@ -135,6 +156,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
     memoByDbVersion: (_d, _k, fn) => fn(),
     readJsonBody: async () => ({
       bankroll: 100,
+      quotedOdds: 2.71,
       legs: [
         {id: 'l1', gameId: 'g1', odds: 1.95, modelProbability: 0.62},
         {id: 'l2', gameId: 'g2', odds: 1.90, modelProbability: 0.58},
@@ -143,6 +165,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
     send: (status, payload) => { xrayReply = {status, payload}; },
   });
   assert.equal(xrayReply.status, 200);
+  assert.equal(xrayReply.payload.fullSlip.combinedOdds, 2.71);
   assert.equal(xrayReply.payload.trimmedBestSlip.legs.length, 2);
 
   const customAllowed = buildTicketExport([{
@@ -240,4 +263,77 @@ test('migration 024 leaves legacy finished matches without synthetic result_obse
   const edges = listUnifiedEdges(db, {sport: 'football', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
   assert.deepEqual(edges.edges.filter(e => e.gameId === 'fm-ucl-up'), []);
   db.close();
+});
+
+test('Slip pricing uses only the exact quote, never the product of odds', () => {
+  const legs = ['a','b'].map(gameId => ({gameId, odds: 2, modelProbability: 0.6}));
+  const unpriced = analyzeSlipXRay(null, {legs});
+  for (const slip of [unpriced.fullSlip, unpriced.trimmedBestSlip]) {
+    assert.equal(slip.jointProbability, 0.36);
+    for (const key of ['combinedOdds','expectedValue','quarterKelly','recommendedStake']) assert.equal(slip[key], null);
+  }
+  const quoted = analyzeSlipXRay(null, {legs, quotedOdds: 2.5});
+  assert.equal(quoted.fullSlip.expectedValue, -0.1);
+  assert.equal(quoted.trimmedBestSlip.combinedOdds, 2.5);
+  assert.equal(quoted.fullSlip.recommendedStake, 0);
+  assert.equal(analyzeSlipXRay(null, {legs, maxKeep: 1, quotedOdds: 2.5}).trimmedBestSlip.combinedOdds, 2);
+  assert.equal(analyzeSlipXRay(null, {legs: [legs[0]], quotedOdds: 4}).fullSlip.combinedOdds, 2);
+  for (const quotedOdds of [1, 0, Infinity, '2.5']) assert.throws(() => analyzeSlipXRay(null, {legs, quotedOdds}), /quotedOdds/);
+});
+
+test('main handler accepts quoted slip POST and serves aggregate paper results', async t => {
+  const {Readable} = require('node:stream');
+  const {createHandler} = require('../server/index');
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  unifiedEdgesFixture(db);
+  const handle = createHandler({db});
+  async function request(url, payload) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(payload || {}))]),
+      {url, headers: {host: 'localhost'}, method: payload ? 'POST' : 'GET'});
+    const response = {};
+    await handle(req, {writeHead(status) {response.status = status;}, end(body) {response.data = JSON.parse(body.toString());}});
+    return response;
+  }
+  const slip = await request('/api/slip-xray', {quotedOdds: 2.9,
+    legs: ['a','b'].map(gameId => ({gameId, odds: 2, modelProbability: 0.6}))});
+  assert.equal(slip.status, 200);
+  assert.equal(slip.data.fullSlip.combinedOdds, 2.9);
+  assert.equal((await request('/api/edges/paper?season=invalid')).status, 400);
+  const url = '/api/edges/paper?season=2026/27';
+  assert.equal((await request(url)).data.games, 0);
+  const snapshot = {recommendedMarkets: [{market: 'points', side: 'over', line: 26.5, odds: 2, modelProbability: 0.75}],
+    markets: {points: {capturedAt: '2026-12-08T11:30:00Z', line: 26.5, over: {odds: 2}, under: {odds: 2}}}};
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json=?, actual_json=?').run(JSON.stringify(snapshot), '{"points":25}');
+  const result = await request(url);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.entries, undefined);
+  assert.equal(result.data.analysis.byGame[0].label, '2026-12-09 Miami Heat at Boston Celtics');
+  assert.equal(result.data.analysis.comparison.marketBrier, 0.25);
+  assert.equal(result.data.analysis.comparison.modelBrier, 0.5625);
+  assert.equal(result.data.analysis.strategies.at(-1).profit, -1);
+  assert.equal(result.data.analysis.bands[0].hitRate, 0);
+});
+
+test('historical props require matching sides, game, player and pregame timestamp, and replay safely', t => {
+  const {historicalProps} = require('../server/import-historical-props');
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  unifiedEdgesFixture(db);
+  const options = {season: '2026/27', book: 'example'};
+  const outcomes = ['Over','Under'].map(name => ({name, description: 'Jayson Tatum', point: 25.5, price: 1.9}));
+  const snapshot = {timestamp: '2026-12-08T11:30:00Z', data: {sport_key: 'basketball_nba', home_team: 'Boston Celtics',
+    away_team: 'Miami Heat', commence_time: '2026-12-09T01:00:00Z',
+    bookmakers: [{key: options.book, markets: [{key: 'player_points', outcomes}]}]}};
+  outcomes.push({...outcomes[0], point: 26.5}, {...outcomes[1], description: 'Unknown'});
+  const preview = historicalProps(db, snapshot, options);
+  assert.equal(preview.inserted, 0);
+  assert.equal(preview.matched, 1);
+  assert.equal(preview.incompletePairs, 1);
+  assert.equal(preview.skippedOutcomes, 1);
+  assert.equal(historicalProps(db, snapshot, {...options, apply: true}).inserted, 1);
+  assert.equal(historicalProps(db, snapshot, {...options, apply: true}).inserted, 0);
+  assert.throws(() => historicalProps(db, {...snapshot, timestamp: snapshot.data.commence_time}, options), /precede/);
+  outcomes.push({...outcomes[0], price: 3});
+  assert.throws(() => historicalProps(db, snapshot, options), /Conflicting/);
 });

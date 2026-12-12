@@ -1,9 +1,9 @@
 function edgePercent(value){
-  return Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(1)}%` : 'n/a';
+  return value != null && Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(1)}%` : 'n/a';
 }
 
 function edgeNumber(value){
-  return Number.isFinite(Number(value)) ? Number(value).toFixed(2) : 'n/a';
+  return value != null && Number.isFinite(Number(value)) ? Number(value).toFixed(2) : 'n/a';
 }
 
 function edgeMarketLabel(market){
@@ -15,12 +15,22 @@ function renderSlipXRayResult(){
   if (wb.xrayLoading) return '<p class="note">Running Slip X-Ray and copula simulation...</p>';
   if (wb.xrayError) return `<p class="note">Slip X-Ray error: ${esc(wb.xrayError)}</p>`;
   const xray = wb.xray;
-  if (!xray) return '<p class="note">Select 2 or more edges above and click Audit slip to simulate correlated hit probability and trim weak legs.</p>';
+  if (!xray) return '<p class="note">Select edges above and click Audit slip to simulate correlated hit probability and trim weak legs.</p>';
   const full = xray.fullSlip || {};
   const best = xray.trimmedBestSlip || {};
   const keptList = (best.legs || []).map(l => `<li>${esc(l.playerName || l.fixture || l.id)}: ${esc(edgeMarketLabel(l.market))} ${esc(l.side || '')} ${l.line ?? ''} @ ${edgeNumber(l.odds)} (EV ${edgePercent(l.expectedValue)})</li>`).join('') || '<li>No positive-EV non-stale legs.</li>';
   const warnRows = (xray.legs || []).filter(l => (l.warnings || []).length).map(l => `<li>${esc(l.playerName || l.id)}: ${esc(l.warnings.join(', '))}</li>`).join('');
-  return `<div class="tiles"><div class="tile"><div class="l">Full slip hit prob</div><div class="v">${edgePercent(full.jointProbability)}</div></div><div class="tile"><div class="l">Full slip odds</div><div class="v">${edgeNumber(full.combinedOdds)} (fair ${edgeNumber(full.fairOdds)})</div></div><div class="tile"><div class="l">Trimmed best (${fmtInt((best.legs || []).length)})</div><div class="v">${edgePercent(best.jointProbability)} (EV ${edgePercent(best.expectedValue)})</div></div><div class="tile"><div class="l">0.25 Kelly stake</div><div class="v">${edgeNumber(best.recommendedStake)}u</div></div></div><details open><summary>Recommended trimmed slip (${fmtInt(best.strippedCount || 0)} stripped)</summary><ul>${keptList}</ul></details>${warnRows ? `<details><summary>Audit warnings (${fmtInt(xray.warningsCount || 0)})</summary><ul>${warnRows}</ul></details>` : ''}`;
+  function pricing(slip) {
+    if (slip.combinedOdds == null) return 'Unpriced. EV and stake unavailable.';
+    const source = slip.pricingSource === 'manual' ? 'Entered odds' : 'Single odds';
+    return `${source} ${edgeNumber(slip.combinedOdds)}, EV ${edgePercent(slip.expectedValue)}, 0.25 Kelly ${edgeNumber(slip.recommendedStake)}u`;
+  }
+  return `<div class="tiles">
+    <div class="tile"><div class="l">Full slip hit probability</div><div class="v">${edgePercent(full.jointProbability)}</div>
+      <p>Fair odds ${edgeNumber(full.fairOdds)}</p><p>${pricing(full)}</p></div>
+    <div class="tile"><div class="l">Trimmed slip (${fmtInt((best.legs || []).length)})</div>
+      <div class="v">${edgePercent(best.jointProbability)}</div><p>${best.legs?.length ? pricing(best) : 'No qualifying selections'}</p></div>
+    </div><details open><summary>Recommended trimmed slip (${fmtInt(best.strippedCount || 0)} stripped)</summary><ul>${keptList}</ul></details>${warnRows ? `<details><summary>Audit warnings (${fmtInt(xray.warningsCount || 0)})</summary><ul>${warnRows}</ul></details>` : ''}`;
 }
 
 function renderEdgeWorkbench(){
@@ -48,12 +58,15 @@ function renderEdgeWorkbench(){
     const checked = selected.has(item.id) ? ' checked' : '';
     return `<tr><td><input type="checkbox" data-edges-pick="${esc(item.id)}"${checked} aria-label="Select edge"></td><td class="l">${esc(item.playerName || item.fixture)}<small>${esc(item.sport)} : ${esc(item.fixture)}</small></td><td>${esc(edgeMarketLabel(item.market))} ${esc(item.side || '')} ${item.line ?? ''}</td><td>${edgeNumber(item.odds)} <small>open ${item.openingOdds == null ? 'n/a' : edgeNumber(item.openingOdds)} (${clv})</small></td><td>${edgePercent(item.modelProbability)}</td><td>${edgePercent(item.edge)}</td><td>${edgePercent(item.expectedValue)}</td><td>${edgeNumber(item.quarterKelly?.units)}u</td></tr>`;
   }).join('') || '<tr><td colspan="8" class="l">No positive-edge picks available before kickoff or tipoff.</td></tr>';
-  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Unified edge screener</h3><p class="note">Cross-sport +EV feed with opening-to-latest line movement and quarter-Kelly sizing.</p></div><div class="filters">${controls}<button type="button" class="btn btn-quiet" data-edges-xray>Audit slip (${fmtInt(selected.size)})</button><button type="button" class="btn btn-quiet" data-edges-refresh>Refresh</button></div></div><div class="tableWrap"><table class="grid-table"><thead><tr><th>Pick</th><th class="l">Target</th><th>Market</th><th>Odds (open)</th><th>Model prob</th><th>Edge</th><th>EV</th><th>0.25 Kelly</th></tr></thead><tbody>${rows}</tbody></table></div><div class="gap"><h4>Slip X-Ray audit</h4>${renderSlipXRayResult()}</div></section>`;
+  const quoteInvalid = wb.quote.trim() && (!Number.isFinite(Number(wb.quote)) || Number(wb.quote) <= 1);
+  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Unified edge screener</h3><p class="note">Cross-sport +EV feed with opening-to-latest line movement and quarter-Kelly sizing.</p></div><div class="filters">${controls}<label>Full slip decimal odds <input type="number" step="any" min="1.01" placeholder="Optional" data-slip-price value="${esc(wb.quote || '')}"></label><button type="button" class="btn btn-quiet" data-edges-xray${!selected.size || selected.size > 12 || wb.loading || wb.xrayLoading || quoteInvalid ? ' disabled' : ''}>Audit slip (${fmtInt(selected.size)})</button><button type="button" class="btn btn-quiet" data-edges-refresh>Refresh</button></div></div><div class="tableWrap"><table class="grid-table"><thead><tr><th>Pick</th><th class="l">Target</th><th>Market</th><th>Odds (open)</th><th>Model prob</th><th>Edge</th><th>EV</th><th>0.25 Kelly</th></tr></thead><tbody>${rows}</tbody></table></div><div class="gap"><h4>Slip X-Ray audit</h4><p class="note">Select 1 to 12 picks. Enter the bookmaker price for this exact slip to see its expected value. Changing picks clears the price.</p><div data-slip-result>${renderSlipXRayResult()}</div></div></section>`;
 }
 
 async function loadEdgeWorkbench({force = false} = {}){
   const wb = state.edgeWorkbench;
   if (!wb || (wb.loading && !force)) return;
+  resetSlipAudit(wb);
+  const loadId = wb.loadId = (wb.loadId || 0) + 1;
   wb.loading = true;
   wb.error = null;
   renderEdgeWorkbench();
@@ -62,6 +75,9 @@ async function loadEdgeWorkbench({force = false} = {}){
     const res = await fetch(`/api/edges?${params.toString()}`);
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+    if (wb.loadId !== loadId) return;
+    resetSlipAudit(wb);
+    wb.selectedIds = wb.selectedIds.filter(id => body.edges?.slice(0, 30).some(item => item.id === id));
     wb.data = body;
     wb.loading = false;
     if (!wb.selectedIds.length && Array.isArray(body.edges) && body.edges.length >= 2) {
@@ -69,6 +85,7 @@ async function loadEdgeWorkbench({force = false} = {}){
     }
     renderEdgeWorkbench();
   } catch (error) {
+    if (wb.loadId !== loadId) return;
     wb.loading = false;
     wb.error = error.message;
     renderEdgeWorkbench();
@@ -79,9 +96,16 @@ async function runSlipXRay(){
   const wb = state.edgeWorkbench;
   if (!wb) return;
   const all = wb.data?.edges || [];
-  const chosen = all.filter(item => wb.selectedIds.includes(item.id)).slice(0, 12);
-  const legs = chosen.length ? chosen : all.slice(0, 4);
-  if (!legs.length) return;
+  const legs = all.slice(0, 30).filter(item => wb.selectedIds.includes(item.id));
+  if (!legs.length || legs.length > 12 || wb.loading) return;
+  const quotedOdds = wb.quote.trim() ? Number(wb.quote) : null;
+  if (quotedOdds !== null && (!Number.isFinite(quotedOdds) || quotedOdds <= 1)) {
+    wb.xrayLoading = false;
+    wb.xrayError = 'Enter decimal odds greater than 1.';
+    renderEdgeWorkbench();
+    return;
+  }
+  const auditId = wb.auditId = (wb.auditId || 0) + 1;
   wb.xrayLoading = true;
   wb.xrayError = null;
   renderEdgeWorkbench();
@@ -89,14 +113,16 @@ async function runSlipXRay(){
     const res = await fetch('/api/slip-xray', {
       method: 'POST',
       headers: {'content-type': 'application/json'},
-      body: JSON.stringify({bankroll: 100, legs}),
+      body: JSON.stringify({bankroll: 100, legs, quotedOdds}),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+    if (wb.auditId !== auditId) return;
     wb.xray = body;
     wb.xrayLoading = false;
     renderEdgeWorkbench();
   } catch (error) {
+    if (wb.auditId !== auditId) return;
     wb.xrayLoading = false;
     wb.xrayError = error.message;
     renderEdgeWorkbench();
@@ -125,6 +151,71 @@ document.addEventListener('change', event => {
   const set = new Set(state.edgeWorkbench.selectedIds || []);
   if (box.checked) set.add(id);
   else set.delete(id);
+  resetSlipAudit(state.edgeWorkbench);
   state.edgeWorkbench.selectedIds = [...set];
   renderEdgeWorkbench();
+});
+
+function resetSlipAudit(wb){
+  wb.auditId = (wb.auditId || 0) + 1;
+  wb.xrayLoading = false;
+  wb.xrayError = null;
+  wb.xray = null;
+  wb.quote = '';
+}
+
+document.addEventListener('input', event => {
+  if (!event.target?.matches?.('[data-slip-price]')) return;
+  const wb = state.edgeWorkbench;
+  resetSlipAudit(wb);
+  wb.quote = event.target.value;
+  const host = event.target.closest('#edgeWorkbench');
+  host.querySelector('[data-slip-result]').innerHTML = renderSlipXRayResult();
+  const invalid = wb.quote.trim() && (!Number.isFinite(Number(wb.quote)) || Number(wb.quote) <= 1);
+  host.querySelector('[data-edges-xray]').disabled = wb.loading || !wb.selectedIds.length || wb.selectedIds.length > 12 || invalid;
+});
+
+function paperDashboardHtml(report){
+  const {totals, analysis, games, repeated, season} = report;
+  if (!games) return '<p class="note">No eligible NBA recommendations for this season.</p>';
+  const paired = analysis.comparison;
+  const groups = [['Strategy comparison', analysis.strategies], ['Markets', analysis.markets],
+    ['Model confidence', analysis.bands], ['Games', analysis.byGame], ['Tipoff dates (UTC)', analysis.byDate]];
+  const tables = groups.map(([title, rows], index) => `<details${index === 0 ? ' open' : ''}>
+    <summary>${title}</summary><div class="tableWrap"><table class="grid-table">
+    <thead><tr><th class="l">Group</th><th>Games</th><th>Wins</th><th>Losses</th><th>Hit rate</th>
+    <th>Net units</th><th>ROI</th><th>Paired picks</th><th>Model</th><th>Market</th><th>Paired hit rate</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td class="l">${esc(index === 1 ? edgeMarketLabel(row.label.replace(/([A-Z])/g, ' $1')) : row.label)}</td>
+      <td>${fmtInt(row.games)}</td><td>${fmtInt(row.win)}</td><td>${fmtInt(row.loss)}</td>
+      <td>${edgePercent(row.hitRate)}</td><td>${edgeNumber(row.profit)}</td><td>${edgePercent(row.roi)}</td>
+      <td>${fmtInt(row.comparison.count)}</td><td>${edgePercent(row.comparison.model)}</td>
+      <td>${edgePercent(row.comparison.market)}</td><td>${edgePercent(row.comparison.hitRate)}</td></tr>`).join('')}</tbody>
+    </table></div></details>`).join('');
+  const tiles = [['Net units', edgeNumber(totals.profit)], ['Simulated ROI', edgePercent(totals.roi)],
+    ['Hit rate', edgePercent(totals.hitRate)], ['Games', fmtInt(games)]];
+  const score = value => value == null ? 'n/a' : value.toFixed(3);
+  return `<p class="note">${esc(season)}. First eligible pick per player, game and market. ${fmtInt(repeated)} repeats removed.
+    Picks from the same game can move together. Strategy groups overlap.</p>
+    <div class="tiles">${tiles.map(([label, value]) => `<div class="tile"><div class="l">${label}</div><div class="v">${value}</div></div>`).join('')}</div>
+    <p class="note">${fmtInt(totals.units)} simulated units including ${fmtInt(totals.push)} pushes.
+    ${fmtInt(totals.void)} void, ${fmtInt(totals.pending)} pending, ${fmtInt(totals.missing)} missing stats.</p>
+    <p>On ${fmtInt(paired.count)} settled picks with two prices and no possible push, the model averaged ${edgePercent(paired.model)},
+    the market averaged ${edgePercent(paired.market)} after removing its margin, and ${edgePercent(paired.hitRate)} won.</p>
+    <p class="note">Lower Brier scores indicate more accurate probabilities. Model ${score(paired.modelBrier)}, market ${score(paired.marketBrier)}.</p>${nbaForecastAuditHtml(report.audit)}${tables}`;
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target?.closest?.('[data-load-paper]');
+  if (!button || button.disabled) return;
+  const output = button.closest('#paperDashboard').querySelector('[data-paper-results]');
+  button.disabled = true;
+  output.textContent = 'Loading saved picks...';
+  try {
+    const response = await fetch('/api/edges/paper');
+    if (!response.ok) throw new Error('Could not load NBA paper results.');
+    output.innerHTML = paperDashboardHtml(await response.json());
+    button.textContent = 'Refresh results';
+  } catch {
+    output.textContent = 'Could not load NBA paper results. Try again.';
+  } finally { button.disabled = false; }
 });

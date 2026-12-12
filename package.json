@@ -7,6 +7,9 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "props:history": "node --disable-warning=ExperimentalWarning server/import-historical-props.js",
+    "benchmark:catboost": "python3 ml/benchmark_catboost.py",
+    "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
     "sync": "node --disable-warning=ExperimentalWarning server/sync.js",

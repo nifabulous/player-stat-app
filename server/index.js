@@ -182,8 +182,8 @@ function createHandler({db, env = process.env}) {
       return send(res, 400, {error: 'malformed request target'});
     }
     try {
-      const isTicketPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export'].includes(url.pathname);
-      if (req.method !== 'GET' && req.method !== 'HEAD' && !isTicketPost) return send(res, 405, {error: 'method not allowed'});
+      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray'].includes(url.pathname);
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
 
     if (url.pathname === '/favicon.ico') {
       return send(res, 204, '', 'image/x-icon');
