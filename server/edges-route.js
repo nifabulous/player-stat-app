@@ -1,9 +1,26 @@
 'use strict';
 
+const {paperReport} = require('./nba-paper-report');
 const {listUnifiedEdges, analyzeSlipXRay} = require('./edges-workbench');
 
 async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, send}) {
   const reply = (status, body, type, options) => { send(status, body, type, options); return true; };
+  if (url.pathname === '/api/edges/paper') {
+    const season = url.searchParams.get('season') || process.env.PSL_BASKETBALL_SEASON || '2026/27';
+    if (!/^\d{4}(?:\/\d{2})?$/.test(season)) return reply(400, {error: 'season is invalid'});
+    const data = memoByDbVersion(db, 'nba-paper|' + season, () => {
+      const {entries, byMarket, ...report} = paperReport(db, season);
+      const fixture = db.prepare(`SELECT h.name AS home, a.name AS away, g.scheduled_at AS tip
+        FROM games g JOIN canonical_teams h ON g.home_team_id=h.id
+        JOIN canonical_teams a ON g.away_team_id=a.id WHERE g.id=?`);
+      for (const row of report.analysis.byGame) {
+        const game = fixture.get(row.label);
+        if (game) row.label = game.tip.slice(0, 10) + ' ' + game.away + ' at ' + game.home;
+      }
+      return report;
+    });
+    return reply(200, data);
+  }
   if (url.pathname === '/api/edges') {
     const sport = url.searchParams.get('sport') || 'all';
     if (!['all', 'basketball', 'football'].includes(sport)) return reply(400, {error: 'sport must be all, basketball, or football'});

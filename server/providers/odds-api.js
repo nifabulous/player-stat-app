@@ -101,4 +101,4 @@ async function fetchOddsApiSnapshot({apiKey, baseUrl = DEFAULT_BASE_URL, fetchIm
     remaining: Number.isFinite(remaining) ? remaining : null};
 }
 
-module.exports = {DEFAULT_BASE_URL, fetchOddsApiSnapshot, normalizeOddsApiEvents, toDecimalOdds};
+module.exports = {gameRows, matchGame, DEFAULT_BASE_URL, fetchOddsApiSnapshot, normalizeOddsApiEvents, toDecimalOdds};

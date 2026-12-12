@@ -166,3 +166,48 @@ document.addEventListener('input', event => {
   host.querySelector('[data-slip-result]').innerHTML = renderSlipXRayResult();
   host.querySelector('[data-edges-xray]').disabled = wb.loading || !wb.selectedIds.length || wb.selectedIds.length > 12;
 });
+
+function paperDashboardHtml(report){
+  const {totals, analysis, games, repeated, season} = report;
+  if (!games) return '<p class="note">No eligible NBA recommendations for this season.</p>';
+  const paired = analysis.comparison;
+  const groups = [['Strategy comparison', analysis.strategies], ['Markets', analysis.markets],
+    ['Model confidence', analysis.bands], ['Games', analysis.byGame], ['Tipoff dates (UTC)', analysis.byDate]];
+  const tables = groups.map(([title, rows], index) => `<details${index === 0 ? ' open' : ''}>
+    <summary>${title}</summary><div class="tableWrap"><table class="grid-table">
+    <thead><tr><th class="l">Group</th><th>Games</th><th>Wins</th><th>Losses</th><th>Hit rate</th>
+    <th>Net units</th><th>ROI</th><th>Paired picks</th><th>Model</th><th>Market</th><th>Paired hit rate</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td class="l">${esc(index === 1 ? edgeMarketLabel(row.label.replace(/([A-Z])/g, ' $1')) : row.label)}</td>
+      <td>${fmtInt(row.games)}</td><td>${fmtInt(row.win)}</td><td>${fmtInt(row.loss)}</td>
+      <td>${edgePercent(row.hitRate)}</td><td>${edgeNumber(row.profit)}</td><td>${edgePercent(row.roi)}</td>
+      <td>${fmtInt(row.comparison.count)}</td><td>${edgePercent(row.comparison.model)}</td>
+      <td>${edgePercent(row.comparison.market)}</td><td>${edgePercent(row.comparison.hitRate)}</td></tr>`).join('')}</tbody>
+    </table></div></details>`).join('');
+  const tiles = [['Net units', edgeNumber(totals.profit)], ['Simulated ROI', edgePercent(totals.roi)],
+    ['Hit rate', edgePercent(totals.hitRate)], ['Games', fmtInt(games)]];
+  const score = value => value == null ? 'n/a' : value.toFixed(3);
+  return `<p class="note">${esc(season)}. First eligible pick per player, game and market. ${fmtInt(repeated)} repeats removed.
+    Picks from the same game can move together. Strategy groups overlap.</p>
+    <div class="tiles">${tiles.map(([label, value]) => `<div class="tile"><div class="l">${label}</div><div class="v">${value}</div></div>`).join('')}</div>
+    <p class="note">${fmtInt(totals.units)} simulated units including ${fmtInt(totals.push)} pushes.
+    ${fmtInt(totals.void)} void, ${fmtInt(totals.pending)} pending, ${fmtInt(totals.missing)} missing stats.</p>
+    <p>On ${fmtInt(paired.count)} settled picks with two prices and no possible push, the model averaged ${edgePercent(paired.model)},
+    the market averaged ${edgePercent(paired.market)} after removing its margin, and ${edgePercent(paired.hitRate)} won.</p>
+    <p class="note">Lower Brier scores indicate more accurate probabilities. Model ${score(paired.model)}, market ${score(paired.market)}.</p>${tables}`;
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target?.closest?.('[data-load-paper]');
+  if (!button || button.disabled) return;
+  const output = button.closest('#paperDashboard').querySelector('[data-paper-results]');
+  button.disabled = true;
+  output.textContent = 'Loading saved picks...';
+  try {
+    const response = await fetch('/api/edges/paper');
+    if (!response.ok) throw new Error('Could not load NBA paper results.');
+    output.innerHTML = paperDashboardHtml(await response.json());
+    button.textContent = 'Refresh results';
+  } catch {
+    output.textContent = 'Could not load NBA paper results. Try again.';
+  } finally { button.disabled = false; }
+});

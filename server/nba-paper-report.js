@@ -1,5 +1,7 @@
 'use strict';
 
+const {normalizeTwoWayOdds} = require('./market-math');
+const {analyzePaper} = require('./paper-analysis');
 const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 
@@ -68,7 +70,9 @@ function paperReport(db, season) {
       const key = JSON.stringify([row.game_id, row.player_id, pick.market]);
       if (seen.has(key)) { repeated++; continue; }
       seen.add(key);
-      entries.push({predictionId: row.id, gameId: row.game_id, playerId: row.player_id,
+      const fair = normalizeTwoWayOdds(quote.over?.odds, quote.under?.odds);
+      entries.push({scheduledAt: row.scheduled_at, marketProbability: fair?.[pick.side + 'Probability'] ?? null,
+        predictionId: row.id, gameId: row.game_id, playerId: row.player_id,
         generatedAt: row.generated_at, capturedAt: quote.capturedAt, provider: quote.provider,
         market: pick.market, side: pick.side, line: pick.line, odds: pick.odds,
         modelProbability: pick.modelProbability, result: settle(JSON.parse(row.actual_json), pick)});
@@ -77,7 +81,7 @@ function paperReport(db, season) {
   const byMarket = Object.fromEntries(Object.entries(Object.groupBy(entries, entry => entry.market))
     .map(([market, group]) => [market, summarize(group)]));
   return {season, games: new Set(entries.map(entry => entry.gameId)).size, selections: entries.length,
-    rejected, repeated, totals: summarize(entries), byMarket, entries};
+    rejected, repeated, totals: summarize(entries), byMarket, analysis: analyzePaper(entries, summarize), entries};
 }
 
 if (require.main === module) {

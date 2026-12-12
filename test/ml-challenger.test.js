@@ -285,3 +285,30 @@ test('the report says plainly when no training outcome was known before the hold
   assert.equal(report.promotion.eligible, false);
   assert.match(report.promotion.reasons[0], /no training outcome was recorded before the holdout cutoff/i);
 });
+
+test('CatBoost research runner fits residuals on earlier data and keeps matched baselines', () => {
+  const rows = Array.from({length: 112}, (_, i) => row(i));
+  const script = `
+import json, sys
+from benchmark_catboost import benchmark
+class ZeroResidual:
+    def __init__(self, **kwargs):
+        assert kwargs['allow_writing_files'] is False
+    def fit(self, features, target):
+        assert len(features) == len(target) >= 50
+        self.width = len(features[0])
+    def predict(self, features):
+        assert all(len(row) == self.width for row in features)
+        return [0] * len(features)
+rows = json.load(sys.stdin)
+report = benchmark(rows, ZeroResidual)
+assert report['folds']
+for fold in report['folds']:
+    assert fold['max_train_recorded_at'] <= fold['information_cutoff']
+    scores = fold['metrics']['points']
+    assert scores['baseline'] == scores['catboost']
+assert not benchmark(rows + [rows[0]], ZeroResidual)['folds']
+`;
+  const result = spawnSync('python3', ['-c', script], {cwd: path.dirname(SCRIPT), input: JSON.stringify(rows), encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+});
