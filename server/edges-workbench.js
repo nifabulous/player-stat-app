@@ -88,6 +88,7 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
       if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketMeta = marketsMap[rec.market] || {};
+      if (capturedAfter(marketMeta.capturedAt, cutoffAt)) continue;
       const opening = nbaOpeningPrice(db, {
         gameId: row.gameId, playerId: row.playerId, market: rec.market, side: rec.side, cutoffAt,
       });
@@ -132,6 +133,12 @@ function earlierIso(left, right) {
   return null;
 }
 
+function capturedAfter(value, cutoffAt) {
+  const captured = Date.parse(value || '');
+  const cutoff = Date.parse(cutoffAt || '');
+  return Number.isFinite(captured) && Number.isFinite(cutoff) && captured > cutoff;
+}
+
 function domesticPresenceLookup(db) {
   const query = db.prepare(`SELECT 1 AS found FROM football_matches m
     JOIN football_seasons s ON s.id = m.season_id
@@ -170,9 +177,15 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
       JOIN football_competitions c ON c.id = s.competition_id
       JOIN football_teams ht ON ht.id = m.home_team_id
       JOIN football_teams at ON at.id = m.away_team_id
-      WHERE m.status = 'scheduled' AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') >= ?
+      WHERE m.status = 'scheduled' AND julianday(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) >= julianday(?)
+        AND julianday(fpr.generated_at) <= julianday(?)
+        AND julianday(fp.generated_at) <= julianday(?)
+        AND julianday(fp.cutoff_at) <= julianday(?)
+        AND julianday(fpr.generated_at) < julianday(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z'))
+        AND julianday(fp.generated_at) < julianday(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z'))
+        AND julianday(fp.cutoff_at) < julianday(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z'))
     )
-    SELECT * FROM ranked WHERE rn = 1`).all(cutoffDate);
+    SELECT * FROM ranked WHERE rn = 1`).all(cutoffDate, cutoffAt, cutoffAt, cutoffAt);
 
   const hasDomesticGames = suppressUntrackedCupLongshots ? domesticPresenceLookup(db) : null;
   const edges = [];
@@ -196,6 +209,7 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
       if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketInfo = oddsMeta.markets?.[rec.market] || {};
+      if (capturedAfter(marketInfo.capturedAt || oddsMeta.capturedAt, cutoffAt)) continue;
       const opening = footballOpeningQuote(db, {matchId: row.matchId, market: rec.market, side: rec.selection});
       edges.push({
         id: `fbm:${row.matchId}:${rec.market}:${rec.selection}`,

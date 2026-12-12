@@ -167,3 +167,24 @@ test('single-fixture player boards retain source, timestamp and only exact game 
   assert.ok(stored.every(r => r.player_id === 'vj' && r.source_url === URL_EVENT && r.captured_at === '2026-12-10T17:00:00.000Z'));
   await assert.rejects(stake.run({db: database, env: {}, args: {...args, capturedAt: '2026-12-11T00:00:00Z'}}), /precede tipoff/);
 });
+
+test('single-fixture boards reject a selection-level player outside the exact offer roster', () => {
+  const database = db();
+  database.exec(`INSERT INTO player_game_lines(game_id,player_id,team_id,provider,counts_json,updated_at)
+    VALUES ('phi-det','vj','phi','fixture','{}','2026-12-11T04:00:00Z')`);
+  const match = {
+    singleBoard: true,
+    startsAt: '2026-12-11T00:00:00.000Z',
+    sourceUrl: URL_EVENT,
+    competitors: [{name: 'Philadelphia 76ers', role: 'home'}, {name: 'Detroit Pistons', role: 'away'}],
+    offers: [{market: 'Points', playerName: 'VJ Edgecombe', line: 10.5, selections: [
+      {name: 'Over', playerName: 'LeBron James', odds: 1.8, line: 10.5},
+      {name: 'Under', playerName: 'LeBron James', odds: 1.9, line: 10.5},
+    ]}],
+  };
+  const result = normalizeStakeMatches([match], {db: database, season: '2026/27', capturedAt: '2026-12-10T17:00:00.000Z'});
+  assert.equal(result.rows.length, 0);
+  assert.deepEqual(result.unresolvedPlayers, ['LeBron James']);
+  assert.equal(result.skippedRows, 2);
+  database.close();
+});

@@ -376,7 +376,20 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
       for (const selection of selections(offer)) {
         const selectionText = selection?.name || selection?.label || selection?.competitorName;
         const team = resolveTeam(selection?.teamName || selection?.team?.name || selectionText, teamByName) || offerTeam;
-        const player = resolvePlayer(selection?.playerName || selection?.player || selection?.athlete || selectionText, players) || offerPlayer;
+        const selectionPlayerValue = selection?.playerName || selection?.player || selection?.athlete;
+        let player = offerPlayer;
+        if (match.singleBoard && selectionPlayerValue) {
+          const selectionName = typeof selectionPlayerValue === 'object' ? selectionPlayerValue.name : selectionPlayerValue;
+          const selectionExact = roster.filter(p => [p.displayName, p.preferredName]
+            .some(n => normalizedName(n) === normalizedName(selectionName)));
+          if (selectionExact.length !== 1 || !offerPlayer || selectionExact[0].id !== offerPlayer.id) {
+            unresolvedPlayers.add(String(selectionName || offer.playerName || 'unknown player'));
+            skippedRows++;
+            continue;
+          }
+        } else if (!match.singleBoard) {
+          player = resolvePlayer(selectionPlayerValue || selectionText, players) || offerPlayer;
+        }
         const odds = selectionOdds(selection);
         if (selection?.available === false || odds === null || odds <= 1) continue;
         const side = selectionSide(selection);
