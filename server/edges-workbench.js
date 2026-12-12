@@ -318,8 +318,11 @@ function summarizeSlipProbability(db, legs, {quotedOdds, iterations = 5000, cuto
     gameSimulations.push({gameId, legs: simGroup.map(l => l.id), jointProbability: sim.jointProbability, correlationSource: corr?.source || 'conservative-fallback'});
   }
   const singlePrice = legs.length === 1 ? legs[0].odds : null;
-  const combinedOdds = quotedOdds ?? singlePrice;
-  const pricingSource = quotedOdds != null ? 'manual' : singlePrice ? 'single-leg' : 'unpriced';
+  // A single pick already has an exact price. Manual quotes apply only to
+  // multi-leg slips, where the book may offer a price different from the
+  // product of the individual selections.
+  const combinedOdds = singlePrice ?? quotedOdds;
+  const pricingSource = singlePrice != null ? 'single-leg' : quotedOdds != null ? 'manual' : 'unpriced';
   return {
     jointProbability: round(jointProbability, 4),
     naiveJointProbability: round(naiveJointProbability, 4),

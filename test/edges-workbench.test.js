@@ -258,6 +258,7 @@ test('Slip pricing uses only the exact quote, never the product of odds', () => 
   assert.equal(quoted.trimmedBestSlip.combinedOdds, 2.5);
   assert.equal(quoted.fullSlip.recommendedStake, 0);
   assert.equal(analyzeSlipXRay(null, {legs, maxKeep: 1, quotedOdds: 2.5}).trimmedBestSlip.combinedOdds, 2);
+  assert.equal(analyzeSlipXRay(null, {legs: [legs[0]], quotedOdds: 4}).fullSlip.combinedOdds, 2);
   for (const quotedOdds of [1, 0, Infinity, '2.5']) assert.throws(() => analyzeSlipXRay(null, {legs, quotedOdds}), /quotedOdds/);
 });
 
