@@ -38,5 +38,8 @@ test('paper report locks the first eligible pick and separates missing, void and
   assert.equal(report.rejected, 3);
   assert.deepEqual(report.byMarket.points, {win: 1, loss: 1, void: 1, pending: 1, missing: 1, push: 1,
     units: 3, profit: 0, roi: 0, hitRate: 0.5, brier: 0.26});
+  const labels = report.analysis.strategies.map(s => s.label);
+  assert.ok(labels.includes('Model probability 70% to below 90%'));
+  assert.ok(labels.includes('70% to below 90% soft markets (fouls, threes, rebounds, pra)'));
   assert.equal(paperReport(db, '2025/26').totals.roi, null);
 });

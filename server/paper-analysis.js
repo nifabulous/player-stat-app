@@ -19,11 +19,20 @@ function analyzePaper(entries, summarize) {
   const breakdown = key => Object.entries(Object.groupBy(entries, key))
     .map(([label, group]) => ({label, ...stats(group)}));
   const byGame = breakdown(e => e.gameId).sort((a, b) => a.profit - b.profit);
+  const inSweetSpot = e => e.modelProbability >= 0.7 && e.modelProbability < 0.9;
+  const blendedEv = e => Number.isFinite(e.marketProbability)
+    ? ((0.5 * e.modelProbability + 0.5 * e.marketProbability) * e.odds) - 1
+    : null;
   const strategies = [
     ['All picks', () => true],
     ['Overs', e => e.side === 'over'],
     ['Unders', e => e.side === 'under'],
     ['Model probability 70% or higher', e => e.modelProbability >= 0.7],
+    ['Model probability 70% to below 90%', inSweetSpot],
+    ['70% to below 90% excluding assists/points Overs', e => inSweetSpot(e) && !(e.side === 'over' && (e.market === 'assists' || e.market === 'points'))],
+    ['70% to below 90% soft markets (fouls, threes, rebounds, pra)', e => inSweetSpot(e) && ['personalFouls', 'threes', 'rebounds', 'pra'].includes(e.market)],
+    ['70% to below 90% Unders', e => inSweetSpot(e) && e.side === 'under'],
+    ['70% to below 90% with blended EV > 5%', e => inSweetSpot(e) && (blendedEv(e) ?? -1) > 0.05],
     ['Quote age under 2 hours', e => Date.parse(e.generatedAt) - Date.parse(e.capturedAt) < 7200000],
   ].map(([label, keep]) => ({label, ...stats(entries.filter(keep))}));
   const bands = breakdown(e => Math.min(9, Math.floor(e.modelProbability * 10)))
