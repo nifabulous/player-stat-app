@@ -4,8 +4,23 @@
 // and SportyBet / Stake Slip X-Ray analyzer for personal research workflows.
 
 const {parseJson, finite, clamp, round} = require('./prediction-core');
+const {normalizeTwoWayOdds} = require('./market-math');
 const {listFootballPlayerProps} = require('./football-player-props');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
+
+const SOFT_NBA_MARKETS = new Set(['personalFouls', 'threes', 'rebounds', 'pra']);
+
+function classifyNbaWinningPath({market, side, odds, modelProbability, marketMeta}) {
+  const fair = normalizeTwoWayOdds(marketMeta?.over?.odds, marketMeta?.under?.odds);
+  const marketProb = fair?.[`${side}Probability`] ?? (1 / odds);
+  const blendedProbability = round(0.5 * modelProbability + 0.5 * marketProb, 4);
+  const blendedExpectedValue = round(blendedProbability * odds - 1, 4);
+  const softMarket = SOFT_NBA_MARKETS.has(market);
+  const winningPath = modelProbability >= 0.7 && modelProbability < 0.9
+    && !(side === 'over' && (market === 'assists' || market === 'points'))
+    && blendedExpectedValue > 0.05;
+  return {blendedProbability, blendedExpectedValue, softMarket, winningPath};
+}
 
 function quarterKellyFraction(probability, odds, maxFraction = 0.05) {
   const p = finite(probability);
@@ -93,6 +108,9 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
         gameId: row.gameId, playerId: row.playerId, market: rec.market, side: rec.side, cutoffAt,
       });
       const priceDelta = opening?.odds ? round(opening.odds - odds, 4) : null;
+      const cohort = classifyNbaWinningPath({
+        market: rec.market, side: rec.side, odds, modelProbability: prob, marketMeta,
+      });
       edges.push({
         id: `nba:${row.gameId}:${row.playerId}:${rec.market}:${rec.side}:${rec.line ?? ''}`,
         sport: 'basketball',
@@ -115,6 +133,7 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
         impliedProbability: round(1 / odds, 4),
         edge: round(edge, 4),
         expectedValue: round(ev, 4),
+        ...cohort,
         quarterKelly: quarterKellyFraction(prob, odds),
         capturedAt: marketMeta.capturedAt || row.cutoffAt,
         stale: false,
@@ -251,11 +270,13 @@ function listUnifiedEdges(db, {
   limit = 100,
   cutoffAt = new Date().toISOString(),
   suppressUntrackedCupLongshots = true,
+  winningPath = false,
 } = {}) {
   const includeBasketball = sport === 'all' || sport === 'basketball';
-  const includeFootball = sport === 'all' || sport === 'football';
+  const includeFootball = (sport === 'all' || sport === 'football') && !winningPath;
 
-  const basketball = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge}) : [];
+  const basketballRaw = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge}) : [];
+  const basketball = winningPath ? basketballRaw.filter(item => item.winningPath) : basketballRaw;
   const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshots}) : [];
   const footballPropsRaw = includeFootball
     ? listFootballPlayerProps(db, {minEdge, recommendationMinEdge: minEdge, cutoffAt, limit})
@@ -290,7 +311,15 @@ function listUnifiedEdges(db, {
   }));
 
   const combined = [...basketball, ...footballMatch, ...footballProps]
-    .sort((a, b) => (b.expectedValue ?? -Infinity) - (a.expectedValue ?? -Infinity) || (b.edge ?? -Infinity) - (a.edge ?? -Infinity))
+    .sort((a, b) => {
+      if (winningPath) {
+        const softDiff = (b.softMarket ? 1 : 0) - (a.softMarket ? 1 : 0);
+        if (softDiff !== 0) return softDiff;
+        const blendedDiff = (b.blendedExpectedValue ?? b.expectedValue ?? -Infinity) - (a.blendedExpectedValue ?? a.expectedValue ?? -Infinity);
+        if (blendedDiff !== 0) return blendedDiff;
+      }
+      return (b.expectedValue ?? -Infinity) - (a.expectedValue ?? -Infinity) || (b.edge ?? -Infinity) - (a.edge ?? -Infinity);
+    })
     .slice(0, limit);
 
   return {

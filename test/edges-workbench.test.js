@@ -366,3 +366,52 @@ test('historical props require matching sides, game, player and pregame timestam
   assert.throws(() => historicalProps(db, {...snapshot, data: {...snapshot.data, bookmakers: null}}, options), /historical NBA event/);
   assert.throws(() => historicalProps(db, {...snapshot, data: {...snapshot.data, bookmakers: [{key: options.book, markets: null}]}}, options), /markets must be an array/);
 });
+
+test('winningPath filter restricts NBA edges to 70-90%, non-bleeders, and blended EV > 5%, prioritizing soft markets', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  unifiedEdgesFixture(db);
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+    recommendedMarkets: [
+      {market: 'points', side: 'over', line: 26.5, odds: 2.0, modelProbability: 0.78, edge: 0.28, expectedValue: 0.56},
+      {market: 'assists', side: 'over', line: 5.5, odds: 2.0, modelProbability: 0.80, edge: 0.30, expectedValue: 0.60},
+      {market: 'rebounds', side: 'over', line: 8.5, odds: 2.0, modelProbability: 0.92, edge: 0.42, expectedValue: 0.84},
+      {market: 'threes', side: 'over', line: 2.5, odds: 1.50, modelProbability: 0.70, edge: 0.033, expectedValue: 0.05},
+      {market: 'turnovers', side: 'over', line: 2.5, odds: 2.10, modelProbability: 0.78, edge: 0.304, expectedValue: 0.638},
+      {market: 'personalFouls', side: 'under', line: 2.5, odds: 1.95, modelProbability: 0.75, edge: 0.237, expectedValue: 0.4625},
+    ],
+    markets: {
+      points: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 2.0}, under: {odds: 1.85}},
+      assists: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 2.0}, under: {odds: 1.85}},
+      rebounds: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 2.0}, under: {odds: 1.85}},
+      threes: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 1.50}, under: {odds: 2.50}},
+      turnovers: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 2.10}, under: {odds: 1.75}},
+      personalFouls: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 1.85}, under: {odds: 1.95}},
+    },
+  }), 'pp-1');
+
+  const unfiltered = listUnifiedEdges(db, {sport: 'basketball', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
+  assert.equal(unfiltered.counts.basketball, 6);
+
+  const filtered = listUnifiedEdges(db, {sport: 'all', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', winningPath: true});
+  assert.equal(filtered.counts.basketball, 2);
+  assert.equal(filtered.counts.footballMatch, 0);
+  assert.equal(filtered.counts.footballProps, 0);
+  assert.deepEqual(filtered.edges.map(e => e.market), ['personalFouls', 'turnovers']);
+  assert.equal(filtered.edges[0].softMarket, true);
+  assert.equal(filtered.edges[0].winningPath, true);
+  assert.ok(filtered.edges[0].blendedExpectedValue > 0.05);
+
+  let response;
+  await handleEdgesRequest({
+    db,
+    url: new URL('http://localhost/api/edges?sport=basketball&season=2026/27&winningPath=true&cutoff=2026-12-08T13:00:00.000Z'),
+    req: {},
+    readJsonBody: async () => ({}),
+    memoByDbVersion: (_db, _key, fn) => fn(),
+    send: (status, body) => { response = {status, body}; },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.counts.basketball, 2);
+  assert.deepEqual(response.body.edges.map(e => e.market), ['personalFouls', 'turnovers']);
+});
