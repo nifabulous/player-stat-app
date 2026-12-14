@@ -42,11 +42,14 @@ function renderEdgeWorkbench(){
     el.innerHTML = predictionSkeleton('Unified edge screener', 4);
     return;
   }
+  const wpControl = wb.sport === 'basketball'
+    ? `<button type="button" class="btn btn-quiet" data-edges-winning-path aria-pressed="${wb.winningPath ? 'true' : 'false'}">NBA winning path</button>`
+    : '';
   const controls = ['all', 'basketball', 'football'].map(sp => {
     const label = sp === 'all' ? 'All sports' : sp === 'basketball' ? 'NBA' : 'Football';
     const active = wb.sport === sp ? ' aria-pressed="true"' : '';
     return `<button type="button" class="btn btn-quiet" data-edges-sport="${sp}"${active}>${label}</button>`;
-  }).join('');
+  }).join('') + wpControl;
   if (wb.error) {
     el.innerHTML = `<section class="card gap"><div class="cardhead"><h3>Unified edge screener</h3><div class="filters">${controls}<button type="button" class="btn btn-quiet" data-edges-refresh>Retry</button></div></div><p class="note">Could not load edges: ${esc(wb.error)}</p></section>`;
     return;
@@ -72,6 +75,7 @@ async function loadEdgeWorkbench({force = false} = {}){
   renderEdgeWorkbench();
   try {
     const params = new URLSearchParams({sport: wb.sport || 'all', minEdge: '0.02', limit: '40'});
+    if (wb.winningPath && wb.sport === 'basketball') params.set('winningPath', 'true');
     const res = await fetch(`/api/edges?${params.toString()}`);
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
@@ -135,6 +139,15 @@ document.addEventListener('click', event => {
   const sportBtn = event.target.closest('[data-edges-sport]');
   if (sportBtn) {
     state.edgeWorkbench.sport = sportBtn.dataset.edgesSport;
+    if (state.edgeWorkbench.sport !== 'basketball') state.edgeWorkbench.winningPath = false;
+    state.edgeWorkbench.selectedIds = [];
+    state.edgeWorkbench.xray = null;
+    void loadEdgeWorkbench({force: true});
+    return;
+  }
+  const wpBtn = event.target.closest('[data-edges-winning-path]');
+  if (wpBtn) {
+    state.edgeWorkbench.winningPath = !state.edgeWorkbench.winningPath;
     state.edgeWorkbench.selectedIds = [];
     state.edgeWorkbench.xray = null;
     void loadEdgeWorkbench({force: true});
