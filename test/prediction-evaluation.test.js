@@ -43,6 +43,14 @@ test('excludes an exact 15 push from points plus assists over-15 calibration', (
   assert.equal(result.pointsAssistsOver15.buckets.reduce((sum, bucket) => sum + bucket.count, 0), 2);
 });
 
+test('excludes missing points plus assists outcomes from calibration', () => {
+  const result = probabilityCalibrationForPredictions([
+    {probabilities: {pointsAssistsOver15: 0.8}, actual: {played: true, pointsAssists: null}},
+    {probabilities: {pointsAssistsOver15: 0.7}, actual: {played: true, pointsAssists: 16}},
+  ]);
+  assert.equal(result.pointsAssistsOver15.count, 1);
+});
+
 function marketRow({actual = null, line = 15.5, over = {}, under = {}, stale = false} = {}) {
   return {
     actual,

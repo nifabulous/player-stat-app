@@ -59,7 +59,7 @@ const PROBABILITY_MARKETS = {
 function probabilityCalibrationForPredictions(rows) {
   return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => [key, probabilityCalibration(
     rows.map(row => {
-      const actual = Number(row.actual?.[definition.production]);
+      const actual = finite(row.actual?.[definition.production]);
       return {
         probability: row.probabilities?.[key],
         outcome: actualWasPlayed(row.actual) && Number.isFinite(actual)
