@@ -46,7 +46,7 @@ const PROBABILITY_MARKETS = {
   assistsOver5: {production: 'assists', threshold: 5},
   threesOver2: {production: 'threes', threshold: 2},
   praOver20: {production: 'pra', threshold: 20},
-  pointsAssistsOver15: {production: 'pointsAssists', threshold: 16},
+  pointsAssistsOver15: {production: 'pointsAssists', threshold: 16, pushThreshold: 15},
   turnoversOver2: {production: 'turnovers', threshold: 2},
   blocksOver1: {production: 'blocks', threshold: 1},
   pointsReboundsOver15: {production: 'pointsRebounds', threshold: 15},
@@ -58,12 +58,17 @@ const PROBABILITY_MARKETS = {
 
 function probabilityCalibrationForPredictions(rows) {
   return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => [key, probabilityCalibration(
-    rows.map(row => ({
-      probability: row.probabilities?.[key],
-      outcome: actualWasPlayed(row.actual) && Number.isFinite(Number(row.actual?.[definition.production]))
-        ? (Number(row.actual[definition.production]) >= definition.threshold ? 1 : 0)
-        : null,
-    })),
+    rows.map(row => {
+      const actual = Number(row.actual?.[definition.production]);
+      return {
+        probability: row.probabilities?.[key],
+        outcome: actualWasPlayed(row.actual) && Number.isFinite(actual)
+          ? (definition.pushThreshold !== undefined && actual === definition.pushThreshold
+            ? null
+            : actual >= definition.threshold ? 1 : 0)
+          : null,
+      };
+    }),
   )]));
 }
 

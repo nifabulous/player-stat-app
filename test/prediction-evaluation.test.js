@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const {marketPerformanceForPredictions, marketFamilyPerformanceForPredictions, comparePredictionModels, marketProfitabilityForPredictions} = require('../server/prediction-evaluation');
+const {marketPerformanceForPredictions, marketFamilyPerformanceForPredictions, comparePredictionModels, marketProfitabilityForPredictions, probabilityCalibrationForPredictions} = require('../server/prediction-evaluation');
 
 test('calculates flat-stake profitability per market side', () => {
   const rows = [
@@ -31,6 +31,16 @@ test('can isolate profitability to explicitly recommended market sides', () => {
   const result = marketProfitabilityForPredictions(rows, {recommendationsOnly: true});
   assert.equal(result.points.over.wins, 1);
   assert.equal(result.points.under.predictions, 0);
+});
+
+test('excludes an exact 15 push from points plus assists over-15 calibration', () => {
+  const result = probabilityCalibrationForPredictions([
+    {probabilities: {pointsAssistsOver15: 0.4}, actual: {played: true, pointsAssists: 14}},
+    {probabilities: {pointsAssistsOver15: 0.8}, actual: {played: true, pointsAssists: 15}},
+    {probabilities: {pointsAssistsOver15: 0.7}, actual: {played: true, pointsAssists: 16}},
+  ]);
+  assert.equal(result.pointsAssistsOver15.count, 2);
+  assert.equal(result.pointsAssistsOver15.buckets.reduce((sum, bucket) => sum + bucket.count, 0), 2);
 });
 
 function marketRow({actual = null, line = 15.5, over = {}, under = {}, stale = false} = {}) {
