@@ -41,6 +41,9 @@ test('excludes an exact 15 push from points plus assists over-15 calibration', (
   ]);
   assert.equal(result.pointsAssistsOver15.count, 2);
   assert.equal(result.pointsAssistsOver15.buckets.reduce((sum, bucket) => sum + bucket.count, 0), 2);
+  assert.equal(result.pointsAssistsOver15.conditionalOnNoPush, true);
+  assert.equal(result.pointsAssistsOver15.pushes, 1);
+  assert.equal(result.pointsAssistsOver15.pushRate, 0.33);
 });
 
 test('excludes missing points plus assists outcomes from calibration', () => {

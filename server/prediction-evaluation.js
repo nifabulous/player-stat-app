@@ -71,8 +71,8 @@ function calibrationProbability(row, key, definition) {
 }
 
 function probabilityCalibrationForPredictions(rows) {
-  return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => [key, probabilityCalibration(
-    rows.map(row => {
+  return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => {
+    const observations = rows.map(row => {
       const actual = finite(row.actual?.[definition.production]);
       return {
         probability: calibrationProbability(row, key, definition),
@@ -82,8 +82,21 @@ function probabilityCalibrationForPredictions(rows) {
             : actual >= definition.threshold ? 1 : 0)
           : null,
       };
-    }),
-  )]));
+    });
+    const calibration = probabilityCalibration(observations);
+    if (definition.pushThreshold === undefined) return [key, calibration];
+    const playedValues = rows
+      .filter(row => actualWasPlayed(row.actual))
+      .map(row => finite(row.actual?.[definition.production]))
+      .filter(value => value !== null);
+    const pushes = playedValues.filter(value => value === definition.pushThreshold).length;
+    return [key, {
+      ...calibration,
+      conditionalOnNoPush: true,
+      pushes,
+      pushRate: playedValues.length ? round(pushes / playedValues.length) : null,
+    }];
+  }));
 }
 
 function marketCalibrationForPredictions(rows) {
