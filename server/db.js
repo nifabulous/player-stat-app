@@ -126,11 +126,16 @@ function countPlayers(db, sport) {
   return db.prepare('SELECT COUNT(*) AS n FROM players WHERE sport = ?').get(sport).n;
 }
 
-function readSport(db, sport) {
+function readSportMeta(db, sport) {
   const meta = {};
   for (const r of db.prepare('SELECT key, value FROM meta WHERE key LIKE ?').all(`${sport}.%`)) {
     meta[r.key.slice(sport.length + 1)] = r.value;
   }
+  return meta;
+}
+
+function readSport(db, sport) {
+  const meta = readSportMeta(db, sport);
   const hasTeamLogos = Boolean(db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'team_logos'").get());
   const teams = db.prepare(hasTeamLogos
     ? `SELECT t.id, t.idx, t.name, t.games,
@@ -250,6 +255,7 @@ function readHistoricalDataset(db, id) {
 module.exports = {
   openDb,
   replaceSport,
+  readSportMeta,
   readSport,
   countPlayers,
   replaceHistoricalDataset,

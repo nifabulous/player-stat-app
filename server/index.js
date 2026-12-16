@@ -4,7 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const {openDb, readSport, countPlayers, listHistoricalDatasets, readHistoricalDataset} = require('./db');
+const {openDb, readSport, readSportMeta, countPlayers, listHistoricalDatasets, readHistoricalDataset} = require('./db');
 const {toDataset} = require('./dataset');
 const {listFootballMatchDatasets} = require('./football-matches');
 const {listPlayerPhotos} = require('./player-photos');
@@ -204,19 +204,22 @@ function createHandler({db, env = process.env}) {
     if (url.pathname.startsWith('/styles/') || url.pathname.startsWith('/app/')) return send(res, 404, {error: 'not found'});
 
     if (url.pathname === '/api/status') {
-      const sports = Object.fromEntries(SPORTS.map(sport => {
-        const meta = readSport(db, sport).meta;
-        const canonicalFootball = sport === 'football'
-          ? listFootballMatchDatasets(db).sort((a, b) => String(b.importedAt || '').localeCompare(String(a.importedAt || '')))[0]
-          : null;
-        return [sport, {
-          source: canonicalFootball?.source || meta.source || null,
-          season: canonicalFootball?.season || meta.season || null,
-          syncedAt: canonicalFootball?.importedAt || meta.syncedAt || null,
-          players: canonicalFootball?.players || countPlayers(db, sport),
-        }];
-      }));
-      return send(res, 200, {sports, providers: providerSettings(env)});
+      const statusPayload = memoByDbVersion(db, 'status', () => {
+        const canonicalFootballDatasets = listFootballMatchDatasets(db);
+        const latestFootball = canonicalFootballDatasets.sort((a, b) => String(b.importedAt || '').localeCompare(String(a.importedAt || '')))[0];
+        const sports = Object.fromEntries(SPORTS.map(sport => {
+          const meta = readSportMeta(db, sport);
+          const canonicalFootball = sport === 'football' ? latestFootball : null;
+          return [sport, {
+            source: canonicalFootball?.source || meta.source || null,
+            season: canonicalFootball?.season || meta.season || null,
+            syncedAt: canonicalFootball?.importedAt || meta.syncedAt || null,
+            players: canonicalFootball?.players || countPlayers(db, sport),
+          }];
+        }));
+        return {sports, providers: providerSettings(env)};
+      });
+      return send(res, 200, statusPayload);
     }
 
     if (url.pathname === '/api/data-health') {
@@ -242,7 +245,7 @@ function createHandler({db, env = process.env}) {
       if (!/^\d+$/.test(limitText)) return send(res, 400, {error: 'limit must be an integer'});
       const limit = Number(limitText);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) return send(res, 400, {error: 'limit must be between 1 and 500'});
-      const season = seasonText || readSport(db, 'basketball').meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, 'basketball').season || '2026/27';
       const identities = listUnresolvedPlayerIdentities(db, {provider, season, resolution, createdAfter, limit});
       return send(res, 200, {provider: provider || null, season, resolution, createdAfter: createdAfter || null, limit, total: identities.length, identities});
     }
@@ -256,7 +259,7 @@ function createHandler({db, env = process.env}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) return send(res, 400, {error: 'limit must be between 1 and 1000'});
       const snapshot = url.searchParams.get('snapshot') || 'latest';
       if (!['latest', 'all'].includes(snapshot)) return send(res, 400, {error: 'snapshot must be latest or all'});
-      const season = seasonText || readSport(db, 'basketball').meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, 'basketball').season || '2026/27';
       const injuries = listInjuryReports(db, {season, limit, latestOnly: snapshot === 'latest'});
       return send(res, 200, {season, limit, snapshot, observedAt: injuries[0]?.observedAt || null, total: injuries.length, injuries});
     }
@@ -449,8 +452,10 @@ function createHandler({db, env = process.env}) {
       if (runId !== null && !validId(runId)) return send(res, 400, {error: 'run id is invalid'});
       const detail = url.searchParams.get('detail') || 'compact';
       if (!['compact', 'full'].includes(detail)) return send(res, 400, {error: 'detail must be compact or full'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
-      return send(res, 200, listPredictions(db, {sport, season, runId, limit, offset, date, teamId, playerId, compact: detail !== 'full', timeZone: env.PSL_TIMEZONE || DEFAULT_TIME_ZONE}));
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
+      const predictionsPayload = memoByDbVersion(db, `predictions|${JSON.stringify([sport, season, runId, limit, offset, date, teamId, playerId, detail])}`, () =>
+        listPredictions(db, {sport, season, runId, limit, offset, date, teamId, playerId, compact: detail !== 'full', timeZone: env.PSL_TIMEZONE || DEFAULT_TIME_ZONE}));
+      return send(res, 200, predictionsPayload);
     }
 
     if (url.pathname === '/api/slate') {
@@ -468,8 +473,10 @@ function createHandler({db, env = process.env}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return send(res, 400, {error: 'limit must be between 1 and 200'});
       const runId = url.searchParams.get('runId');
       if (runId !== null && !validId(runId)) return send(res, 400, {error: 'run id is invalid'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
-      return send(res, 200, listDailySlate(db, {sport, season, date, limit, runId, timeZone: env.PSL_TIMEZONE || DEFAULT_TIME_ZONE}));
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
+      const slatePayload = memoByDbVersion(db, `slate|${JSON.stringify([sport, season, date, limit, runId])}`, () =>
+        listDailySlate(db, {sport, season, date, limit, runId, timeZone: env.PSL_TIMEZONE || DEFAULT_TIME_ZONE}));
+      return send(res, 200, slatePayload);
     }
 
     if (url.pathname === '/api/dataset') {
@@ -491,7 +498,7 @@ function createHandler({db, env = process.env}) {
       if (!validId(playerId)) return send(res, 400, {error: 'player id is invalid'});
       let page;
       try { page = parsePage(url); } catch (error) { return send(res, 400, {error: error.message}); }
-      const currentSeason = readSport(db, 'basketball').meta.season || '2026/27';
+      const currentSeason = readSportMeta(db, 'basketball').season || '2026/27';
       const result = getPlayerGameLog(db, {
         playerId,
         season: page.season || currentSeason,
@@ -514,7 +521,7 @@ function createHandler({db, env = process.env}) {
       }
       const query = url.searchParams.get('q') || '';
       if (query.length > 200) return send(res, 400, {error: 'q is too long'});
-      const season = seasonText || readSport(db, 'basketball').meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, 'basketball').season || '2026/27';
       return send(res, 200, listBasketballGames(db, {season, query, status, timeZone: env.PSL_TIMEZONE || DEFAULT_TIME_ZONE}), 'application/json; charset=utf-8', {cacheControl: SHORT_READ_CACHE});
     }
 

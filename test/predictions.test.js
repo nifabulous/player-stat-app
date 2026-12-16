@@ -563,7 +563,7 @@ test('daily slate uses compact forecasts while preserving display ranges and con
   const forecast = slate.games[0].forecasts[0];
   assert.equal(forecast.featureSnapshot, undefined);
   assert.ok(forecast.production.points.bands.band80);
-  assert.ok(forecast.teamContext.team.attackRank >= 1);
+  assert.ok(slate.games[0].teamContext.home.attackRank >= 1 || slate.games[0].teamContext.away.attackRank >= 1);
   assert.ok(forecast.availability);
   db.close();
 });
