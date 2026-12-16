@@ -1,6 +1,6 @@
 'use strict';
 
-const {RANGE_BASES, attachRangeBases, parseJson, finite, round, mean, mapRun} = require('./prediction-core');
+const {RANGE_BASES, attachRangeBases, parseJson, finite, round, mean, mapRun, clamp, probabilityAtLeast} = require('./prediction-core');
 
 const EVALUATION_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const CONFIDENCE_BANDS = [
@@ -56,12 +56,26 @@ const PROBABILITY_MARKETS = {
   personalFoulsOver2: {production: 'personalFouls', threshold: 2},
 };
 
+function calibrationProbability(row, key, definition) {
+  const probability = finite(row.probabilities?.[key]);
+  if (probability === null || definition.pushThreshold === undefined) return probability;
+  const forecast = row.production?.[definition.production] || {};
+  const estimate = finite(forecast.estimate);
+  const deviation = finite(forecast.deviation);
+  if (estimate === null || deviation === null) return probability;
+  const strictOver = probabilityAtLeast(estimate, deviation, definition.threshold);
+  const atPushOrMore = probabilityAtLeast(estimate, deviation, definition.pushThreshold);
+  if (strictOver === null || atPushOrMore === null) return probability;
+  const pushProbability = clamp(atPushOrMore - strictOver, 0, 0.9999);
+  return round(strictOver / Math.max(1 - pushProbability, Number.EPSILON), 4);
+}
+
 function probabilityCalibrationForPredictions(rows) {
   return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => [key, probabilityCalibration(
     rows.map(row => {
       const actual = finite(row.actual?.[definition.production]);
       return {
-        probability: row.probabilities?.[key],
+        probability: calibrationProbability(row, key, definition),
         outcome: actualWasPlayed(row.actual) && Number.isFinite(actual)
           ? (definition.pushThreshold !== undefined && actual === definition.pushThreshold
             ? null

@@ -191,6 +191,22 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
   const deviation = Math.max(standardDeviation(observed, 0), adjustedEstimate * 0.15, 0.5, finite(usableCalibration?.deviationFloor) || 0, finite(minimumDeviation) || 0);
   const variance = deviation * deviation;
   const probabilityCutoff = finite(probabilityThreshold) ?? finite(threshold);
+  const rawProbability = distribution === 'poisson'
+    ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, probabilityCutoff)
+    : probabilityAtLeast(adjustedEstimate, deviation, probabilityCutoff);
+  const isIntegerOverLine = finite(threshold) !== null && Number.isInteger(Number(threshold))
+    && probabilityCutoff === Number(threshold) + 1;
+  const probabilityAtPushOrMore = isIntegerOverLine
+    ? (distribution === 'poisson'
+      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, threshold)
+      : probabilityAtLeast(adjustedEstimate, deviation, threshold))
+    : null;
+  const probabilityPush = probabilityAtPushOrMore === null || rawProbability === null
+    ? null
+    : round(clamp(probabilityAtPushOrMore - rawProbability, 0, 0.9999), 4);
+  const conditionalProbability = probabilityPush === null || rawProbability === null
+    ? rawProbability
+    : round(rawProbability / Math.max(1 - probabilityPush, Number.EPSILON), 4);
   return {
     estimate: round(adjustedEstimate),
     rawEstimate: round(rawEstimate),
@@ -198,9 +214,8 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
     lower: round(Math.max(0, adjustedEstimate - 1.25 * deviation)),
     upper: round(adjustedEstimate + 1.25 * deviation),
     deviation: round(deviation),
-    probabilityAtLeastThreshold: distribution === 'poisson'
-      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, probabilityCutoff)
-      : probabilityAtLeast(adjustedEstimate, deviation, probabilityCutoff),
+    probabilityAtLeastThreshold: conditionalProbability,
+    probabilityPush,
     probabilityThreshold: round(probabilityCutoff),
   };
 }
