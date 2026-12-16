@@ -333,6 +333,12 @@ test('widens sparse personal-foul forecasts instead of presenting false precisio
   assert.equal(forecast.upper, 3.88);
 });
 
+test('uses a strict 16-plus cutoff for the integer points plus assists over-15 probability', () => {
+  const forecast = metricForecast(15, [15], 15, 'normal', null, {probabilityThreshold: 16});
+  assert.equal(forecast.probabilityThreshold, 16);
+  assert.ok(forecast.probabilityAtLeastThreshold < 0.5);
+});
+
 test('joins only pre-cutoff game moneylines into every player feature snapshot', () => {
   const db = openDb(':memory:');
   predictionFixture(db);

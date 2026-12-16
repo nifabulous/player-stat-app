@@ -46,7 +46,7 @@ const PROBABILITY_MARKETS = {
   assistsOver5: {production: 'assists', threshold: 5},
   threesOver2: {production: 'threes', threshold: 2},
   praOver20: {production: 'pra', threshold: 20},
-  pointsAssistsOver15: {production: 'pointsAssists', threshold: 15},
+  pointsAssistsOver15: {production: 'pointsAssists', threshold: 16},
   turnoversOver2: {production: 'turnovers', threshold: 2},
   blocksOver1: {production: 'blocks', threshold: 1},
   pointsReboundsOver15: {production: 'pointsRebounds', threshold: 15},

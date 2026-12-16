@@ -176,7 +176,7 @@ function latestAvailability(db, {gameId, playerId, cutoffAt}) {
 
 const POISSON_METRICS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
 
-function metricForecast(estimate, observed, threshold, distribution = 'normal', calibration = null, {minimumDeviation = null} = {}) {
+function metricForecast(estimate, observed, threshold, distribution = 'normal', calibration = null, {minimumDeviation = null, probabilityThreshold = threshold} = {}) {
   if (!Number.isFinite(Number(estimate)) || !observed?.some(value => Number.isFinite(value))) return null;
   const rawEstimate = Math.max(0, Number(estimate) || 0);
   const usableCalibration = calibration?.ready === true ? calibration : null;
@@ -190,6 +190,7 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
   const adjustedEstimate = Math.max(0, rawEstimate + calibrationAdjustment);
   const deviation = Math.max(standardDeviation(observed, 0), adjustedEstimate * 0.15, 0.5, finite(usableCalibration?.deviationFloor) || 0, finite(minimumDeviation) || 0);
   const variance = deviation * deviation;
+  const probabilityCutoff = finite(probabilityThreshold) ?? finite(threshold);
   return {
     estimate: round(adjustedEstimate),
     rawEstimate: round(rawEstimate),
@@ -198,8 +199,9 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
     upper: round(adjustedEstimate + 1.25 * deviation),
     deviation: round(deviation),
     probabilityAtLeastThreshold: distribution === 'poisson'
-      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, threshold)
-      : probabilityAtLeast(adjustedEstimate, deviation, threshold),
+      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, probabilityCutoff)
+      : probabilityAtLeast(adjustedEstimate, deviation, probabilityCutoff),
+    probabilityThreshold: round(probabilityCutoff),
   };
 }
 
@@ -340,7 +342,10 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     const distribution = POISSON_METRICS.has(key) ? 'poisson' : 'normal';
     const metricCalibration = intervalCalibration?.metrics?.[key]?.ready ? intervalCalibration.metrics[key] : null;
     const minimumDeviation = key === 'personalFouls' && metricValues[key].length < 3 ? 1.5 : null;
-    return [key, metricForecast(estimates[key], metricValues[key], thresholds[key], distribution, metricCalibration, {minimumDeviation})];
+    const probabilityThreshold = key === 'pointsAssists' && finite(thresholds[key]) !== null
+      ? Math.floor(finite(thresholds[key])) + 1
+      : thresholds[key];
+    return [key, metricForecast(estimates[key], metricValues[key], thresholds[key], distribution, metricCalibration, {minimumDeviation, probabilityThreshold})];
   }));
   const markets = marketComparisons(db, {gameId: game.gameId, playerId: player.playerId, production, cutoffAt, maxAgeHours: marketMaxAgeHours});
   const marketCoverageBase = marketCoverageSummary(markets, []);
