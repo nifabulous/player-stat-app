@@ -96,9 +96,30 @@ function slateTeamContext(forecasts, teamId, side) {
   return {games: 0, pointsPerGame: null, pointsAllowedPerGame: null, attackRank: null, defenseRank: null, side};
 }
 
+const SLATE_BAND_METRICS = new Set(['points']);
+
+function compactSlateProduction(production) {
+  if (!production || typeof production !== 'object') return {};
+  const compact = {};
+  for (const [key, metric] of Object.entries(production)) {
+    if (!metric || typeof metric !== 'object') continue;
+    compact[key] = {
+      estimate: metric.estimate ?? null,
+      lower: metric.lower ?? null,
+      upper: metric.upper ?? null,
+      ...(metric.rangeBasis ? {rangeBasis: metric.rangeBasis} : {}),
+      ...(SLATE_BAND_METRICS.has(key) && metric.bands ? {bands: metric.bands} : {}),
+    };
+  }
+  return compact;
+}
+
 function mapSlateForecast(prediction) {
-  const availability = prediction.featureSnapshot?.availability || {
-    status: 'unknown', expectedRole: null, starterStatus: 'unknown', source: null, sourceUrl: null, observedAt: null, confidence: null,
+  const rawAvail = prediction.featureSnapshot?.availability;
+  const availability = {
+    status: rawAvail?.status || 'unknown',
+    expectedRole: rawAvail?.expectedRole ?? null,
+    starterStatus: rawAvail?.starterStatus || 'unknown',
   };
   return {
     id: prediction.id,
@@ -107,9 +128,8 @@ function mapSlateForecast(prediction) {
     team: prediction.team,
     opponent: prediction.opponent,
     scheduledAt: prediction.scheduledAt,
-    minutes: prediction.minutes,
-    production: prediction.production,
-    probabilities: prediction.probabilities,
+    minutes: compactSlateProduction({minutes: prediction.minutes}).minutes,
+    production: compactSlateProduction(prediction.production),
     confidence: finite(prediction.probabilities?.confidence),
     availability,
     teamContext: prediction.featureSnapshot?.teamContext || null,
@@ -254,7 +274,7 @@ function listDailySlate(db, {
     } catch {
       game.teamProjection = null;
     }
-    game.forecasts = previewSlateForecasts(game.forecasts, 8);
+    game.forecasts = previewSlateForecasts(game.forecasts, 8).map(({teamContext: _tc, ...rest}) => rest);
     return game;
   });
   const forecastRows = gameRows.reduce((sum, game) => sum + game.forecastCount, 0);

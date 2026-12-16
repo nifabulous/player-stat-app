@@ -82,9 +82,18 @@ function gameStats(db, {teamId, season, cutoffAt}) {
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ?
       AND g.status = 'final' AND g.scheduled_at < ? AND (g.home_team_id = ? OR g.away_team_id = ?)
     ORDER BY g.scheduled_at DESC, g.id DESC`).all(teamId, teamId, season, cutoffAt, teamId, teamId);
-  const lineQuery = db.prepare('SELECT points, counts_json AS countsJson FROM player_game_lines WHERE game_id = ? AND team_id = ? AND COALESCE(played, 1) = 1');
+  if (!games.length) return [];
+  const linesByGame = new Map();
+  const placeholders = games.map(() => '?').join(',');
+  const allLines = db.prepare(
+    `SELECT game_id AS gameId, points, counts_json AS countsJson FROM player_game_lines WHERE team_id = ? AND game_id IN (${placeholders}) AND COALESCE(played, 1) = 1`
+  ).all(teamId, ...games.map(g => g.gameId));
+  for (const line of allLines) {
+    if (!linesByGame.has(line.gameId)) linesByGame.set(line.gameId, []);
+    linesByGame.get(line.gameId).push(line);
+  }
   return games.map(game => {
-    const lines = lineQuery.all(game.gameId, teamId);
+    const lines = linesByGame.get(game.gameId) || [];
     const counts = Object.fromEntries(Object.entries(COUNT_MARKETS).map(([market, key]) => [market, sum(lines.map(line => parsedCounts(line.countsJson)[key]))]));
     return {
       ...game,
