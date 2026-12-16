@@ -268,7 +268,7 @@ function isSingleBoard(payload) {
 function isStakeSgmCapture(payload) {
   if (isSingleBoard(payload)) return true;
   return Boolean(payload) && !Array.isArray(payload) && Array.isArray(payload.games)
-    && payload.games.some(game => Array.isArray(game?.rows));
+    && payload.games.some(game => Array.isArray(game?.rows) || Array.isArray(game?.players));
 }
 
 function sgmSkipMarket(name) {
@@ -279,8 +279,11 @@ function sgmSkipMarket(name) {
 }
 
 function sgmTeams(game) {
-  const text = String(game?.title || game?.fixture || '').replace(/\s*-\s*Stake\.com\s*$/i, '').trim();
-  const parts = text.split(/\s+vs\.?\s+/i).map(part => part.trim()).filter(Boolean);
+  const text = String(game?.title || game?.fixture || '')
+    .replace(/^Basketball\s*-\s*NBA:\s*/i, '')
+    .replace(/\s*(?:\|\s*Sports Betting|-\s*Stake\.com)\s*$/i, '')
+    .trim();
+  const parts = text.split(/\s+(?:vs\.?|-)\s+/i).map(part => part.trim()).filter(Boolean);
   return parts.length === 2 ? parts : null;
 }
 
@@ -307,13 +310,29 @@ function sgmOffer(row) {
     {side: 'Over', odds: number(over.odds), line}, {side: 'Under', odds: number(under.odds), line}]};
 }
 
+function sgmRowsForGame(game) {
+  if (Array.isArray(game?.rows)) return game.rows;
+  if (!Array.isArray(game?.players)) return [];
+  const rows = [];
+  for (const entry of game.players) {
+    const player = entry?.player;
+    for (const market of Array.isArray(entry?.markets) ? entry.markets : []) {
+      const sides = Array.isArray(market?.sides) ? market.sides : [];
+      const over = sides.find(s => String(s?.side || '').toLowerCase() === 'over');
+      const under = sides.find(s => String(s?.side || '').toLowerCase() === 'under');
+      rows.push({player, market: market?.market, line: market?.line, over, under});
+    }
+  }
+  return rows;
+}
+
 function sgmMatch(game) {
   const teams = sgmTeams(game);
   const startsAt = sgmStart(game);
   if (!teams || !startsAt) return null;
   const offers = [];
   let skippedRows = 0;
-  for (const row of Array.isArray(game.rows) ? game.rows : []) {
+  for (const row of sgmRowsForGame(game)) {
     const offer = sgmSkipMarket(row?.market) ? null : sgmOffer(row);
     if (offer) offers.push(offer); else skippedRows++;
   }
