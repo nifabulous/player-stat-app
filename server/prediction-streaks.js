@@ -27,6 +27,16 @@ const STREAK_METRICS = Object.freeze({
 });
 
 const STREAK_MODES = Object.freeze(['perfect', 'strong', 'all']);
+const STREAK_BASES = Object.freeze(['canonical', 'relative']);
+
+function relativePlayerThreshold(baselineRows, config) {
+  if (!Array.isArray(baselineRows) || baselineRows.length < MIN_SAMPLE) return null;
+  const sorted = baselineRows.map(row => row.value).sort((a, b) => a - b);
+  const raw = sorted[Math.floor((sorted.length - 1) * 0.25)];
+  const step = Number.isInteger(config.threshold) ? 1 : 0.5;
+  const floored = Math.floor(raw / step) * step;
+  return Math.max(step, floored);
+}
 
 function finite(value) {
   const number = Number(value);
@@ -90,10 +100,11 @@ function qualifiesByMode(hits, sample, mode) {
   return false;
 }
 
-function assertOptions({scope, metric, mode, limit}) {
+function assertOptions({scope, metric, mode, basis = 'canonical', limit}) {
   if (!['player', 'team'].includes(scope)) throw new Error('scope must be player or team');
   if (!STREAK_METRICS[metric]) throw new Error('metric is invalid');
   if (!STREAK_MODES.includes(mode)) throw new Error('mode is invalid');
+  if (!STREAK_BASES.includes(basis)) throw new Error('basis must be canonical or relative');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new Error('limit must be between 1 and 500');
 }
 
@@ -158,7 +169,7 @@ function dataQuality() {
   return {excludedDidNotPlay: 0, excludedNoMinutes: 0, missingMetricValues: 0, partialGames: 0};
 }
 
-function playerRows(db, options, metric, config, logos, photos) {
+function playerRows(db, options, metric, config, logos, photos, {basis = 'canonical'} = {}) {
   const raw = rawPlayerRows(db, options);
   const byPlayer = new Map();
   for (const row of raw) {
@@ -186,9 +197,12 @@ function playerRows(db, options, metric, config, logos, photos) {
       if (value === null) { state.dataQuality.missingMetricValues++; continue; }
       valid.push({...row, value});
     }
-    const window = valid.slice(0, STREAK_WINDOW);
+    const window = basis === 'relative' ? valid.slice(0, 10) : valid.slice(0, STREAK_WINDOW);
     if (!window.length) continue;
-    const hits = window.filter(row => row.value >= config.threshold).length;
+    const relativeFloor = basis === 'relative' ? relativePlayerThreshold(valid.slice(10, 30), config) : null;
+    const threshold = relativeFloor ?? config.threshold;
+    const thresholdBasis = relativeFloor !== null ? 'relative' : 'canonical';
+    const hits = window.filter(row => row.value >= threshold).length;
     const last = window[0];
     const recentValues = window.slice(0, 5).reverse().map(row => row.value);
     rows.push({
@@ -196,7 +210,7 @@ function playerRows(db, options, metric, config, logos, photos) {
       teamId: last.teamId || state.teamId, teamName: last.teamName || state.teamName,
       teamLogoUrl: logos.get(last.teamId || state.teamId) || state.teamLogoUrl,
       playerPhotoUrl: state.playerPhotoUrl,
-      metric, threshold: config.threshold, hits, sample: window.length, eligibleGames: window.length,
+      metric, threshold, thresholdBasis, hits, sample: window.length, eligibleGames: window.length,
       hitRate: hits / window.length, lastGameDate: last.scheduledAt.slice(0, 10),
       lastValue: last.value, recentValues, currentGameId: null, currentGameScheduledAt: null,
       availability: 'available', dataQuality: state.dataQuality,
@@ -415,10 +429,10 @@ function marketFreshness(db, {season, date, timeZone}) {
 
 function listPredictionStreaks(db, {
   sport = 'basketball', league = 'NBA', season = '2026/27', date = null, cutoffAt = null,
-  scope = 'player', metric = 'points', mode = 'strong', playerId = null, teamId = null,
+  scope = 'player', metric = 'points', mode = 'strong', basis = 'canonical', playerId = null, teamId = null,
   limit = 200, timeZone = DEFAULT_TIME_ZONE, now = new Date().toISOString(), includeEvidence = true,
 } = {}) {
-  assertOptions({scope, metric, mode, limit});
+  assertOptions({scope, metric, mode, basis, limit});
   if (sport !== 'basketball' || league !== 'NBA') throw new Error('streaks currently support NBA basketball only');
   if (!/^\d{4}\/\d{2}$/.test(String(season))) throw new Error('season must be YYYY/YY');
   const selectedDate = date ? isoDate(date, 'date') : availableDates(db, {sport, league, season, timeZone})[0] || null;
@@ -426,25 +440,28 @@ function listPredictionStreaks(db, {
   const config = STREAK_METRICS[metric];
   const logos = teamLogoMap(db);
   const photos = playerPhotoMap(db);
+  const effectiveBasis = scope === 'team' ? 'canonical' : basis;
   if (scope === 'team' && !config.team) {
     return {
-      asOf: normalizedIso(now, 'now'), sport, league, season, date: selectedDate, cutoffAt: cutoff, scope, mode, metric,
+      asOf: normalizedIso(now, 'now'), sport, league, season, date: selectedDate, cutoffAt: cutoff, scope, mode, basis: effectiveBasis, metric,
       threshold: config.threshold, rows: [], totals: {qualified: 0, perfect: 0, marketAligned: 0, cautionFlags: 0},
       availableDates: availableDates(db, {sport, league, season, timeZone, selectedDate}), marketFreshness: marketFreshness(db, {season, date: selectedDate, timeZone}),
       unsupported: {supported: false, reason: 'team metric is not backed by a reliable team aggregate'},
     };
   }
   const rawRows = scope === 'player'
-    ? playerRows(db, {sport, league, season, cutoffAt: cutoff, playerId, teamId}, metric, config, logos, photos)
+    ? playerRows(db, {sport, league, season, cutoffAt: cutoff, playerId, teamId}, metric, config, logos, photos, {basis: effectiveBasis})
     : teamRows(db, {sport, league, season, cutoffAt: cutoff, teamId}, metric, config, logos);
   let rows = rawRows.filter(row => qualifiesByMode(row.hits, row.sample, mode));
-  rows.sort((left, right) => right.hitRate - left.hitRate || right.sample - left.sample
+  rows.sort((left, right) => right.hitRate - left.hitRate
+    || (effectiveBasis === 'relative' ? (right.threshold / config.threshold) - (left.threshold / config.threshold) : 0)
+    || right.sample - left.sample
     || String(right.lastGameDate).localeCompare(String(left.lastGameDate)) || String(left.playerName || left.teamName).localeCompare(String(right.playerName || right.teamName)));
   if (includeEvidence) rows = attachEvidence(db, rows, {metric, season, date: selectedDate, cutoffAt: cutoff, timeZone});
   rows = rows.slice(0, limit);
   const perfect = rawRows.filter(row => row.sample >= MIN_SAMPLE && row.hits === row.sample).length;
   return {
-    asOf: normalizedIso(now, 'now'), sport, league, season, date: selectedDate, cutoffAt: cutoff, scope, mode, metric,
+    asOf: normalizedIso(now, 'now'), sport, league, season, date: selectedDate, cutoffAt: cutoff, scope, mode, basis: effectiveBasis, metric,
     threshold: config.threshold, rows, totals: {
       qualified: rows.length, perfect, marketAligned: rows.filter(row => row.marketAligned).length,
       cautionFlags: rows.reduce((count, row) => count + (row.cautionFlags?.length || 0), 0),
@@ -458,6 +475,7 @@ function listPredictionStreaks(db, {
 module.exports = {
   STREAK_METRICS,
   STREAK_MODES,
+  STREAK_BASES,
   STREAK_WINDOW,
   metricValue,
   qualifiesByMode,

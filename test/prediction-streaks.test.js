@@ -212,3 +212,35 @@ test('excludes exact pushes from over and under hit-rate denominators', () => {
   assert.equal(row.lineUnderHitRate, 0.5);
   db.close();
 });
+
+test('relative basis derives floor from earlier baseline games and ranks higher-floor stars first', t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  seedEntities(db);
+  // 5 earlier baseline games (Oct 1-5) + 10 graded recent games (Oct 6-15)
+  for (let i = 1; i <= 15; i++) {
+    const date = `2026-10-${String(i).padStart(2, '0')}`;
+    const id = `rel-${i}`;
+    insertGame(db, {id, date, homeScore: 40, awayScore: 90});
+    // p1 earlier baseline: 22,24,25,26,28 -> 25th pct floor = 24; recent 10: all >= 25
+    insertLine(db, {gameId: id, playerId: 'streak-p1', points: i <= 5 ? 20 + i * 2 : 25 + (i - 5)});
+    // p2 earlier baseline: 7,8,9,10,11 -> 25th pct floor = 8; recent 10: all >= 9
+    insertLine(db, {gameId: id, playerId: 'streak-p2', points: i <= 5 ? 6 + i : 9 + (i % 3)});
+  }
+  const perfect = listPredictionStreaks(db, {
+    season: '2026/27', date: '2026-11-01', cutoffAt: '2026-11-01T00:00:00.000Z',
+    scope: 'player', metric: 'points', mode: 'perfect', basis: 'relative', includeEvidence: false,
+  });
+  assert.equal(perfect.rows.length, 2);
+  assert.equal(perfect.rows[0].playerId, 'streak-p1');
+  assert.equal(perfect.rows[0].threshold, 24);
+  assert.equal(perfect.rows[0].hits, 10);
+  assert.equal(perfect.rows[1].playerId, 'streak-p2');
+  assert.equal(perfect.rows[1].threshold, 8);
+
+  const teamNormalized = listPredictionStreaks(db, {
+    season: '2026/27', date: '2026-11-01', cutoffAt: '2026-11-01T00:00:00.000Z',
+    scope: 'team', metric: 'points', mode: 'all', basis: 'relative', includeEvidence: false,
+  });
+  assert.equal(teamNormalized.basis, 'canonical');
+});

@@ -1,17 +1,17 @@
 'use strict';
 
-const {listPredictionStreaks, STREAK_METRICS, STREAK_MODES} = require('./prediction-streaks');
+const {listPredictionStreaks, STREAK_METRICS, STREAK_MODES, STREAK_BASES} = require('./prediction-streaks');
 const {DEFAULT_TIME_ZONE, utcBoundsForLocalDate} = require('./prediction-schedule');
 
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9._~-]+$/.test(value);
 
-function handlePredictionStreaksRequest(db, url, {readSport, memoByDbVersion, send}) {
+function handlePredictionStreaksRequest(db, url, {readSport, readSportMeta, memoByDbVersion, send}) {
   const sport = url.searchParams.get('sport') || 'basketball';
   if (sport !== 'basketball') return send(400, {error: 'predictions currently support basketball only'});
   const seasonText = url.searchParams.get('season');
   if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
-  const season = seasonText || readSport(db, sport).meta.season || '2026/27';
+  const season = seasonText || (readSportMeta ? readSportMeta(db, sport).season : readSport(db, sport).meta.season) || '2026/27';
   const date = url.searchParams.get('date');
   if (date !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00.000Z`)))) {
     return send(400, {error: 'date must be YYYY-MM-DD'});
@@ -25,6 +25,8 @@ function handlePredictionStreaksRequest(db, url, {readSport, memoByDbVersion, se
   if (!STREAK_METRICS[metric]) return send(400, {error: 'metric is invalid'});
   const mode = url.searchParams.get('mode') || 'strong';
   if (!STREAK_MODES.includes(mode)) return send(400, {error: 'mode is invalid'});
+  const basis = url.searchParams.get('basis') || 'canonical';
+  if (!STREAK_BASES.includes(basis)) return send(400, {error: 'basis must be canonical or relative'});
   const limitText = url.searchParams.get('limit') || '200';
   if (!/^\d+$/.test(limitText)) return send(400, {error: 'limit must be an integer'});
   const limit = Number(limitText);
@@ -44,9 +46,9 @@ function handlePredictionStreaksRequest(db, url, {readSport, memoByDbVersion, se
         utcBoundsForLocalDate(date, DEFAULT_TIME_ZONE).end,
       )?.capturedAt || null
       : null;
-    const key = `streaks|${JSON.stringify([sport, season, date, scope, metric, mode, playerId, teamId, limit, marketFreshness])}`;
+    const key = `streaks|${JSON.stringify([sport, season, date, scope, metric, mode, basis, playerId, teamId, limit, marketFreshness])}`;
     const payload = memoByDbVersion(db, key, () => listPredictionStreaks(db, {
-      sport, league: 'NBA', season, date, scope, metric, mode, playerId, teamId, limit,
+      sport, league: 'NBA', season, date, scope, metric, mode, basis, playerId, teamId, limit,
     }));
     return send(200, payload, 'application/json; charset=utf-8', {cacheControl: SHORT_READ_CACHE});
   } catch (error) {

@@ -95,6 +95,7 @@ const STREAK_METRIC_OPTIONS = [
   ['turnovers', 'TO'], ['blocks', 'BLK'], ['firstQuarterPoints', 'Q1 Points'], ['personalFouls', 'PF'],
 ];
 const STREAK_MODE_OPTIONS = [['perfect', '100% only'], ['strong', 'Strong streaks'], ['all', 'All qualified']];
+const STREAK_BASIS_OPTIONS = [['relative', 'Player floor'], ['canonical', 'Fixed threshold']];
 
 function streakMetricLabel(metric){
   return STREAK_METRIC_OPTIONS.find(([key]) => key === metric)?.[1] || metric || 'Metric';
@@ -140,14 +141,17 @@ function renderPredictionStreaks(){
   }
   const filters = state.predictionStreaks;
   const selectedDate = state.predictionSlateDate || body.date || body.availableDates?.[0] || '';
-  const metricOptions = STREAK_METRIC_OPTIONS.map(([key, label]) => `<option value="${key}"${key === filters.metric ? ' selected' : ''}>${label}</option>`).join('');
-  const modeOptions = STREAK_MODE_OPTIONS.map(([key, label]) => `<option value="${key}"${key === filters.mode ? ' selected' : ''}>${label}</option>`).join('');
+  const metricOptions = STREAK_METRIC_OPTIONS.map(([k, l]) => `<option value="${k}"${k === filters.metric ? ' selected' : ''}>${l}</option>`).join('');
+  const modeOptions = STREAK_MODE_OPTIONS.map(([k, l]) => `<option value="${k}"${k === filters.mode ? ' selected' : ''}>${l}</option>`).join('');
+  const basis = filters.scope === 'team' ? 'canonical' : (filters.basis || 'relative');
+  const basisControl = filters.scope === 'team' ? '' : `<label>Threshold<select class="field" data-streak-filter="basis" aria-label="Streak threshold basis">${STREAK_BASIS_OPTIONS.map(([k, l]) => `<option value="${k}"${k === basis ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
   const rows = (body.rows || []).map(streakRowMarkup).join('');
   const tiles = `<div class="tiles streak-summary"><div class="tile"><div class="l">Qualified rows</div><div class="v">${fmtInt(body.totals?.qualified || 0)}</div></div><div class="tile"><div class="l">Perfect streaks</div><div class="v">${fmtInt(body.totals?.perfect || 0)}</div></div><div class="tile"><div class="l">Market aligned</div><div class="v">${fmtInt(body.totals?.marketAligned || 0)}</div></div><div class="tile"><div class="l">Caution flags</div><div class="v">${fmtInt(body.totals?.cautionFlags || 0)}</div></div></div>`;
-  el.innerHTML = `<section class="card streak-panel"><div class="cardhead"><div><h3>Prediction streaks</h3><p class="note">Canonical thresholds show repeatable production; Stake line status is separate and may be unavailable.</p></div><span class="dataset-meta">${esc(body.mode === 'perfect' ? '100% only' : body.mode === 'strong' ? 'Strong streaks' : 'All qualified')}</span></div>${dateStrip({name:'streaks', label:'Streak date', dates:body.availableDates || [], selected:selectedDate})}<div class="filters streak-filters"><label>Scope<select class="field" data-streak-filter="scope" aria-label="Streak scope"><option value="player"${filters.scope === 'player' ? ' selected' : ''}>Players</option><option value="team"${filters.scope === 'team' ? ' selected' : ''}>Teams</option></select></label><label>Metric<select class="field" data-streak-filter="metric" aria-label="Streak metric">${metricOptions}</select></label><label>Mode<select class="field" data-streak-filter="mode" aria-label="Streak mode">${modeOptions}</select></label></div>${tiles}<div class="streak-list">${rows || '<div class="empty">No qualified streaks for this date and filter.</div>'}</div></section>`;
+  const note = basis === 'relative' ? "Player floors adapt to each player's last 10 production; Stake line status is separate." : 'Fixed canonical thresholds show repeatable production; Stake line status is separate.';
+  const modeLabel = body.mode === 'perfect' ? '100% only' : body.mode === 'strong' ? 'Strong streaks' : 'All qualified';
+  el.innerHTML = `<section class="card streak-panel"><div class="cardhead"><div><h3>Prediction streaks</h3><p class="note">${note}</p></div><span class="dataset-meta">${esc(modeLabel)}</span></div>${dateStrip({name:'streaks', label:'Streak date', dates:body.availableDates || [], selected:selectedDate})}<div class="filters streak-filters"><label>Scope<select class="field" data-streak-filter="scope" aria-label="Streak scope"><option value="player"${filters.scope === 'player' ? ' selected' : ''}>Players</option><option value="team"${filters.scope === 'team' ? ' selected' : ''}>Teams</option></select></label><label>Metric<select class="field" data-streak-filter="metric" aria-label="Streak metric">${metricOptions}</select></label><label>Mode<select class="field" data-streak-filter="mode" aria-label="Streak mode">${modeOptions}</select></label>${basisControl}</div>${tiles}<div class="streak-list">${rows || '<div class="empty">No qualified streaks for this date and filter.</div>'}</div></section>`;
   centerSelectedDays(el);
 }
-
 async function loadPredictionStreaks({force = false} = {}){
   if (state.predictionStreaks.loading && !force) return;
   if (force) state.predictionStreaksAbortController?.abort();
@@ -155,43 +159,38 @@ async function loadPredictionStreaks({force = false} = {}){
   const token = state.predictionStreaksRequestToken;
   state.predictionStreaksAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
   const filters = state.predictionStreaks;
-  state.predictionStreaks = {data:null, loading:true, error:null, scope:filters.scope, metric:filters.metric, mode:filters.mode};
+  const basis = filters.scope === 'team' ? 'canonical' : (filters.basis || 'relative');
+  state.predictionStreaks = {data:null, loading:true, error:null, scope:filters.scope, metric:filters.metric, mode:filters.mode, basis};
   renderPredictionStreaks();
   try {
     const season = seasonFor('basketball');
-    const params = new URLSearchParams({sport:'basketball', season, scope:filters.scope, metric:filters.metric, mode:filters.mode, limit:'200'});
+    const params = new URLSearchParams({sport:'basketball', season, scope:filters.scope, metric:filters.metric, mode:filters.mode, basis, limit:'200'});
     if (state.predictionSlateDate) params.set('date', state.predictionSlateDate);
     const response = await fetch(`/api/predictions/streaks?${params.toString()}`, {signal: state.predictionStreaksAbortController?.signal});
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
     if (token !== state.predictionStreaksRequestToken) return;
     state.predictionSlateDate = body.date || state.predictionSlateDate || '';
-    state.predictionStreaks = {data:body, loading:false, error:null, scope:filters.scope, metric:filters.metric, mode:filters.mode};
+    state.predictionStreaks = {data:body, loading:false, error:null, scope:filters.scope, metric:filters.metric, mode:filters.mode, basis};
     renderPredictionStreaks();
   } catch (error) {
     if (token !== state.predictionStreaksRequestToken || error.name === 'AbortError') return;
-    state.predictionStreaks = {data:null, loading:false, error:error.message, scope:filters.scope, metric:filters.metric, mode:filters.mode};
+    state.predictionStreaks = {data:null, loading:false, error:error.message, scope:filters.scope, metric:filters.metric, mode:filters.mode, basis};
     renderPredictionStreaks();
   }
 }
 
 // ML readiness is fetched with the performance data but shown under Model health.
-function renderPredictionReadinessCard(){
-  const el = $('#predictionReadiness');
-  if (el) el.innerHTML = renderPredictionReadiness();
-}
-
+function renderPredictionReadinessCard(){ const el = $('#predictionReadiness'); if (el) el.innerHTML = renderPredictionReadiness(); }
 function renderPredictionReadiness(){
   const data = state.predictionReadiness;
   if (data.loading) return '<section class="card prediction-readiness"><h3>ML readiness</h3><p class="note">Checking settled training outcomes…</p></section>';
   if (data.error) return '<section class="card prediction-readiness"><h3>ML readiness</h3><p class="note">Readiness is temporarily unavailable; the baseline evaluation remains usable.</p></section>';
   if (!data.data) return '';
-  const readiness = data.data;
-  const minimum = readiness.threshold.minimumRows;
-  const preferred = readiness.threshold.preferredRows;
-  return `<section class="card prediction-readiness"><div class="cardhead"><h3>ML readiness</h3><span class="dataset-meta">${readiness.readyForTraining ? 'Gate passed' : 'Gate not reached'}</span></div>`
-    + `<div class="tiles"><div class="tile"><div class="l">Settled rows</div><div class="v">${fmtInt(readiness.settledRows)}</div></div><div class="tile"><div class="l">Minimum target</div><div class="v">${fmtInt(minimum)}</div></div><div class="tile"><div class="l">Rows remaining</div><div class="v">${fmtInt(readiness.missingRows)}</div></div><div class="tile"><div class="l">Preferred target</div><div class="v">${fmtInt(preferred)}</div></div></div>`
-    + `<p class="note">${esc(readiness.nextStep)}</p></section>`;
+  const r = data.data;
+  return `<section class="card prediction-readiness"><div class="cardhead"><h3>ML readiness</h3><span class="dataset-meta">${r.readyForTraining ? 'Gate passed' : 'Gate not reached'}</span></div>`
+    + `<div class="tiles"><div class="tile"><div class="l">Settled rows</div><div class="v">${fmtInt(r.settledRows)}</div></div><div class="tile"><div class="l">Minimum target</div><div class="v">${fmtInt(r.threshold.minimumRows)}</div></div><div class="tile"><div class="l">Rows remaining</div><div class="v">${fmtInt(r.missingRows)}</div></div><div class="tile"><div class="l">Preferred target</div><div class="v">${fmtInt(r.threshold.preferredRows)}</div></div></div>`
+    + `<p class="note">${esc(r.nextStep)}</p></section>`;
 }
 
 function renderPredictionEvaluation(){

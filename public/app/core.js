@@ -420,7 +420,7 @@ const state = {
   edgeWorkbench:{data:null, loading:false, error:null, sport:'all', selectedIds:[], xray:null, xrayLoading:false, xrayError:null},
   predictionReadiness:{data:null, loading:false, error:null},
   predictionInjuries:{data:null, loading:false, error:null},
-  predictionStreaks:{data:null, loading:false, error:null, scope:'player', metric:'points', mode:'strong'},
+  predictionStreaks:{data:null, loading:false, error:null, scope:'player', metric:'points', mode:'strong', basis:'relative'},
   predictionEvaluationFilters:{playerId:'ALL', from:'', to:'', modelVersion:'ALL', confidenceBand:'ALL', status:'all'},
   predictionFilters:{q:'', fixture:'ALL', team:'ALL', date:'ALL', status:'ALL', minMinutes:0},
   predictionPage:0,

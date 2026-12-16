@@ -184,7 +184,7 @@ function resetPredictionState(){
   state.predictionStreaksRequestToken++;
   state.predictionStreaksAbortController?.abort();
   state.predictionStreaksAbortController = null;
-  state.predictionStreaks = {data:null, loading:false, error:null, scope:'player', metric:'points', mode:'strong'};
+  state.predictionStreaks = {data:null, loading:false, error:null, scope:'player', metric:'points', mode:'strong', basis:'relative'};
   state.predictionRequestToken++;
   state.predictionAbortController?.abort();
   state.predictionAbortController = null;
@@ -606,8 +606,9 @@ document.addEventListener('change', e => {
   if (e.target.id === 'predictionSlateDate') { state.predictionSlateDate = e.target.value; syncViewUrl({mode:'push'}); void loadPredictionSlate({force:true}); }
   if (e.target.dataset.streakFilter) {
     const key = e.target.dataset.streakFilter;
-    if (key === 'scope' || key === 'metric' || key === 'mode') {
+    if (key === 'scope' || key === 'metric' || key === 'mode' || key === 'basis') {
       state.predictionStreaks[key] = e.target.value;
+      if (key === 'scope' && e.target.value === 'team') state.predictionStreaks.basis = 'canonical';
       syncViewUrl({mode:'push'});
       void loadPredictionStreaks({force:true});
     }

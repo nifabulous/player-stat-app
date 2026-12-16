@@ -9,6 +9,7 @@ const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);
 const PREDICTION_STREAK_MODES = new Set(['perfect', 'strong', 'all']);
+const PREDICTION_STREAK_BASES = new Set(['relative', 'canonical']);
 const HISTORY_DEFAULT_METRIC = {football: 'g', basketball: 'mpg'};
 const MANAGED_KEYS = [
   'sport', 'view', 'dataset', 'player', 'game',
@@ -136,10 +137,12 @@ function parseViewState(search = '') {
   const streakScope = params.get('stscope');
   const streakMetric = params.get('stmetric');
   const streakMode = params.get('stmode');
+  const streakBasis = params.get('stbasis');
   const predictionStreaks = {};
   if (PREDICTION_STREAK_SCOPES.has(streakScope)) predictionStreaks.scope = streakScope;
   if (PREDICTION_STREAK_METRICS.has(streakMetric)) predictionStreaks.metric = streakMetric;
   if (PREDICTION_STREAK_MODES.has(streakMode)) predictionStreaks.mode = streakMode;
+  if (PREDICTION_STREAK_BASES.has(streakBasis)) predictionStreaks.basis = streakBasis;
   if (Object.keys(predictionStreaks).length) result.predictionStreaks = predictionStreaks;
 
   const sortKey = params.get('psort');
@@ -234,6 +237,7 @@ function serializeViewState(state = {}, search = '') {
     if (PREDICTION_STREAK_SCOPES.has(streaks.scope) && streaks.scope !== 'player') setIfPresent(params, 'stscope', streaks.scope);
     if (PREDICTION_STREAK_METRICS.has(streaks.metric) && streaks.metric !== 'points') setIfPresent(params, 'stmetric', streaks.metric);
     if (PREDICTION_STREAK_MODES.has(streaks.mode) && streaks.mode !== 'strong') setIfPresent(params, 'stmode', streaks.mode);
+    if (PREDICTION_STREAK_BASES.has(streaks.basis) && streaks.basis !== 'relative') setIfPresent(params, 'stbasis', streaks.basis);
   }
   // The default section is left out of the URL, so the plain predictions link stays short.
   if (state.view === 'predictions' && PREDICTION_SECTION_IDS.has(state.predictionSection) && state.predictionSection !== 'today') {
