@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TRAINING_SCHEMA_VERSION = 3;
+const TRAINING_SCHEMA_VERSION = 4;
 const TRAINING_STAT_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const TRAINING_PRODUCTION_KEYS = TRAINING_STAT_KEYS.filter(key => key !== 'minutes');
 const REQUIRED_TRAINING_STAT_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'pra'];

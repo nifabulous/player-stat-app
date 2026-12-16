@@ -25,10 +25,10 @@ try:
 except ImportError:  # Keep the learning handoff dependency-free on clean installs.
     fit_ridge_numpy = None
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MODEL_NAME = "ridge-residual-challenger"
 MODEL_VERSION = "0.5"
-STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "turnovers", "blocks", "pointsRebounds", "pra", "assistsRebounds", "stealsBlocks", "firstQuarterPoints", "personalFouls")
+STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "turnovers", "blocks", "pointsRebounds", "pointsAssists", "pra", "assistsRebounds", "stealsBlocks", "firstQuarterPoints", "personalFouls")
 PRODUCTION_KEYS = tuple(key for key in STAT_KEYS if key != "minutes")
 REQUIRED_STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "pra")
 
@@ -88,6 +88,7 @@ def csv_row(row):
         "turnovers": "actualTurnovers",
         "blocks": "actualBlocks",
         "pointsRebounds": "actualPointsRebounds",
+        "pointsAssists": "actualPointsAssists",
         "pra": "actualPra",
         "assistsRebounds": "actualAssistsRebounds",
         "stealsBlocks": "actualStealsBlocks",
