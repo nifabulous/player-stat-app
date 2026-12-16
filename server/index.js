@@ -425,7 +425,7 @@ function createHandler({db, env = process.env}) {
       return handleTicketPlanRequest(url, {db, body, send: (status, responseBody) => send(res, status, responseBody)});
     }
     if (await handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, send: (status, responseBody, type, options) => send(res, status, responseBody, type, options)})) return;
-    if (url.pathname === '/api/predictions/streaks') return handlePredictionStreaksRequest(db, url, {readSport, memoByDbVersion, send: (status, body, type, options) => send(res, status, body, type, options)});
+    if (url.pathname === '/api/predictions/streaks') return handlePredictionStreaksRequest(db, url, {readSport, readSportMeta, memoByDbVersion, send: (status, body, type, options) => send(res, status, body, type, options)});
 
     if (url.pathname === '/api/predictions') {
       const sport = url.searchParams.get('sport') || 'basketball';
