@@ -96,19 +96,25 @@ function slateTeamContext(forecasts, teamId, side) {
   return {games: 0, pointsPerGame: null, pointsAllowedPerGame: null, attackRank: null, defenseRank: null, side};
 }
 
-const SLATE_BAND_METRICS = new Set(['points']);
+const SLATE_BAND_METRICS = new Set(['minutes', 'points', 'rebounds', 'assists', 'threes', 'pra']);
 
 function compactSlateProduction(production) {
   if (!production || typeof production !== 'object') return {};
   const compact = {};
   for (const [key, metric] of Object.entries(production)) {
     if (!metric || typeof metric !== 'object') continue;
+    const bands = SLATE_BAND_METRICS.has(key) && metric.bands
+      ? {
+          ...(metric.bands.band50 ? {band50: metric.bands.band50} : {}),
+          ...(key === 'points' && metric.bands.band80 ? {band80: metric.bands.band80} : {}),
+        }
+      : null;
     compact[key] = {
       estimate: metric.estimate ?? null,
       lower: metric.lower ?? null,
       upper: metric.upper ?? null,
       ...(metric.rangeBasis ? {rangeBasis: metric.rangeBasis} : {}),
-      ...(SLATE_BAND_METRICS.has(key) && metric.bands ? {bands: metric.bands} : {}),
+      ...(bands && Object.keys(bands).length ? {bands} : {}),
     };
   }
   return compact;

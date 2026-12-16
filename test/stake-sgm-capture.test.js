@@ -100,6 +100,39 @@ test('a player name that is blank after trimming is skipped, never stored as a g
   database.close();
 });
 
+test('imports Stake games[].players exports with Sports Betting title format natively', () => {
+  const database = db();
+  const payload = {
+    capturedAt: '2026-12-10T17:42:45.650Z',
+    games: [{
+      title: 'Basketball - NBA: Philadelphia 76ers - Detroit Pistons | Sports Betting',
+      url: URL_EVENT,
+      capturedAt: '2026-12-10T17:40:00.000Z',
+      players: [{
+        player: 'VJ Edgecombe',
+        team: 'Philadelphia 76ers',
+        markets: [{
+          market: 'Assists',
+          line: 3.5,
+          sides: [{side: 'Over', odds: 1.64, disabled: false}, {side: 'Under', odds: 2.08, disabled: false}],
+        }],
+      }],
+    }],
+  };
+  const matches = stakeMatchesFromPayload(payload);
+  assert.equal(matches.length, 1);
+  const result = normalizeStakeMatches(matches, {db: database, season: '2026/27', capturedAt: payload.capturedAt});
+  assert.equal(result.matched, 1);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].playerId, 'vj');
+  assert.equal(result.rows[0].market, 'assists');
+  assert.equal(result.rows[0].line, 3.5);
+
+  const undated = {...payload, games: [{...payload.games[0], url: 'https://stake.com/sports/basketball/usa/nba/philadelphia-76ers-detroit-pistons/sgm'}]};
+  assert.equal(stakeMatchesFromPayload(undated).length, 0);
+  database.close();
+});
+
 test('import-stake --file stores SGM props at the capture time and a repeat import adds nothing', async () => {
   const database = db();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stake-sgm-'));
