@@ -326,6 +326,7 @@ function mapPredictionHistory(row) {
     turnovers: production.turnovers || {},
     blocks: production.blocks || {},
     pointsRebounds: production.pointsRebounds || {},
+    pointsAssists: production.pointsAssists || {},
     pra: production.pra || {},
     assistsRebounds: production.assistsRebounds || {},
     stealsBlocks: production.stealsBlocks || {},
@@ -348,12 +349,12 @@ function mapPredictionHistory(row) {
     forecast,
     probabilities: parseJson(row.probabilitiesJson, {}),
     actual,
-    errors: Object.fromEntries(['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']
+    errors: Object.fromEntries(['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']
       .map(key => [key, predictionError(forecast, actual, key)])),
   };
 }
 
-const PLAYER_HISTORY_METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const PLAYER_HISTORY_METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 
 function historyMetricSummary(rows, key) {
   const values = rows.map(row => {

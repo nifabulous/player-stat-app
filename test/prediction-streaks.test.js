@@ -72,6 +72,7 @@ test('defines the approved thresholds and metric derivations', () => {
     turnovers: 2,
     blocks: 1,
     pointsRebounds: 15,
+    pointsAssists: 15,
     pra: 20,
     assistsRebounds: 8,
     stealsBlocks: 1.5,
@@ -80,6 +81,7 @@ test('defines the approved thresholds and metric derivations', () => {
   });
   const line = {points: 12, counts: {reb: 6, ast: 5, stl: 1, blk: 1, tov: 2, pf: 2, q1pts: 4, tpm: 2}};
   assert.equal(metricValue(line, 'pointsRebounds'), 18);
+  assert.equal(metricValue(line, 'pointsAssists'), 17);
   assert.equal(metricValue(line, 'pra'), 23);
   assert.equal(metricValue(line, 'assistsRebounds'), 11);
   assert.equal(metricValue(line, 'stealsBlocks'), 2);

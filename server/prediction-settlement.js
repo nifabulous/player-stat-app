@@ -47,7 +47,7 @@ function settlePredictions(db, {now = new Date().toISOString(), missingLineGrace
         const zeroStats = {
           played: false, status: 'did-not-play', reason, minutes: 0,
           points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0,
-          blocks: 0, steals: 0, pointsRebounds: 0, assistsRebounds: 0,
+          blocks: 0, steals: 0, pointsRebounds: 0, pointsAssists: 0, assistsRebounds: 0,
           stealsBlocks: 0, pra: 0, firstQuarterPoints: 0, personalFouls: 0,
         };
         update.run(JSON.stringify(zeroStats), now, row.id);

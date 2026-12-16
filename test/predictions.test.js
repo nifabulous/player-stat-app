@@ -90,6 +90,7 @@ test('generates versioned rolling-form forecasts with immutable features and ran
   assert.ok(forecast.minutes.estimate <= forecast.minutes.upper);
   assert.ok(forecast.production.points.estimate > 0);
   assert.ok(forecast.production.pra.estimate >= forecast.production.points.estimate);
+  assert.ok(forecast.production.pointsAssists.estimate >= forecast.production.points.estimate);
   assert.ok(forecast.probabilities.pointsOver10 >= 0 && forecast.probabilities.pointsOver10 <= 1);
   assert.notEqual(forecast.probabilities.confidence, 0.55, 'unknown availability must not be the whole confidence score');
   assert.ok(forecast.featureSnapshot.teamContext.team.attackRank >= 1);
@@ -612,7 +613,7 @@ test('lists a player prediction history with pending, played, and DNP outcomes p
   assert.equal(played.model.version, '7');
   assert.deepEqual(played.team, {id: 'pred-home', name: 'Prediction Home'});
   assert.deepEqual(played.opponent, {id: 'pred-away', name: 'Prediction Away'});
-  assert.deepEqual(played.actual, {played: true, status: 'played', reason: null, minutes: 30, points: 26, rebounds: 7, assists: 8, threes: 3, turnovers: 2, blocks: 0, steals: 1, pointsRebounds: 33, pra: 41, assistsRebounds: 15, stealsBlocks: 1, firstQuarterPoints: null, personalFouls: null});
+  assert.deepEqual(played.actual, {played: true, status: 'played', reason: null, minutes: 30, points: 26, rebounds: 7, assists: 8, threes: 3, turnovers: 2, blocks: 0, steals: 1, pointsRebounds: 33, pointsAssists: 34, pra: 41, assistsRebounds: 15, stealsBlocks: 1, firstQuarterPoints: null, personalFouls: null});
   assert.equal(played.errors.points, Math.round((26 - played.forecast.points.estimate) * 100) / 100);
   assert.equal(played.errors.pra, Math.round((41 - played.forecast.pra.estimate) * 100) / 100);
 
@@ -694,7 +695,7 @@ test('settles completed forecasts with actual player-game results without changi
   assert.equal(settled, 1);
   const latest = listPredictions(db, {sport: 'basketball', season: '2026/27', limit: 10});
   const actual = latest.predictions.find(row => row.gameId === 'pred-upcoming-1' && row.playerId === 'pred-player-1').actual;
-  assert.deepEqual(actual, {played: true, status: 'played', reason: null, minutes: 30, points: 26, rebounds: 7, assists: 8, threes: 3, turnovers: 2, blocks: 0, steals: 1, pointsRebounds: 33, pra: 41, assistsRebounds: 15, stealsBlocks: 1, firstQuarterPoints: null, personalFouls: null});
+  assert.deepEqual(actual, {played: true, status: 'played', reason: null, minutes: 30, points: 26, rebounds: 7, assists: 8, threes: 3, turnovers: 2, blocks: 0, steals: 1, pointsRebounds: 33, pointsAssists: 34, pra: 41, assistsRebounds: 15, stealsBlocks: 1, firstQuarterPoints: null, personalFouls: null});
   assert.equal(latest.run.id, generated.run.id);
   db.close();
 });
@@ -717,8 +718,8 @@ test('settles a DNP as a completed actual and distinguishes it from a played zer
   const listed = listPredictions(db, {sport: 'basketball', season: '2026/27', limit: 10});
   const dnp = listed.predictions.find(row => row.playerId === 'pred-player-1').actual;
   const zero = listed.predictions.find(row => row.playerId === 'pred-player-2').actual;
-  assert.deepEqual(dnp, {played: false, status: 'did-not-play', reason: "COACH'S DECISION", minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, pra: 0, assistsRebounds: 0, stealsBlocks: 0, firstQuarterPoints: null, personalFouls: null});
-  assert.deepEqual(zero, {played: true, status: 'played', reason: null, minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, pra: 0, assistsRebounds: 0, stealsBlocks: 0, firstQuarterPoints: null, personalFouls: null});
+  assert.deepEqual(dnp, {played: false, status: 'did-not-play', reason: "COACH'S DECISION", minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, pointsAssists: 0, pra: 0, assistsRebounds: 0, stealsBlocks: 0, firstQuarterPoints: null, personalFouls: null});
+  assert.deepEqual(zero, {played: true, status: 'played', reason: null, minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, pointsAssists: 0, pra: 0, assistsRebounds: 0, stealsBlocks: 0, firstQuarterPoints: null, personalFouls: null});
   const evaluation = evaluatePredictions(db, {sport: 'basketball', season: '2026/27'});
   assert.equal(evaluation.totals.didNotPlay, 1);
   assert.equal(evaluation.totals.played, 1);
@@ -738,7 +739,7 @@ test('settles a same-day ESPN out report as DNP when the box score has no player
       'Forecast Player', 'Prediction Home', 'out', 'out', '2026-11-25T08:00:00.000Z', 'Out', NULL, 'Knee · Strain', NULL, 'https://injuries.test', '2026-11-25T09:00:00.000Z', '{}')`).run();
   assert.equal(settlePredictions(db, {now: '2026-11-25T13:00:00.000Z'}), 1);
   const actual = listPredictions(db, {sport: 'basketball', season: '2026/27', limit: 10}).predictions.find(row => row.playerId === 'pred-player-1').actual;
-  assert.deepEqual(actual, {played: false, status: 'did-not-play', reason: 'ESPN injury report: Knee, Strain', minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, assistsRebounds: 0, stealsBlocks: 0, pra: 0, firstQuarterPoints: 0, personalFouls: 0});
+  assert.deepEqual(actual, {played: false, status: 'did-not-play', reason: 'ESPN injury report: Knee, Strain', minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0, turnovers: 0, blocks: 0, steals: 0, pointsRebounds: 0, pointsAssists: 0, assistsRebounds: 0, stealsBlocks: 0, pra: 0, firstQuarterPoints: 0, personalFouls: 0});
   db.close();
 });
 

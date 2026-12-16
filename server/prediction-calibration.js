@@ -2,7 +2,7 @@
 
 const {finite, round} = require('./prediction-core');
 
-const CALIBRATION_METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const CALIBRATION_METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 
 function parseJson(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }

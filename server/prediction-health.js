@@ -6,7 +6,7 @@ const path = require('node:path');
 const {evaluatePredictions, attachRangeBases} = require('./predictions');
 const {getPredictionTrainingReadiness} = require('./prediction-training');
 
-const METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const METRICS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const CALIBRATION_CORE_METRICS = ['points', 'rebounds', 'assists', 'pra'];
 const CALIBRATION_MINIMUM_SAMPLES = 50;
 
@@ -15,6 +15,7 @@ function parseJson(value, fallback = {}) {
 }
 
 function number(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 

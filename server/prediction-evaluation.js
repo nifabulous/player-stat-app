@@ -2,7 +2,7 @@
 
 const {RANGE_BASES, attachRangeBases, parseJson, finite, round, mean, mapRun} = require('./prediction-core');
 
-const EVALUATION_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const EVALUATION_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const CONFIDENCE_BANDS = [
   {band: '<50%', minConfidence: 0, maxConfidence: 0.5},
   {band: '50 to 59%', minConfidence: 0.5, maxConfidence: 0.6},
@@ -46,6 +46,7 @@ const PROBABILITY_MARKETS = {
   assistsOver5: {production: 'assists', threshold: 5},
   threesOver2: {production: 'threes', threshold: 2},
   praOver20: {production: 'pra', threshold: 20},
+  pointsAssistsOver15: {production: 'pointsAssists', threshold: 15},
   turnoversOver2: {production: 'turnovers', threshold: 2},
   blocksOver1: {production: 'blocks', threshold: 1},
   pointsReboundsOver15: {production: 'pointsRebounds', threshold: 15},
@@ -126,7 +127,7 @@ function finalizeMarketSidePerformance(side) {
 
 function marketFamilyName(market) {
   const name = String(market || '');
-  if (['pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks'].includes(name)) return 'player-combo';
+  if (['pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks'].includes(name)) return 'player-combo';
   if (['points', 'rebounds', 'assists'].includes(name)) return 'player-stat';
   if (['threes', 'steals', 'blocks', 'turnovers', 'firstQuarterPoints', 'personalFouls'].includes(name)) return 'player-count';
   if (/quarter|half/i.test(name)) return 'period';

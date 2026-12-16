@@ -1,6 +1,7 @@
 'use strict';
 
 function finite(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
@@ -24,6 +25,7 @@ function deriveBasketballStats({points = null, counts = {}} = {}) {
   return {
     ...values,
     pointsRebounds: add(values.points, values.rebounds),
+    pointsAssists: add(values.points, values.assists),
     pra: add(values.points, values.rebounds, values.assists),
     assistsRebounds: add(values.assists, values.rebounds),
     stealsBlocks: add(values.steals, values.blocks),

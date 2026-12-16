@@ -81,7 +81,7 @@ function opponentLines(db, {playerId, teamId, opponentId, season, before}) {
 
 function opponentHistorySnapshot(lines) {
   const averages = {};
-  for (const key of ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']) {
+  for (const key of ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']) {
     const values = lines.map(line => lineValues(line)[key]).filter(value => value !== null);
     averages[key] = round(mean(values));
   }
@@ -290,7 +290,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
-  const compositeMetricKeys = ['pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks'];
+  const compositeMetricKeys = ['pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks'];
   const metricKeys = [...baseMetricKeys, ...compositeMetricKeys];
   const metricValues = Object.fromEntries(metricKeys.map(key => [key, []]));
   const rates = Object.fromEntries(baseMetricKeys.map(key => [key, []]));
@@ -331,6 +331,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     estimates[key] = blendedRate * minutesEstimate * usageBoost * (matchup.adjustment[key] || 1);
   }
   estimates.pointsRebounds = estimates.points !== null && estimates.rebounds !== null ? estimates.points + estimates.rebounds : null;
+  estimates.pointsAssists = estimates.points !== null && estimates.assists !== null ? estimates.points + estimates.assists : null;
   estimates.pra = estimates.points !== null && estimates.rebounds !== null && estimates.assists !== null
     ? estimates.points + estimates.rebounds + estimates.assists : null;
   estimates.assistsRebounds = estimates.assists !== null && estimates.rebounds !== null ? estimates.assists + estimates.rebounds : null;
@@ -437,6 +438,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
       turnoversOver2: production.turnovers?.probabilityAtLeastThreshold ?? null,
       blocksOver1: production.blocks?.probabilityAtLeastThreshold ?? null,
       pointsReboundsOver15: production.pointsRebounds?.probabilityAtLeastThreshold ?? null,
+      pointsAssistsOver15: production.pointsAssists?.probabilityAtLeastThreshold ?? null,
       assistsReboundsOver8: production.assistsRebounds?.probabilityAtLeastThreshold ?? null,
       stealsBlocksOver1_5: production.stealsBlocks?.probabilityAtLeastThreshold ?? null,
       firstQuarterPointsOver4: production.firstQuarterPoints?.probabilityAtLeastThreshold ?? null,

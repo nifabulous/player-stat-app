@@ -19,6 +19,7 @@ const STREAK_METRICS = Object.freeze({
   turnovers: Object.freeze({threshold: 2, label: 'TO', name: 'Turnovers', source: 'tov', team: true}),
   blocks: Object.freeze({threshold: 1, label: 'BLK', name: 'Blocks', source: 'blk', team: true}),
   pointsRebounds: Object.freeze({threshold: 15, label: 'P+R', name: 'Points + rebounds', source: 'combo', team: true}),
+  pointsAssists: Object.freeze({threshold: 15, label: 'P+A', name: 'Points + assists', source: 'combo', team: true}),
   pra: Object.freeze({threshold: 20, label: 'P+R+A', name: 'Points + rebounds + assists', source: 'combo', team: true}),
   assistsRebounds: Object.freeze({threshold: 8, label: 'A+R', name: 'Assists + rebounds', source: 'combo', team: true}),
   stealsBlocks: Object.freeze({threshold: 1.5, label: 'S+B', name: 'Steals + blocks', source: 'combo', team: true}),
@@ -39,6 +40,7 @@ function relativePlayerThreshold(baselineRows, config) {
 }
 
 function finite(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -68,6 +70,10 @@ function metricValue(line, metric) {
     case 'pointsRebounds': {
       const rebounds = value('reb');
       return points === null || rebounds === null ? null : points + rebounds;
+    }
+    case 'pointsAssists': {
+      const assists = value('ast');
+      return points === null || assists === null ? null : points + assists;
     }
     case 'pra': {
       const rebounds = value('reb');
