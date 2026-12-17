@@ -17,6 +17,10 @@ function expectedSelections(db, runId, malformedSnapshots = null) {
     let snapshot;
     try { snapshot = JSON.parse(row.snapshotJson || ''); }
     catch { malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId}); continue; }
+    if (!Object.prototype.hasOwnProperty.call(snapshot, 'recommendedMarkets') || !Array.isArray(snapshot.recommendedMarkets)) {
+      malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId, reason: 'recommendedMarkets is missing or invalid'});
+      continue;
+    }
     for (const recommendation of Array.isArray(snapshot.recommendedMarkets) ? snapshot.recommendedMarkets : []) {
       const quote = quoteForRecommendation(snapshot, recommendation);
       const selection = {
