@@ -121,7 +121,7 @@ test('grades recorded selections deterministically and reports flat-stake ROI', 
   assert.deepEqual(result.summary, {selections: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
   assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id})[0].source, 'backtest:backtest-selection-1');
   const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
-  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9, clv: {scope: 'returned-page', available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
+  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
   assert.equal(ledger.selections[0].latestResult.status, 'won');
   assert.equal(listBacktestRuns(db, {sport: 'basketball', season: '2026/27'}).length, 1);
   db.close();
@@ -135,7 +135,7 @@ test('aggregates ledger totals across the full match set while limiting returned
   appendSelectionResult(db, {selectionId: first.id, status: 'won', actualValue: 24, profit: 1.8, payload: {stake: 2}, gradedAt: '2026-12-18T06:00:00.000Z'});
   const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
   assert.equal(ledger.selections.length, 1);
-  assert.deepEqual(ledger.totals, {selections: 2, graded: 1, pending: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 2, profit: 1.8, roi: 0.9, clv: {scope: 'returned-page', available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
+  assert.deepEqual(ledger.totals, {selections: 2, graded: 1, pending: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 2, profit: 1.8, roi: 0.9});
   db.close();
 });
 
@@ -206,9 +206,9 @@ test('reports pre-tip closing-line value alongside recorded selection ROI', () =
   const pointsSelection = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 2}).selections.find(selection => selection.market === 'points');
   assert.equal(pointsSelection.clv.available, true);
   assert.equal(pointsSelection.clv.favorable, true);
-  assert.equal(ledger.totals.clv.scope, 'returned-page');
-  assert.equal(ledger.totals.clv.available, 1);
-  assert.equal(ledger.totals.clv.favorableRate, ledger.selections[0].clv.favorable ? 1 : 0);
-  assert.equal(ledger.totals.clv.averageLineValue, ledger.selections[0].clv.lineValue);
+  assert.equal(ledger.clv.scope, 'returned-page');
+  assert.equal(ledger.clv.available, 1);
+  assert.equal(ledger.clv.favorableRate, ledger.selections[0].clv.favorable ? 1 : 0);
+  assert.equal(ledger.clv.averageLineValue, ledger.selections[0].clv.lineValue);
   db.close();
 });

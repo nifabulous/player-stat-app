@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
-const {marketLineHistory, closingLineValue} = require('./market-history');
+const {closingLineValue} = require('./market-history');
 
 function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
@@ -64,13 +64,27 @@ function mapSelection(row) {
   };
 }
 
-function selectionClv(db, selection) {
-  if (!selection.provider || selection.provider === 'unknown') return {available: false, lineValue: null, priceValue: null, favorable: null};
-  const history = marketLineHistory(db, {
-    gameId: selection.gameId, playerId: selection.playerId, scope: 'player', market: selection.market,
-    provider: selection.provider, scheduledAt: selection.scheduledAt,
-  });
-  return closingLineValue({recommendation: selection, closing: history.closing});
+function selectionClvBatch(db, selections) {
+  const groups = new Map();
+  for (const selection of selections) {
+    if (!selection.provider || selection.provider === 'unknown') continue;
+    const key = [selection.gameId, selection.playerId || '', selection.market, selection.provider, selection.scheduledAt].join('|');
+    groups.set(key, selection);
+  }
+  if (!groups.size) return new Map();
+  const clauses = [...groups.values()].map(() => '(ml.game_id = ? AND ml.player_id IS ? AND ml.market = ? AND ml.provider = ? AND ml.captured_at <= ?)').join(' OR ');
+  const params = [...groups.values()].flatMap(selection => [selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]);
+  const rows = db.prepare(`SELECT ml.game_id AS gameId, ml.player_id AS playerId, ml.market, ml.provider, ml.captured_at AS capturedAt,
+      ml.line, ml.over_odds AS overOdds, ml.under_odds AS underOdds
+    FROM market_lines ml WHERE ${clauses} ORDER BY ml.captured_at ASC, ml.id ASC`).all(...params);
+  const closingByGroup = new Map();
+  for (const row of rows) closingByGroup.set([row.gameId, row.playerId || '', row.market, row.provider, [...groups.values()].find(selection => selection.gameId === row.gameId && (selection.playerId || '') === (row.playerId || '') && selection.market === row.market && selection.provider === row.provider)?.scheduledAt || ''].join('|'), row);
+  const result = new Map();
+  for (const selection of selections) {
+    const key = [selection.gameId, selection.playerId || '', selection.market, selection.provider, selection.scheduledAt].join('|');
+    result.set(selection.id, closingLineValue({recommendation: selection, closing: closingByGroup.get(key)}));
+  }
+  return result;
 }
 
 function clvSummaryFromSelections(selections) {
@@ -161,7 +175,9 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       profit: row.profit, gradedAt: row.gradedAt, source: row.resultSource, notes: row.resultNotes,
       payload: json(row.resultPayloadJson, {}),
     } : null,
-  })).map(selection => ({...selection, clv: selectionClv(db, selection)}));
+  }));
+  const clvBySelection = selectionClvBatch(db, selections);
+  selections.forEach(selection => { selection.clv = clvBySelection.get(selection.id) || {available: false, lineValue: null, priceValue: null, favorable: null}; });
   const clv = clvSummaryFromSelections(selections);
   const totals = {
     selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
@@ -170,8 +186,7 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     profit: Math.round(Number(totalsRow.profit || 0) * 100) / 100, roi: null,
   };
   totals.roi = totals.stake ? Math.round((totals.profit / totals.stake) * 100) / 100 : null;
-  totals.clv = clv;
-  return {totals, selections};
+  return {totals, clv, selections};
 }
 
 function listBacktestRuns(db, {sport = 'basketball', season = '2026/27', limit = 50} = {}) {
