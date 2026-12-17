@@ -276,6 +276,7 @@ test('joins only pre-cutoff player markets and calculates model edge', () => {
   assert.notEqual(forecast.featureSnapshot.markets.points.over.edge, null);
   assert.ok(Array.isArray(forecast.recommendedMarkets));
   assert.ok(forecast.recommendedMarkets.some(selection => selection.market === 'points'));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM prediction_selections WHERE prediction_id = ?').get(forecast.id).n, 2);
   db.close();
 });
 

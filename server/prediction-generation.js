@@ -16,6 +16,7 @@ const {utcBoundsForLocalDate} = require('./prediction-schedule');
 const {buildTeamStrengthMap, buildMatchupContext} = require('./team-context');
 const {buildResidualCalibration} = require('./prediction-calibration');
 const {RECOMMENDATION_MIN_PLAY_PROBABILITY, recentParticipation, zeroHeavyRecentLog, recommendationGuard} = require('./prediction-participation');
+const {recordPredictionSelections} = require('./prediction-selections');
 
 function upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds = null, targetDate = null, timeZone = 'Africa/Lagos'}) {
   const ids = Array.isArray(affectedGameIds) ? [...new Set(affectedGameIds.filter(Boolean))] : [];
@@ -533,6 +534,7 @@ function generatePredictions(db, {
     (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const predictions = [];
+  const selections = [];
   db.exec('BEGIN IMMEDIATE');
   try {
     runInsert.run(run.id, sport, season, MODEL_NAME, MODEL_VERSION, horizon, now, cutoffAt, JSON.stringify(config), cycleKey || null);
@@ -565,10 +567,24 @@ function generatePredictions(db, {
         const id = crypto.randomUUID();
         insertPrediction.run(id, run.id, game.gameId, player.playerId, now, cutoffAt,
           JSON.stringify(forecast.featureSnapshot), JSON.stringify(forecast.minutes), JSON.stringify(forecast.production), JSON.stringify(forecast.probabilities));
+        for (const recommendation of forecast.recommendedMarkets || []) {
+          const comparison = forecast.featureSnapshot.markets?.[recommendation.market];
+          const options = [comparison, ...(Array.isArray(comparison?.alternatives) ? comparison.alternatives : [])].filter(Boolean);
+          const quote = options.find(option => Number(option.line) === Number(recommendation.line)) || comparison || {};
+          selections.push({
+            predictionId: id, runId: run.id, gameId: game.gameId, playerId: player.playerId,
+            provider: quote.provider || 'unknown', quoteCapturedAt: quote.capturedAt || now,
+            market: recommendation.market, side: recommendation.side, line: recommendation.line,
+            odds: recommendation.odds, modelProbability: recommendation.modelProbability,
+            edge: recommendation.edge, expectedValue: recommendation.expectedValue,
+            snapshot: {recommendation, quote},
+          });
+        }
         predictions.push({id, runId: run.id, gameId: game.gameId, scheduledAt: game.scheduledAt, playerId: player.playerId, playerName: player.playerName,
           team: {id: side.teamId, name: side.teamName}, opponent: {id: side.opponentId, name: side.opponentName}, ...forecast, actual: null, actualRecordedAt: null});
       }
     }
+    recordPredictionSelections(db, {selections, createdAt: now});
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
