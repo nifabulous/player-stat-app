@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
+const {closingLineValue} = require('./market-history');
 
 function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
@@ -60,6 +61,53 @@ function mapSelection(row) {
     expectedValue: row.expectedValue,
     snapshot: json(row.snapshotJson, {}),
     createdAt: row.createdAt,
+  };
+}
+
+function selectionClvBatch(db, selections) {
+  const queryGroups = new Map();
+  for (const selection of selections) {
+    if (!selection.provider || selection.provider === 'unknown') continue;
+    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
+    queryGroups.set(`${groupKey}\u001f${selection.scheduledAt}`, selection);
+  }
+  if (!queryGroups.size) return new Map();
+  const clauses = [...queryGroups.values()].map(() => '(ml.game_id = ? AND ml.player_id IS ? AND ml.market = ? AND ml.provider = ? AND ml.captured_at <= ?)').join(' OR ');
+  const params = [...queryGroups.values()].flatMap(selection => [selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]);
+  const rows = db.prepare(`SELECT ml.game_id AS gameId, ml.player_id AS playerId, ml.market, ml.provider, ml.captured_at AS capturedAt,
+      ml.line, ml.over_odds AS overOdds, ml.under_odds AS underOdds, ml.id
+    FROM market_lines ml WHERE ${clauses} ORDER BY ml.captured_at ASC, ml.id ASC`).all(...params);
+  const rowsByGroup = new Map();
+  for (const row of rows) {
+    const groupKey = [row.gameId, row.playerId || '', row.market, row.provider].join('\u001f');
+    const groupRows = rowsByGroup.get(groupKey) || [];
+    groupRows.push(row);
+    rowsByGroup.set(groupKey, groupRows);
+  }
+  const result = new Map();
+  for (const selection of selections) {
+    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
+    const cutoff = Date.parse(selection.scheduledAt);
+    const closing = (rowsByGroup.get(groupKey) || []).reduce((latest, row) => {
+      const capturedAt = Date.parse(row.capturedAt);
+      if (!Number.isFinite(cutoff) || !Number.isFinite(capturedAt) || capturedAt > cutoff) return latest;
+      if (!latest) return row;
+      const latestCapturedAt = Date.parse(latest.capturedAt);
+      return capturedAt > latestCapturedAt || (capturedAt === latestCapturedAt && row.id > latest.id) ? row : latest;
+    }, null);
+    result.set(selection.id, closingLineValue({recommendation: selection, closing}));
+  }
+  return result;
+}
+
+function clvSummaryFromSelections(selections) {
+  const available = selections.map(selection => selection.clv).filter(value => value?.available);
+  return {
+    scope: 'returned-page',
+    available: available.length,
+    favorableRate: available.length ? Math.round(available.filter(value => value.favorable).length / available.length * 100) / 100 : null,
+    averageLineValue: available.length ? Math.round(available.reduce((sum, value) => sum + (value.lineValue || 0), 0) / available.length * 100) / 100 : null,
+    averagePriceValue: available.length ? Math.round(available.reduce((sum, value) => sum + (value.priceValue || 0), 0) / available.length * 100) / 100 : null,
   };
 }
 
@@ -141,6 +189,9 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       payload: json(row.resultPayloadJson, {}),
     } : null,
   }));
+  const clvBySelection = selectionClvBatch(db, selections);
+  selections.forEach(selection => { selection.clv = clvBySelection.get(selection.id) || {available: false, lineValue: null, priceValue: null, favorable: null}; });
+  const clv = clvSummaryFromSelections(selections);
   const totals = {
     selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
     wins: Number(totalsRow.wins || 0), losses: Number(totalsRow.losses || 0), pushes: Number(totalsRow.pushes || 0),
@@ -148,7 +199,7 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     profit: Math.round(Number(totalsRow.profit || 0) * 100) / 100, roi: null,
   };
   totals.roi = totals.stake ? Math.round((totals.profit / totals.stake) * 100) / 100 : null;
-  return {totals, selections};
+  return {totals, clv, selections};
 }
 
 function listBacktestRuns(db, {sport = 'basketball', season = '2026/27', limit = 50} = {}) {
@@ -210,4 +261,5 @@ module.exports = {
   listSelectionResults,
   createBacktestRun,
   completeBacktestRun,
+  selectionClvBatch,
 };
