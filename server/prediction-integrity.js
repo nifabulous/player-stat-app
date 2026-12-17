@@ -35,7 +35,10 @@ function expectedSelections(db, runId) {
 
 function integrityFindings(report) {
   const findings = [];
-  if (report.recommendations !== report.ledgerSelections) {
+  if (report.run.status !== 'succeeded') {
+    findings.push({code: 'RUN_NOT_SUCCESSFUL', severity: 'critical', status: report.run.status, action: 'retry_prediction_run'});
+  }
+  if (report.missingSelectionCount > 0 || report.recommendations !== report.ledgerSelections) {
     findings.push({code: 'LEDGER_COVERAGE_MISMATCH', severity: 'critical', expected: report.recommendations, recorded: report.ledgerSelections, action: 'investigate_persistence'});
   }
   if (report.staleQuotes.count) findings.push({code: 'POST_CUTOFF_QUOTE', severity: 'high', count: report.staleQuotes.count, action: 'exclude_selection'});
@@ -49,7 +52,8 @@ function runRow(db, row, {detailLimit = 100} = {}) {
   const expected = expectedSelections(db, row.id);
   const recorded = db.prepare('SELECT id, selection_key AS selectionKey FROM prediction_selections WHERE run_id = ? ORDER BY id').all(row.id);
   const recordedKeys = new Set(recorded.map(item => item.selectionKey));
-  const missingSelections = expected.filter(item => !recordedKeys.has(item.selectionKey)).slice(0, detailLimit)
+  const missing = expected.filter(item => !recordedKeys.has(item.selectionKey));
+  const missingSelections = missing.slice(0, detailLimit)
     .map(item => ({predictionId: item.predictionId, gameId: item.gameId, playerId: item.playerId, market: item.market, side: item.side, line: item.line, odds: item.odds, selectionKey: item.selectionKey}));
   const staleRows = db.prepare(`SELECT s.id AS selectionId, s.quote_captured_at AS quoteCapturedAt,
       r.cutoff_at AS cutoffAt, g.scheduled_at AS scheduledAt
@@ -67,10 +71,11 @@ function runRow(db, row, {detailLimit = 100} = {}) {
       AND NOT EXISTS (SELECT 1 FROM prediction_selection_results r WHERE r.selection_id = s.id)
     ORDER BY s.id LIMIT ?`).all(row.id, detailLimit);
   const report = {
-    run: {id: row.id, modelName: row.modelName, modelVersion: row.modelVersion, generatedAt: row.generatedAt, cutoffAt: row.cutoffAt},
+    run: {id: row.id, modelName: row.modelName, modelVersion: row.modelVersion, status: row.status, generatedAt: row.generatedAt, cutoffAt: row.cutoffAt},
     forecasts: db.prepare('SELECT COUNT(*) AS n FROM player_predictions WHERE run_id = ?').get(row.id).n,
     recommendations: expected.length,
     ledgerSelections: recorded.length,
+    missingSelectionCount: missing.length,
     missingSelections,
     staleQuotes: {count: staleRows.length, rows: staleRows},
     duplicateSelectionKeys: {count: duplicateRows.length, rows: duplicateRows},
@@ -85,7 +90,7 @@ function runRow(db, row, {detailLimit = 100} = {}) {
 function auditPredictionIntegrity(db, {sport = 'basketball', season = '2026/27', runId = null, detailLimit = 100} = {}) {
   const runClause = runId ? ' AND id = ?' : '';
   const row = db.prepare(`SELECT id, model_name AS modelName, model_version AS modelVersion,
-      generated_at AS generatedAt, cutoff_at AS cutoffAt
+      generated_at AS generatedAt, cutoff_at AS cutoffAt, status
     FROM prediction_runs WHERE sport = ? AND season = ?${runClause}
     ORDER BY generated_at DESC, id DESC LIMIT 1`).get(...(runId ? [sport, season, runId] : [sport, season]));
   if (!row) return {sport, season, run: null, forecasts: 0, recommendations: 0, ledgerSelections: 0, missingSelections: [], staleQuotes: {count: 0, rows: []}, duplicateSelectionKeys: {count: 0, rows: []}, unresolvedPlayers: {count: 0, rows: []}, pendingSettlements: {count: 0, rows: []}, findings: [{code: 'NO_PREDICTION_RUN', severity: 'critical', action: 'generate_predictions'}], publicationAllowed: false};

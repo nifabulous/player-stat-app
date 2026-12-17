@@ -65,6 +65,29 @@ test('passes the integrity gate when every recommendation is recorded', () => {
   db.close();
 });
 
+test('blocks publication when counts match but selection identities differ', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  recordPredictionSelections(db, {selections: [{...selection(), line: 21.5, odds: 2}], createdAt: '2026-12-17T21:39:22.000Z'});
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run'});
+  assert.equal(report.recommendations, 1);
+  assert.equal(report.ledgerSelections, 1);
+  assert.equal(report.publicationAllowed, false);
+  assert.equal(report.missingSelections.length, 1);
+  assert.equal(report.findings[0].code, 'LEDGER_COVERAGE_MISMATCH');
+  db.close();
+});
+
+test('fails closed when the selected prediction run did not succeed', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  db.prepare("UPDATE prediction_runs SET status = 'failed' WHERE id = 'integrity-run'").run();
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run'});
+  assert.equal(report.publicationAllowed, false);
+  assert.ok(report.findings.some(finding => finding.code === 'RUN_NOT_SUCCESSFUL'));
+  db.close();
+});
+
 test('flags a recorded quote that is after the prediction cutoff', () => {
   const db = openDb(':memory:');
   seedIntegrity(db);
