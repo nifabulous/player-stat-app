@@ -202,7 +202,8 @@ async function runPregameCycle({
   if (normalizedCaptureWindow) args.captureWindow = normalizedCaptureWindow;
   const stake = await invokeOptional('stake', stakeRunner, {db, env, args, fetchImpl, now}, base.warnings);
   const odds = await invokeOptional('odds-api', oddsRunner || (env.PSL_ODDS_API_KEY ? runOddsImport : null), {db, env, args, fetchImpl, now}, base.warnings);
-  const importedRows = Number(stake?.rows || 0) + Number(odds?.rows || 0);
+  const playerRows = result => Number.isFinite(Number(result?.playerRows)) ? Number(result.playerRows) : Number(result?.rows || 0);
+  const importedRows = playerRows(stake) + playerRows(odds);
   const missingPlayerLines = !dryRun && importedRows <= 0;
   if (missingPlayerLines) {
     base.warnings.push({stage: 'player-prices', code: 'missing-player-lines', message: 'Stake/odds capture imported no player lines; predictions were not regenerated'});

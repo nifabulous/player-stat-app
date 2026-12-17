@@ -141,6 +141,7 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
   return {status: args.dryRun ? 'dry-run' : 'succeeded', provider: normalized.provider, season, date: args.date || null,
     captureWindow, capturedAt: normalized.capturedAt,
     requests: meta.requests, cacheHits: meta.cacheHits, matched: normalized.matched, skipped: normalized.skipped, rows: normalized.rows.length,
+    playerRows: normalized.rows.filter(row => row.scope === 'player').length,
     skippedRows: normalized.skippedRows, unresolvedPlayers: normalized.unresolvedPlayers,
     rateLimitRemaining: meta.remaining};
 }

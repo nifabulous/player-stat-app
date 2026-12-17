@@ -47,6 +47,7 @@ test('Stake importer stores normalized lines while keeping secrets out of its su
     ok: true, status: 200, headers: new Headers({'x-ratelimit-remaining': '1'}), json: async () => responses.shift() || body,
   })});
   assert.equal(result.rows, 2);
+  assert.equal(result.playerRows, 0);
   assert.equal(result.rateLimitRemaining, 1);
   assert.equal(result.captureWindow, 't1');
   assert.equal(Object.prototype.hasOwnProperty.call(result, 'apiKey'), false);
