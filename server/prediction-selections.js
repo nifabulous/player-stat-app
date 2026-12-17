@@ -30,7 +30,7 @@ function normalizeSelection(selection, createdAt) {
     expectedValue: finite(selection.expectedValue),
   };
   if (!normalized.predictionId || !normalized.runId || !normalized.gameId || !normalized.market) throw new Error('selection prediction, run, game, and market are required');
-  if (!['over', 'under', 'home', 'away', 'draw', 'yes', 'no'].includes(normalized.side)) throw new Error('selection side is invalid');
+  if (!['over', 'under'].includes(normalized.side)) throw new Error('selection side is invalid');
   if (normalized.line === null || normalized.odds === null || normalized.odds <= 1) throw new Error('selection line and odds are required');
   return {
     ...normalized,

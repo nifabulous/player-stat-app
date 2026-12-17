@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS prediction_selections (
   provider TEXT NOT NULL,
   quote_captured_at TEXT NOT NULL,
   market TEXT NOT NULL,
-  side TEXT NOT NULL CHECK (side IN ('over', 'under', 'home', 'away', 'draw', 'yes', 'no')),
+  side TEXT NOT NULL CHECK (side IN ('over', 'under')),
   line REAL NOT NULL,
   odds REAL NOT NULL CHECK (odds > 1),
   model_probability REAL CHECK (model_probability IS NULL OR (model_probability >= 0 AND model_probability <= 1)),

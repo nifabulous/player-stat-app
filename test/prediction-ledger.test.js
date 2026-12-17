@@ -62,6 +62,16 @@ test('records an immutable recommended selection idempotently', () => {
   db.close();
 });
 
+test('rejects selection sides that the deterministic player-prop grader cannot grade', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  assert.throws(
+    () => recordPredictionSelections(db, {selections: [{...selection(), side: 'home'}], createdAt: '2026-12-16T20:01:00.000Z'}),
+    /selection side is invalid/,
+  );
+  db.close();
+});
+
 test('appends selection result revisions without overwriting prior grades', () => {
   const db = openDb(':memory:');
   seedPrediction(db);
