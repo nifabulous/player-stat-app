@@ -79,7 +79,7 @@ test('does not grade an unsettled selection as void', () => {
 test('appends selection result revisions without overwriting prior grades', () => {
   const db = openDb(':memory:');
   seedPrediction(db);
-  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:01:00.000Z'});
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
   const selected = listPredictionSelections(db)[0];
   const first = appendSelectionResult(db, {selectionId: selected.id, status: 'won', actualValue: 24, gradedAt: '2026-12-18T06:00:00.000Z'});
   const second = appendSelectionResult(db, {selectionId: selected.id, status: 'void', actualValue: null, gradedAt: '2026-12-18T07:00:00.000Z'});
@@ -110,7 +110,7 @@ test('grades recorded selections deterministically and reports flat-stake ROI', 
   seedPrediction(db);
   db.prepare('UPDATE player_predictions SET actual_json = ?, actual_recorded_at = ? WHERE id = ?')
     .run(JSON.stringify({played: true, status: 'played', points: 24}), '2026-12-18T06:00:00.000Z', 'ledger-prediction');
-  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:01:00.000Z'});
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
   const result = runSelectionBacktest(db, {
     id: 'backtest-selection-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
     startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
@@ -131,6 +131,23 @@ test('excludes selections created or quoted after tipoff from historical backtes
   });
   const result = runSelectionBacktest(db, {
     id: 'backtest-postgame-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
+  });
+  assert.equal(result.summary.selections, 0);
+  db.close();
+});
+
+test('excludes a quote captured after the prediction cutoff even when it precedes tipoff', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {
+    selections: [{...selection(), quoteCapturedAt: '2026-12-16T22:00:00.000Z'}],
+    createdAt: '2026-12-16T22:00:00.000Z',
+  });
+  const result = runSelectionBacktest(db, {
+    id: 'backtest-late-quote-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
     startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
   });
   assert.equal(result.summary.selections, 0);
