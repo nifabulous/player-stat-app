@@ -73,17 +73,8 @@ function selectionClv(db, selection) {
   return closingLineValue({recommendation: selection, closing: history.closing});
 }
 
-function ledgerClvSummary(db, {sport, season, runId = null, status = 'all', limit = 500} = {}) {
-  const clauses = ['pr.sport = ?', 'pr.season = ?'];
-  const params = [sport, season];
-  if (runId) { clauses.push('s.run_id = ?'); params.push(runId); }
-  if (status === 'pending') clauses.push('NOT EXISTS (SELECT 1 FROM prediction_selection_results r WHERE r.selection_id = s.id)');
-  if (status === 'graded') clauses.push('EXISTS (SELECT 1 FROM prediction_selection_results r WHERE r.selection_id = s.id)');
-  const query = `SELECT s.game_id AS gameId, s.player_id AS playerId, s.provider, s.market, s.side, s.line, s.odds,
-      g.scheduled_at AS scheduledAt FROM prediction_selections s JOIN prediction_runs pr ON pr.id = s.run_id
-      JOIN games g ON g.id = s.game_id WHERE ${clauses.join(' AND ')} ORDER BY s.id LIMIT ?`;
-  const values = db.prepare(query).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500))).map(row => selectionClv(db, row));
-  const available = values.filter(value => value.available);
+function clvSummaryFromSelections(selections) {
+  const available = selections.map(selection => selection.clv).filter(value => value?.available);
   return {
     scope: 'returned-page',
     available: available.length,
@@ -171,7 +162,7 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       payload: json(row.resultPayloadJson, {}),
     } : null,
   })).map(selection => ({...selection, clv: selectionClv(db, selection)}));
-  const clv = ledgerClvSummary(db, {sport, season, runId, status, limit});
+  const clv = clvSummaryFromSelections(selections);
   const totals = {
     selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
     wins: Number(totalsRow.wins || 0), losses: Number(totalsRow.losses || 0), pushes: Number(totalsRow.pushes || 0),
