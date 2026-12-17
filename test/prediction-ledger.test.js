@@ -194,14 +194,20 @@ test('reports pre-tip closing-line value alongside recorded selection ROI', () =
   });
   importMarketLines(db, {
     provider: 'fixture', capturedAt: '2026-12-16T23:00:00.000Z', now: '2026-12-16T23:01:00.000Z',
-    rows: [{gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', line: 19.5, overOdds: 1.8, underOdds: 2}],
+    rows: [
+      {gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', line: 19.5, overOdds: 1.8, underOdds: 2},
+      {gameId: 'ledger-game', playerId: 'ledger-player', market: 'rebounds', line: 9.5, overOdds: 2.2, underOdds: 1.7},
+    ],
   });
-  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [{...selection(), provider: 'fixture'}]});
-  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
-  assert.equal(ledger.selections[0].clv.available, true);
-  assert.equal(ledger.selections[0].clv.favorable, true);
-  assert.equal(ledger.totals.clv.available, 1);
-  assert.equal(ledger.totals.clv.favorableRate, 1);
-  assert.equal(ledger.totals.clv.averageLineValue, 1);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
+    {...selection(), provider: 'fixture'}, {...selection(), provider: 'fixture', market: 'rebounds', line: 8.5, odds: 2.1},
+  ]});
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
+  const pointsSelection = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 2}).selections.find(selection => selection.market === 'points');
+  assert.equal(pointsSelection.clv.available, true);
+  assert.equal(pointsSelection.clv.favorable, true);
+  assert.equal(ledger.totals.clv.available, 2);
+  assert.equal(ledger.totals.clv.favorableRate, 0.5);
+  assert.equal(ledger.totals.clv.averageLineValue, 0);
   db.close();
 });
