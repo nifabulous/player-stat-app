@@ -32,7 +32,11 @@ function runSelectionBacktest(db, {
     JOIN player_predictions pp ON pp.id = s.prediction_id
     JOIN prediction_runs pr ON pr.id = s.run_id
     JOIN games g ON g.id = s.game_id
-    WHERE ${clauses.join(' AND ')} ORDER BY s.created_at ASC, s.id ASC`).all(...params);
+    WHERE ${clauses.join(' AND ')}
+      AND pp.cutoff_at < g.scheduled_at
+      AND s.created_at < g.scheduled_at
+      AND s.quote_captured_at < g.scheduled_at
+    ORDER BY s.created_at ASC, s.id ASC`).all(...params);
   const summary = {selections: 0, wins: 0, losses: 0, pushes: 0, voids: 0, stake: 0, profit: 0, roi: null};
   for (const row of rows) {
     const grade = gradeSelection(row, parseJson(row.actualJson, null));

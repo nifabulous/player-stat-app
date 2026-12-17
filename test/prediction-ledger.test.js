@@ -119,3 +119,20 @@ test('grades recorded selections deterministically and reports flat-stake ROI', 
   assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id})[0].source, 'backtest:backtest-selection-1');
   db.close();
 });
+
+test('excludes selections created or quoted after tipoff from historical backtests', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {
+    selections: [{...selection(), quoteCapturedAt: '2026-12-17T01:00:00.000Z'}],
+    createdAt: '2026-12-17T01:00:00.000Z',
+  });
+  const result = runSelectionBacktest(db, {
+    id: 'backtest-postgame-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
+  });
+  assert.equal(result.summary.selections, 0);
+  db.close();
+});
