@@ -94,6 +94,7 @@ function ledgerClvSummary(db, {sport, season, runId = null, status = 'all'} = {}
   }
   const available = values.filter(value => value.available);
   return {
+    scope: 'full-filtered-ledger',
     available: available.length,
     favorableRate: available.length ? Math.round(available.filter(value => value.favorable).length / available.length * 100) / 100 : null,
     averageLineValue: available.length ? Math.round(available.reduce((sum, value) => sum + (value.lineValue || 0), 0) / available.length * 100) / 100 : null,
