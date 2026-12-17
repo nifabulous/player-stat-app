@@ -150,6 +150,25 @@ test('imports Stake games[].players exports with Sports Betting title format nat
   database.close();
 });
 
+test('imports the flattened Stake SGM export shape with players[].props', () => {
+  const [match] = stakeMatchesFromPayload({
+    capturedAt: '2026-12-17T21:39:22.715Z',
+    games: [{
+      title: 'Basketball - NBA: Philadelphia 76ers - Dallas Mavericks | Sports Betting',
+      url: 'https://stake.com/sports/basketball/usa/nba/1797552000000-philadelphia-76ers-dallas-mavericks/sgm',
+      scheduled: '2026-12-18T00:00:00.000Z',
+      players: [{player: 'VJ Edgecombe', props: [{
+        market: 'Points', line: 20.5, last5: [18, 21, 16, 24, 19],
+        over: {odds: 1.8, suspended: false}, under: {odds: 2, suspended: false},
+      }]}],
+    }],
+  });
+  assert.equal(match.startsAt, '2026-12-18T00:00:00.000Z');
+  assert.deepEqual(match.offers, [{market: 'Points', playerName: 'VJ Edgecombe', line: 20.5, selections: [
+    {side: 'Over', odds: 1.8, line: 20.5}, {side: 'Under', odds: 2, line: 20.5},
+  ]}]);
+});
+
 test('import-stake --file stores SGM props at the capture time and a repeat import adds nothing', async () => {
   const database = db();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stake-sgm-'));
