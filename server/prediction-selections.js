@@ -100,24 +100,38 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
   const clauses = ['pr.sport = ?', 'pr.season = ?'];
   const params = [sport, season];
   if (runId) { clauses.push('s.run_id = ?'); params.push(runId); }
-  const rows = db.prepare(`WITH latest_results AS (
+  const statusClause = status === 'pending' ? 'lr.revision IS NULL' : status === 'graded' ? 'lr.revision IS NOT NULL' : '1 = 1';
+  const scopedCte = `WITH scoped_selections AS (
+      SELECT s.id, s.selection_key AS selectionKey, s.prediction_id AS predictionId, s.run_id AS runId,
+        s.game_id AS gameId, s.player_id AS playerId, s.provider, s.quote_captured_at AS quoteCapturedAt,
+        s.market, s.side, s.line, s.odds, s.model_probability AS modelProbability, s.edge,
+        s.expected_value AS expectedValue, s.snapshot_json AS snapshotJson, s.created_at AS createdAt,
+        g.scheduled_at AS scheduledAt, pr.model_name AS modelName, pr.model_version AS modelVersion
+      FROM prediction_selections s JOIN prediction_runs pr ON pr.id = s.run_id JOIN games g ON g.id = s.game_id
+      WHERE ${clauses.join(' AND ')}
+    ), latest_results AS (
       SELECT r.*, ROW_NUMBER() OVER (PARTITION BY r.selection_id ORDER BY r.revision DESC) AS resultRank
-      FROM prediction_selection_results r
-    )
-    SELECT s.id, s.selection_key AS selectionKey, s.prediction_id AS predictionId, s.run_id AS runId,
-      s.game_id AS gameId, s.player_id AS playerId, s.provider, s.quote_captured_at AS quoteCapturedAt,
-      s.market, s.side, s.line, s.odds, s.model_probability AS modelProbability, s.edge,
-      s.expected_value AS expectedValue, s.snapshot_json AS snapshotJson, s.created_at AS createdAt,
-      lr.revision, lr.status AS resultStatus, lr.actual_value AS actualValue, lr.payout, lr.profit,
-      lr.graded_at AS gradedAt, lr.source AS resultSource, lr.notes AS resultNotes, lr.payload_json AS resultPayloadJson,
-      g.scheduled_at AS scheduledAt, pr.model_name AS modelName, pr.model_version AS modelVersion
-    FROM prediction_selections s
-    JOIN prediction_runs pr ON pr.id = s.run_id
-    JOIN games g ON g.id = s.game_id
-    LEFT JOIN latest_results lr ON lr.selection_id = s.id AND lr.resultRank = 1
-    WHERE ${clauses.join(' AND ')}
-    ORDER BY g.scheduled_at ASC, s.created_at ASC, s.id ASC`).all(...params);
-  const allSelections = rows.map(row => ({
+      FROM prediction_selection_results r JOIN scoped_selections ss ON ss.id = r.selection_id
+    )`;
+  const totalsRow = db.prepare(`${scopedCte}
+    SELECT COUNT(*) AS selections,
+      SUM(CASE WHEN lr.revision IS NULL THEN 0 ELSE 1 END) AS graded,
+      SUM(CASE WHEN lr.revision IS NULL THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN lr.status = 'won' THEN 1 ELSE 0 END) AS wins,
+      SUM(CASE WHEN lr.status = 'lost' THEN 1 ELSE 0 END) AS losses,
+      SUM(CASE WHEN lr.status = 'push' THEN 1 ELSE 0 END) AS pushes,
+      SUM(CASE WHEN lr.status = 'void' THEN 1 ELSE 0 END) AS voids,
+      COALESCE(SUM(CASE WHEN lr.revision IS NULL THEN 0 ELSE COALESCE(lr.profit, 0) END), 0) AS profit,
+      COALESCE(SUM(CASE WHEN lr.revision IS NULL OR lr.status = 'void' THEN 0 ELSE COALESCE(json_extract(lr.payload_json, '$.stake'), 1) END), 0) AS stake
+    FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
+    WHERE ${statusClause}`).get(...params);
+  const rows = db.prepare(`${scopedCte}
+    SELECT ss.*, lr.revision, lr.status AS resultStatus, lr.actual_value AS actualValue, lr.payout, lr.profit,
+      lr.graded_at AS gradedAt, lr.source AS resultSource, lr.notes AS resultNotes, lr.payload_json AS resultPayloadJson
+    FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
+    WHERE ${statusClause}
+    ORDER BY ss.scheduledAt ASC, ss.createdAt ASC, ss.id ASC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
+  const selections = rows.map(row => ({
     ...mapSelection(row),
     scheduledAt: row.scheduledAt,
     model: {name: row.modelName, version: row.modelVersion},
@@ -126,23 +140,15 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       profit: row.profit, gradedAt: row.gradedAt, source: row.resultSource, notes: row.resultNotes,
       payload: json(row.resultPayloadJson, {}),
     } : null,
-  })).filter(row => status === 'all'
-    || (status === 'pending' && !row.latestResult)
-    || (status === 'graded' && Boolean(row.latestResult)));
-  const totals = {selections: allSelections.length, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, stake: 0, profit: 0, roi: null};
-  for (const selection of allSelections) {
-    const result = selection.latestResult;
-    if (!result) { totals.pending++; continue; }
-    totals.graded++;
-    totals[result.status === 'won' ? 'wins' : result.status === 'lost' ? 'losses' : result.status === 'push' ? 'pushes' : 'voids']++;
-    const resultStake = finite(result.payload?.stake) ?? 1;
-    if (result.status !== 'void') totals.stake += resultStake;
-    totals.profit += finite(result.profit) || 0;
-  }
-  totals.profit = Math.round(totals.profit * 100) / 100;
-  totals.stake = Math.round(totals.stake * 100) / 100;
+  }));
+  const totals = {
+    selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
+    wins: Number(totalsRow.wins || 0), losses: Number(totalsRow.losses || 0), pushes: Number(totalsRow.pushes || 0),
+    voids: Number(totalsRow.voids || 0), stake: Math.round(Number(totalsRow.stake || 0) * 100) / 100,
+    profit: Math.round(Number(totalsRow.profit || 0) * 100) / 100, roi: null,
+  };
   totals.roi = totals.stake ? Math.round((totals.profit / totals.stake) * 100) / 100 : null;
-  return {totals, selections: allSelections.slice(0, Math.min(5000, Math.max(1, Number(limit) || 500)))};
+  return {totals, selections};
 }
 
 function listBacktestRuns(db, {sport = 'basketball', season = '2026/27', limit = 50} = {}) {
