@@ -211,6 +211,7 @@ function resetPredictionState(){
   state.predictionEvaluationAbortController?.abort();
   state.predictionEvaluationAbortController = null;
   state.predictionEvaluation = {data:null, loading:false, error:null};
+  state.predictionLedger = {data:null, loading:false, error:null};
   state.predictionTicketPlanRequestToken++;
   state.predictionTicketPlanAbortController?.abort();
   state.predictionTicketPlanAbortController = null;

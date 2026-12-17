@@ -7,6 +7,8 @@ const {openDb} = require('../server/db');
 const {
   recordPredictionSelections,
   listPredictionSelections,
+  listPredictionLedger,
+  listBacktestRuns,
   appendSelectionResult,
   listSelectionResults,
   createBacktestRun,
@@ -117,6 +119,10 @@ test('grades recorded selections deterministically and reports flat-stake ROI', 
   });
   assert.deepEqual(result.summary, {selections: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
   assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id})[0].source, 'backtest:backtest-selection-1');
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
+  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, profit: 0.9, roi: 0.9});
+  assert.equal(ledger.selections[0].latestResult.status, 'won');
+  assert.equal(listBacktestRuns(db, {sport: 'basketball', season: '2026/27'}).length, 1);
   db.close();
 });
 

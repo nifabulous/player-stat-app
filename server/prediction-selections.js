@@ -96,6 +96,60 @@ function listPredictionSelections(db, {runId = null, gameId = null, playerId = n
     ORDER BY created_at ASC, id ASC LIMIT ?`).all(...params, boundedLimit).map(mapSelection);
 }
 
+function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', runId = null, status = 'all', limit = 500} = {}) {
+  const clauses = ['pr.sport = ?', 'pr.season = ?'];
+  const params = [sport, season];
+  if (runId) { clauses.push('s.run_id = ?'); params.push(runId); }
+  const rows = db.prepare(`WITH latest_results AS (
+      SELECT r.*, ROW_NUMBER() OVER (PARTITION BY r.selection_id ORDER BY r.revision DESC) AS resultRank
+      FROM prediction_selection_results r
+    )
+    SELECT s.id, s.selection_key AS selectionKey, s.prediction_id AS predictionId, s.run_id AS runId,
+      s.game_id AS gameId, s.player_id AS playerId, s.provider, s.quote_captured_at AS quoteCapturedAt,
+      s.market, s.side, s.line, s.odds, s.model_probability AS modelProbability, s.edge,
+      s.expected_value AS expectedValue, s.snapshot_json AS snapshotJson, s.created_at AS createdAt,
+      lr.revision, lr.status AS resultStatus, lr.actual_value AS actualValue, lr.payout, lr.profit,
+      lr.graded_at AS gradedAt, lr.source AS resultSource, lr.notes AS resultNotes, lr.payload_json AS resultPayloadJson,
+      g.scheduled_at AS scheduledAt, pr.model_name AS modelName, pr.model_version AS modelVersion
+    FROM prediction_selections s
+    JOIN prediction_runs pr ON pr.id = s.run_id
+    JOIN games g ON g.id = s.game_id
+    LEFT JOIN latest_results lr ON lr.selection_id = s.id AND lr.resultRank = 1
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY g.scheduled_at ASC, s.created_at ASC, s.id ASC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
+  const selections = rows.map(row => ({
+    ...mapSelection(row),
+    scheduledAt: row.scheduledAt,
+    model: {name: row.modelName, version: row.modelVersion},
+    latestResult: row.revision ? {
+      revision: row.revision, status: row.resultStatus, actualValue: row.actualValue, payout: row.payout,
+      profit: row.profit, gradedAt: row.gradedAt, source: row.resultSource, notes: row.resultNotes,
+      payload: json(row.resultPayloadJson, {}),
+    } : null,
+  })).filter(row => status === 'all'
+    || (status === 'pending' && !row.latestResult)
+    || (status === 'graded' && Boolean(row.latestResult)));
+  const totals = {selections: selections.length, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, profit: 0, roi: null};
+  for (const selection of selections) {
+    const result = selection.latestResult;
+    if (!result) { totals.pending++; continue; }
+    totals.graded++;
+    totals[result.status === 'won' ? 'wins' : result.status === 'lost' ? 'losses' : result.status === 'push' ? 'pushes' : 'voids']++;
+    totals.profit += finite(result.profit) || 0;
+  }
+  totals.profit = Math.round(totals.profit * 100) / 100;
+  const stake = totals.wins + totals.losses + totals.pushes;
+  totals.roi = stake ? Math.round((totals.profit / stake) * 100) / 100 : null;
+  return {totals, selections};
+}
+
+function listBacktestRuns(db, {sport = 'basketball', season = '2026/27', limit = 50} = {}) {
+  return db.prepare(`SELECT id, sport, league, season, model_name AS modelName, model_version AS modelVersion,
+      status, started_at AS startedAt, completed_at AS completedAt, config_json AS configJson, summary_json AS summaryJson
+    FROM backtest_runs WHERE sport = ? AND season = ? ORDER BY started_at DESC, id DESC LIMIT ?`).all(sport, season, Math.min(500, Math.max(1, Number(limit) || 50)))
+    .map(row => ({...row, config: json(row.configJson, {}), summary: json(row.summaryJson, null)}));
+}
+
 function appendSelectionResult(db, {selectionId: id, status, actualValue = null, payout = null, profit = null, gradedAt = new Date().toISOString(), source = null, notes = null, payload = {}} = {}) {
   if (!id || !db.prepare('SELECT 1 AS found FROM prediction_selections WHERE id = ?').get(id)) throw new Error('selection does not exist');
   if (!['won', 'lost', 'push', 'void'].includes(status)) throw new Error('selection result status is invalid');
@@ -142,6 +196,8 @@ function completeBacktestRun(db, {id, status = 'succeeded', completedAt = new Da
 module.exports = {
   recordPredictionSelections,
   listPredictionSelections,
+  listPredictionLedger,
+  listBacktestRuns,
   appendSelectionResult,
   listSelectionResults,
   createBacktestRun,

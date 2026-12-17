@@ -276,7 +276,7 @@ test('serves the app-owned select and date-range controls as JavaScript', () => 
 test('serves focused browser modules instead of one application script', () => withServer(seeded, async base => {
   const page = await (await fetch(`${base}/`)).text();
   const eagerModules = ['core', 'views', 'module-loader', 'runtime', 'bootstrap'];
-  const lazyModules = ['history', 'prediction-core', 'prediction-panels', 'football-predictions', 'profile', 'match'];
+  const lazyModules = ['history', 'prediction-core', 'prediction-ledger', 'prediction-panels', 'football-predictions', 'profile', 'match'];
   for (const name of eagerModules) {
     assert.match(page, new RegExp(`<script src="/app/${name}\\.js\\?v=[^"]+" defer><\\/script>`));
     const response = await fetch(`${base}/app/${name}.js`);
@@ -702,6 +702,9 @@ test('the predictions view exposes sortable column controls', () => withServer(s
 test('the predictions view exposes performance evaluation hooks', () => withServer(seeded, async base => {
   const text = await pageSource(base);
   assert.match(text, /predictionEvaluation/);
+  assert.match(text, /Selection ledger/);
+  assert.match(text, /\/api\/predictions\/ledger/);
+  assert.match(text, /ROI/);
   assert.match(text, /loadPredictionEvaluation/);
   assert.match(text, /Prediction performance/);
   assert.match(text, /confidence calibration/i);
@@ -1077,6 +1080,9 @@ test('GET /api/predictions/evaluation returns metric and calibration scaffolding
   assert.equal((await fetch(`${base}/api/predictions/evaluation?status=bad`)).status, 400);
   assert.equal((await fetch(`${base}/api/predictions/evaluation?from=2026-99-99`)).status, 400);
   assert.equal((await fetch(`${base}/api/predictions/evaluation?confidenceBand=bad`)).status, 400);
+  const ledger = await (await fetch(`${base}/api/predictions/ledger?sport=basketball&season=2026/27`)).json();
+  assert.deepEqual(ledger.totals, {selections: 0, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, profit: 0, roi: null});
+  assert.deepEqual(ledger.selections, []);
 }));
 
 test('GET /api/predictions/health returns an honest model-health contract', () => withServer(canonicalApiFixture, async base => {
