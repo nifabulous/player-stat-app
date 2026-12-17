@@ -85,7 +85,7 @@ function renderPredictionSections(){
 }
 const STREAK_METRIC_OPTIONS = [
   ['points', 'PTS'], ['rebounds', 'REB'], ['assists', 'AST'], ['threes', '3PM'],
-  ['pointsRebounds', 'P+R'], ['pra', 'P+R+A'], ['assistsRebounds', 'A+R'],
+  ['pointsRebounds', 'P+R'], ['pointsAssists', 'P+A'], ['pra', 'P+R+A'], ['assistsRebounds', 'A+R'],
   ['turnovers', 'TO'], ['blocks', 'BLK'], ['firstQuarterPoints', 'Q1 Points'], ['personalFouls', 'PF'],
 ];
 const STREAK_MODE_OPTIONS = [['perfect', '100% only'], ['strong', 'Strong streaks'], ['all', 'All qualified']];

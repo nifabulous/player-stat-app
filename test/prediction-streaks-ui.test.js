@@ -32,3 +32,8 @@ test('Predictions exposes a Streaks tab and evidence panel contract', () => {
   assert.match(panels, /insufficient line history/);
   assert.doesNotMatch(panels, /place bet|bet now|bankroll/i);
 });
+
+test('prediction streaks expose the points plus assists metric label', () => {
+  const panels = read('public/app/prediction-panels.js');
+  assert.match(panels, /\['pointsAssists', 'P\+A'\]/);
+});
