@@ -65,24 +65,37 @@ function mapSelection(row) {
 }
 
 function selectionClvBatch(db, selections) {
-  const groups = new Map();
+  const queryGroups = new Map();
   for (const selection of selections) {
     if (!selection.provider || selection.provider === 'unknown') continue;
-    const key = [selection.gameId, selection.playerId || '', selection.market, selection.provider, selection.scheduledAt].join('|');
-    groups.set(key, selection);
+    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
+    queryGroups.set(`${groupKey}\u001f${selection.scheduledAt}`, selection);
   }
-  if (!groups.size) return new Map();
-  const clauses = [...groups.values()].map(() => '(ml.game_id = ? AND ml.player_id IS ? AND ml.market = ? AND ml.provider = ? AND ml.captured_at <= ?)').join(' OR ');
-  const params = [...groups.values()].flatMap(selection => [selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]);
+  if (!queryGroups.size) return new Map();
+  const clauses = [...queryGroups.values()].map(() => '(ml.game_id = ? AND ml.player_id IS ? AND ml.market = ? AND ml.provider = ? AND ml.captured_at <= ?)').join(' OR ');
+  const params = [...queryGroups.values()].flatMap(selection => [selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]);
   const rows = db.prepare(`SELECT ml.game_id AS gameId, ml.player_id AS playerId, ml.market, ml.provider, ml.captured_at AS capturedAt,
-      ml.line, ml.over_odds AS overOdds, ml.under_odds AS underOdds
+      ml.line, ml.over_odds AS overOdds, ml.under_odds AS underOdds, ml.id
     FROM market_lines ml WHERE ${clauses} ORDER BY ml.captured_at ASC, ml.id ASC`).all(...params);
-  const closingByGroup = new Map();
-  for (const row of rows) closingByGroup.set([row.gameId, row.playerId || '', row.market, row.provider, [...groups.values()].find(selection => selection.gameId === row.gameId && (selection.playerId || '') === (row.playerId || '') && selection.market === row.market && selection.provider === row.provider)?.scheduledAt || ''].join('|'), row);
+  const rowsByGroup = new Map();
+  for (const row of rows) {
+    const groupKey = [row.gameId, row.playerId || '', row.market, row.provider].join('\u001f');
+    const groupRows = rowsByGroup.get(groupKey) || [];
+    groupRows.push(row);
+    rowsByGroup.set(groupKey, groupRows);
+  }
   const result = new Map();
   for (const selection of selections) {
-    const key = [selection.gameId, selection.playerId || '', selection.market, selection.provider, selection.scheduledAt].join('|');
-    result.set(selection.id, closingLineValue({recommendation: selection, closing: closingByGroup.get(key)}));
+    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
+    const cutoff = Date.parse(selection.scheduledAt);
+    const closing = (rowsByGroup.get(groupKey) || []).reduce((latest, row) => {
+      const capturedAt = Date.parse(row.capturedAt);
+      if (!Number.isFinite(cutoff) || !Number.isFinite(capturedAt) || capturedAt > cutoff) return latest;
+      if (!latest) return row;
+      const latestCapturedAt = Date.parse(latest.capturedAt);
+      return capturedAt > latestCapturedAt || (capturedAt === latestCapturedAt && row.id > latest.id) ? row : latest;
+    }, null);
+    result.set(selection.id, closingLineValue({recommendation: selection, closing}));
   }
   return result;
 }
@@ -248,4 +261,5 @@ module.exports = {
   listSelectionResults,
   createBacktestRun,
   completeBacktestRun,
+  selectionClvBatch,
 };
