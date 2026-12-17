@@ -58,6 +58,7 @@ test('dry-run reconciliation is read-only and apply mode updates only approved f
   const actual = JSON.parse(db.prepare('SELECT actual_json AS value FROM player_predictions').get().value);
   assert.equal(actual.pointsAssists, 34);
   assert.equal(actual.points, 26);
+  assert.equal(db.prepare('SELECT actual_recorded_at AS value FROM player_predictions').get().value, '2026-12-18T06:01:00.000Z');
   db.close();
 });
 

@@ -63,7 +63,7 @@ function applyPredictionActualCorrections(db, {audit, dryRun = true, now = new D
   if (dryRun) return {applied: 0, skipped: 0, dryRun: true, audit};
   let applied = 0;
   let skipped = 0;
-  const update = db.prepare('UPDATE player_predictions SET actual_json = ?, actual_recorded_at = ? WHERE id = ?');
+  const update = db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?');
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const correction of audit.rows) {
@@ -77,7 +77,7 @@ function applyPredictionActualCorrections(db, {audit, dryRun = true, now = new D
       if (conflict) { skipped++; continue; }
       const next = {...current};
       for (const [field, change] of Object.entries(correction.changes)) next[field] = change.after;
-      update.run(JSON.stringify(next), now, correction.predictionId);
+      update.run(JSON.stringify(next), correction.predictionId);
       applied++;
     }
     db.exec('COMMIT');
