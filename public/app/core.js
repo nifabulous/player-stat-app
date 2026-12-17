@@ -415,6 +415,7 @@ const state = {
   predictionSlateDate:'',
   predictionHealth:{data:null, loading:false, error:null},
   predictionEvaluation:{data:null, loading:false, error:null},
+  predictionLedger:{data:null, loading:false, error:null},
   predictionTicketPlan:{data:null, loading:false, error:null},
   predictionTicketExport:{data:null, loading:false, error:null},
   edgeWorkbench:{data:null, loading:false, error:null, sport:'all', selectedIds:[], xray:null, xrayLoading:false, xrayError:null},

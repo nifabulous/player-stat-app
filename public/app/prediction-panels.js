@@ -1,10 +1,8 @@
 const PREDICTION_SECTIONS = ['today', 'forecasts', 'accuracy', 'health', 'streaks'];
-
 function predictionSkeleton(title, rows = 5){
   const cells = Array.from({length: rows}, () => '<span class="prediction-skeleton-line"></span>').join('');
   return `<section class="card prediction-skeleton" aria-busy="true"><div class="cardhead"><h3>${esc(title)}</h3><span class="prediction-skeleton-pulse"></span></div><div class="prediction-skeleton-grid">${cells}</div></section>`;
 }
-
 async function loadPredictionDetail(predictionId, panel){
   if (!predictionId || !panel) return;
   if (panel.dataset.loaded === 'true') {
@@ -42,11 +40,9 @@ async function loadPredictionDetail(predictionId, panel){
     panel.innerHTML = `<span class="note">Could not load model evidence. ${esc(error.message)}</span>`;
   }
 }
-
 function marketNameLabel(name){
   return String(name || '').replace(/[_.+]+/g, ' ').replace(/\b\w/g, value => value.toUpperCase());
 }
-
 function predictionMarketReadout(markets, recommendations = [], coverage = null){
   const entries = Object.entries(markets || {}).filter(([, value]) => value && value.line !== null && value.line !== undefined);
   if (!entries.length) {
@@ -69,7 +65,6 @@ function predictionMarketReadout(markets, recommendations = [], coverage = null)
   const coverageText = coverage?.status === 'available' ? `${coverage.freshLines} fresh line${coverage.freshLines === 1 ? '' : 's'}` : coverage?.status === 'stale' ? 'stale line context' : 'line context';
   return `<details class="prediction-method market-readout"><summary>Market value</summary><p class="note">Model edge is compared with the latest pre-cutoff two-way line after removing the bookmaker overround. This snapshot has ${coverageText}. A Recommended side passes the configured probability, edge, expected-value and freshness checks. Positive edge/EV is research context, not a betting guarantee.</p><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Line</th><th>Recommended side</th><th>Odds</th><th>Model probability</th><th>Edge</th><th>Expected value</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
 }
-
 function predictionScopedMarketReadout(gameMarkets, teamMarkets){
   const rows = [];
   if (gameMarkets?.home?.odds != null) rows.push(`<tr><td class="l">Game moneyline (home)</td><td>${predictionNumber(gameMarkets.home.odds)}</td><td>${predictionPercent(gameMarkets.home.fairProbability)}</td><td>${esc(gameMarkets.home.provider || 'n/a')}</td></tr>`);
@@ -88,26 +83,22 @@ function renderPredictionSections(){
     panel.hidden = panel.dataset.predictionPanel !== state.predictionSection;
   });
 }
-
 const STREAK_METRIC_OPTIONS = [
   ['points', 'PTS'], ['rebounds', 'REB'], ['assists', 'AST'], ['threes', '3PM'],
-  ['pointsRebounds', 'P+R'], ['pra', 'P+R+A'], ['assistsRebounds', 'A+R'],
+  ['pointsRebounds', 'P+R'], ['pointsAssists', 'P+A'], ['pra', 'P+R+A'], ['assistsRebounds', 'A+R'],
   ['turnovers', 'TO'], ['blocks', 'BLK'], ['firstQuarterPoints', 'Q1 Points'], ['personalFouls', 'PF'],
 ];
 const STREAK_MODE_OPTIONS = [['perfect', '100% only'], ['strong', 'Strong streaks'], ['all', 'All qualified']];
 const STREAK_BASIS_OPTIONS = [['relative', 'Player floor'], ['canonical', 'Fixed threshold']];
-
 function streakMetricLabel(metric){
   return STREAK_METRIC_OPTIONS.find(([key]) => key === metric)?.[1] || metric || 'Metric';
 }
-
 function streakStatusLabel(row){
   if (row.currentLineStatus === 'unavailable') return 'Stake line unavailable';
   if (row.currentLineStatus === 'stale') return 'Stake line stale';
   if (!row.currentLine) return 'Stake line unavailable';
   return `Stake ${predictionNumber(row.currentLine.line)}, Over ${predictionNumber(row.currentLine.overOdds)} / Under ${predictionNumber(row.currentLine.underOdds)}`;
 }
-
 function streakRowMarkup(row){
   const entity = row.scope === 'player'
     ? `<span class="streak-entity">${playerPic(row.playerId, row.playerName, '', 'xs')}<button type="button" class="pname" data-open="${esc(row.playerId)}">${esc(row.playerName)}</button></span>`
@@ -123,7 +114,6 @@ function streakRowMarkup(row){
   const game = row.currentGameId ? `<button type="button" class="streak-context" data-open-game="${esc(row.currentGameId)}">Match context</button>` : '';
   return `<article class="streak-row"><div class="streak-row-main"><div class="streak-identity">${entity}<small>${esc(row.teamName || '')}</small></div><div class="streak-stat"><strong>${esc(streakMetricLabel(row.metric))} ${predictionNumber(row.threshold)}+</strong><span>${fmtInt(row.hits)}/${fmtInt(row.sample)} games, ${predictionPercent(row.hitRate)}</span><small>Recent: ${row.recentValues.map(predictionNumber).join(' / ')}</small></div><div class="streak-evidence"><span>${esc(model)}</span>${market}${history}</div></div><div class="streak-row-foot"><span>${flags || 'Canonical threshold evidence'}</span>${game}</div></article>`;
 }
-
 function renderPredictionStreaks(){
   const el = $('#predictionStreaks');
   if (!el) return;
@@ -179,7 +169,6 @@ async function loadPredictionStreaks({force = false} = {}){
     renderPredictionStreaks();
   }
 }
-
 // ML readiness is fetched with the performance data but shown under Model health.
 function renderPredictionReadinessCard(){ const el = $('#predictionReadiness'); if (el) el.innerHTML = renderPredictionReadiness(); }
 function renderPredictionReadiness(){
@@ -192,7 +181,6 @@ function renderPredictionReadiness(){
     + `<div class="tiles"><div class="tile"><div class="l">Settled rows</div><div class="v">${fmtInt(r.settledRows)}</div></div><div class="tile"><div class="l">Minimum target</div><div class="v">${fmtInt(r.threshold.minimumRows)}</div></div><div class="tile"><div class="l">Rows remaining</div><div class="v">${fmtInt(r.missingRows)}</div></div><div class="tile"><div class="l">Preferred target</div><div class="v">${fmtInt(r.threshold.preferredRows)}</div></div></div>`
     + `<p class="note">${esc(r.nextStep)}</p></section>`;
 }
-
 function renderPredictionEvaluation(){
   renderPredictionReadinessCard();
   const el = $('#predictionEvaluation');
@@ -246,14 +234,13 @@ function renderPredictionEvaluation(){
       ? ''
       : '<p class="note">No settled games yet. Accuracy appears once completed games are imported and settled.</p>')
     + `<section class="card prediction-scorecard"><div class="cardhead"><h3>Metric readout</h3><span class="dataset-meta">Each stat is scored separately. Lower MAE is better.</span></div><div class="prediction-metric-cards">${metricTiles}</div>${predictionPerformanceNarrative(evaluation)}<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Stat</th><th>Played</th><th>MAE</th><th>Bias</th><th>Range hit rate</th><th class="l">Readout</th></tr></thead><tbody>${scorecardRows}</tbody></table></div><p class="note">Bias above zero means players beat the forecast. Did-not-play games are left out.</p></section>`
-    + `<details class="card prediction-method"><summary>Confidence calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Confidence band</th><th>Forecasts</th><th>Settled</th><th>Settled share</th><th>Points MAE</th></tr></thead><tbody>${calibrationRows}</tbody></table></div><p class="note">Shows whether higher-confidence forecasts miss less.</p></details><details class="card prediction-method"><summary>Where the model works best</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Segment</th><th>Forecasts</th><th>Played</th><th>PTS MAE</th><th>PRA MAE</th></tr></thead><tbody>${segmentRows}</tbody></table></div><p class="note">Segments help separate opportunity and availability effects from pure stat error.</p></details>${modelComparisonReadout}${marketFamilyReadout}${renderPredictionTicketPlan()}${renderPredictionTicketExport()}</section>`;
+    + `<details class="card prediction-method"><summary>Confidence calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Confidence band</th><th>Forecasts</th><th>Settled</th><th>Settled share</th><th>Points MAE</th></tr></thead><tbody>${calibrationRows}</tbody></table></div><p class="note">Shows whether higher-confidence forecasts miss less.</p></details><details class="card prediction-method"><summary>Where the model works best</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Segment</th><th>Forecasts</th><th>Played</th><th>PTS MAE</th><th>PRA MAE</th></tr></thead><tbody>${segmentRows}</tbody></table></div><p class="note">Segments help separate opportunity and availability effects from pure stat error.</p></details>${modelComparisonReadout}${marketFamilyReadout}${renderPredictionLedgerReadout()}${renderPredictionTicketPlan()}${renderPredictionTicketExport()}</section>`;
   $('#predictionEvalPlayer').value = f.playerId;
   $('#predictionEvalModel').value = f.modelVersion;
   $('#predictionEvalConfidence').value = f.confidenceBand;
   $('#predictionEvalStatus').value = f.status;
   window.PSLControls?.refresh();
 }
-
 function renderPredictionInjuries(){
   const el = $('#predictionInjuries');
   if (!el) return;
@@ -610,6 +597,7 @@ async function loadPredictionEvaluation({force = false} = {}){
   const token = state.predictionEvaluationRequestToken;
   state.predictionEvaluationAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
   state.predictionEvaluation = {data: null, loading: true, error: null};
+  state.predictionLedger = {data: null, loading: true, error: null};
   state.predictionReadiness = {data: null, loading: true, error: null};
   renderPredictionEvaluation();
   try {
@@ -628,17 +616,31 @@ async function loadPredictionEvaluation({force = false} = {}){
     ]);
     const body = await response.json();
     const readinessBody = await readinessResponse.json();
+    let ledgerBody = {};
+    let ledgerOk = false;
+    try {
+      const ledgerResponse = await fetch(`/api/predictions/ledger?sport=basketball&season=${encodeURIComponent(season)}&limit=100`, {signal: state.predictionEvaluationAbortController?.signal});
+      ledgerBody = await ledgerResponse.json();
+      ledgerOk = ledgerResponse.ok;
+    } catch (ledgerError) {
+      if (ledgerError.name === 'AbortError') throw ledgerError;
+      ledgerBody = {error: ledgerError.message};
+    }
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
     if (token !== state.predictionEvaluationRequestToken) return;
     state.predictionEvaluation = {data: body, loading: false, error: null};
     state.predictionReadiness = readinessResponse.ok
       ? {data: readinessBody, loading: false, error: null}
       : {data: null, loading: false, error: readinessBody.error || `request failed (${readinessResponse.status})`};
+    state.predictionLedger = ledgerOk
+      ? {data: ledgerBody, loading: false, error: null}
+      : {data: null, loading: false, error: ledgerBody.error || 'ledger request failed'};
     renderPredictionEvaluation();
   } catch (error) {
     if (token !== state.predictionEvaluationRequestToken || error.name === 'AbortError') return;
     state.predictionEvaluation = {data: null, loading: false, error: error.message};
     state.predictionReadiness = {data: null, loading: false, error: error.message};
+    state.predictionLedger = {data: null, loading: false, error: error.message};
     renderPredictionEvaluation();
   }
 }

@@ -9,6 +9,7 @@ const path = require('node:path');
 const {openDb} = require('../server/db');
 const {
   TRAINING_SCHEMA_VERSION,
+  TRAINING_COLUMNS,
   getPredictionTrainingReadiness,
   listPredictionTrainingRows,
   serializePredictionTraining,
@@ -149,6 +150,10 @@ test('serializes training rows as JSONL and CSV with stable headers', () => {
   const csv = serializePredictionTraining(rows, {format: 'csv'});
   assert.equal(JSON.parse(jsonl.trim()).schemaVersion, TRAINING_SCHEMA_VERSION);
   assert.match(csv, /^schemaVersion,predictionId,runId/);
+  assert.equal(TRAINING_SCHEMA_VERSION, 4);
+  assert.ok(TRAINING_COLUMNS.includes('pointsAssistsEstimate'));
+  assert.ok(TRAINING_COLUMNS.includes('actualPointsAssists'));
+  assert.match(csv, /pointsAssistsEstimate/);
   assert.match(csv, /training-prediction-settled/);
   assert.match(csv, /,24,/);
   db.close();

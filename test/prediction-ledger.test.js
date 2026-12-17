@@ -1,0 +1,185 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {
+  recordPredictionSelections,
+  listPredictionSelections,
+  listPredictionLedger,
+  listBacktestRuns,
+  appendSelectionResult,
+  listSelectionResults,
+  createBacktestRun,
+  completeBacktestRun,
+} = require('../server/prediction-selections');
+const {gradeSelection, runSelectionBacktest, gradeSettledSelections} = require('../server/prediction-backtest');
+
+function seedPrediction(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active)
+      VALUES ('ledger-home', 'basketball', 'NBA', 'Ledger Home', 1),
+             ('ledger-away', 'basketball', 'NBA', 'Ledger Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('ledger-player', 'basketball', 'Ledger Player', '2026-12-01T00:00:00.000Z');
+    INSERT INTO games
+      (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('ledger-game', 'basketball', 'NBA', '2026/27', '2026-12-17T00:00:00.000Z', 'scheduled',
+        'ledger-home', 'ledger-away', 'fixture', '2026-12-16T00:00:00.000Z');
+    INSERT INTO prediction_runs
+      (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+      VALUES ('ledger-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1,
+        '2026-12-16T20:00:00.000Z', '2026-12-16T20:00:00.000Z', 'succeeded', '{}');
+    INSERT INTO player_predictions
+      (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json,
+       minutes_json, production_json, probabilities_json)
+      VALUES ('ledger-prediction', 'ledger-run', 'ledger-game', 'ledger-player',
+        '2026-12-16T20:00:00.000Z', '2026-12-16T20:00:00.000Z', '{}', '{}', '{}', '{}');
+  `);
+}
+
+function selection() {
+  return {
+    predictionId: 'ledger-prediction', runId: 'ledger-run', gameId: 'ledger-game', playerId: 'ledger-player',
+    provider: 'stake-sportsbook', quoteCapturedAt: '2026-12-16T19:55:00.000Z',
+    market: 'points', side: 'over', line: 20.5, odds: 1.9,
+    modelProbability: 0.7, edge: 0.08, expectedValue: 0.33,
+    snapshot: {market: 'points', side: 'over', line: 20.5, odds: 1.9},
+  };
+}
+
+test('records an immutable recommended selection idempotently', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  const first = recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:01:00.000Z'});
+  const second = recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:02:00.000Z'});
+  assert.equal(first.inserted, 1);
+  assert.equal(second.inserted, 0);
+  const rows = listPredictionSelections(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].market, 'points');
+  assert.equal(rows[0].line, 20.5);
+  assert.equal(rows[0].snapshot.market, 'points');
+  db.close();
+});
+
+test('rejects selection sides that the deterministic player-prop grader cannot grade', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  assert.throws(
+    () => recordPredictionSelections(db, {selections: [{...selection(), side: 'home'}], createdAt: '2026-12-16T20:01:00.000Z'}),
+    /selection side is invalid/,
+  );
+  db.close();
+});
+
+test('does not grade an unsettled selection as void', () => {
+  assert.equal(gradeSelection(selection(), null), null);
+});
+
+test('appends selection result revisions without overwriting prior grades', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
+  const selected = listPredictionSelections(db)[0];
+  const first = appendSelectionResult(db, {selectionId: selected.id, status: 'won', actualValue: 24, gradedAt: '2026-12-18T06:00:00.000Z'});
+  const second = appendSelectionResult(db, {selectionId: selected.id, status: 'void', actualValue: null, gradedAt: '2026-12-18T07:00:00.000Z'});
+  assert.equal(first.revision, 1);
+  assert.equal(second.revision, 2);
+  assert.deepEqual(listSelectionResults(db, {selectionId: selected.id}).map(row => row.status), ['won', 'void']);
+  db.close();
+});
+
+test('tracks a backtest run through completion with immutable result metadata', () => {
+  const db = openDb(':memory:');
+  const created = createBacktestRun(db, {
+    id: 'backtest-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    config: {from: '2026-12-01', to: '2026-12-17'}, startedAt: '2026-12-17T06:00:00.000Z',
+  });
+  assert.equal(created.status, 'running');
+  const completed = completeBacktestRun(db, {
+    id: 'backtest-1', status: 'succeeded', completedAt: '2026-12-17T06:01:00.000Z',
+    summary: {selections: 12, wins: 8, losses: 4, profit: 2.4},
+  });
+  assert.equal(completed.status, 'succeeded');
+  assert.deepEqual(completed.summary, {selections: 12, wins: 8, losses: 4, profit: 2.4});
+  db.close();
+});
+
+test('grades recorded selections deterministically and reports flat-stake ROI', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ?, actual_recorded_at = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), '2026-12-18T06:00:00.000Z', 'ledger-prediction');
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
+  const result = runSelectionBacktest(db, {
+    id: 'backtest-selection-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
+  });
+  assert.deepEqual(result.summary, {selections: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
+  assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id})[0].source, 'backtest:backtest-selection-1');
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
+  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
+  assert.equal(ledger.selections[0].latestResult.status, 'won');
+  assert.equal(listBacktestRuns(db, {sport: 'basketball', season: '2026/27'}).length, 1);
+  db.close();
+});
+
+test('aggregates ledger totals across the full match set while limiting returned rows', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  recordPredictionSelections(db, {selections: [selection(), {...selection(), line: 21.5, odds: 2.1}], createdAt: '2026-12-16T20:00:00.000Z'});
+  const first = listPredictionSelections(db)[0];
+  appendSelectionResult(db, {selectionId: first.id, status: 'won', actualValue: 24, profit: 1.8, payload: {stake: 2}, gradedAt: '2026-12-18T06:00:00.000Z'});
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
+  assert.equal(ledger.selections.length, 1);
+  assert.deepEqual(ledger.totals, {selections: 2, graded: 1, pending: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 2, profit: 1.8, roi: 0.9});
+  db.close();
+});
+
+test('excludes selections created or quoted after tipoff from historical backtests', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {
+    selections: [{...selection(), quoteCapturedAt: '2026-12-17T01:00:00.000Z'}],
+    createdAt: '2026-12-17T01:00:00.000Z',
+  });
+  const result = runSelectionBacktest(db, {
+    id: 'backtest-postgame-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
+  });
+  assert.equal(result.summary.selections, 0);
+  db.close();
+});
+
+test('excludes a quote captured after the prediction cutoff even when it precedes tipoff', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {
+    selections: [{...selection(), quoteCapturedAt: '2026-12-16T22:00:00.000Z'}],
+    createdAt: '2026-12-16T22:00:00.000Z',
+  });
+  const result = runSelectionBacktest(db, {
+    id: 'backtest-late-quote-1', sport: 'basketball', season: '2026/27', modelName: 'rolling-form', modelVersion: '7',
+    startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
+  });
+  assert.equal(result.summary.selections, 0);
+  db.close();
+});
+
+test('grades newly settled selections once during the normal settlement lifecycle', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
+  assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T06:00:00.000Z'}), 1);
+  assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T07:00:00.000Z'}), 0);
+  assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id}).length, 1);
+  db.close();
+});

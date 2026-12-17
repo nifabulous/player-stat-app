@@ -36,7 +36,12 @@ test('derived basketball markets are calculated from raw player counts', () => {
     counts: {reb: 7, ast: 5, stl: 1, blk: 1, tov: 2, pf: 3, q1pts: 6},
   }), {
     points: 22, rebounds: 7, assists: 5, steals: 1, blocks: 1, turnovers: 2,
-    personalFouls: 3, firstQuarterPoints: 6, pointsRebounds: 29, pra: 34,
+    personalFouls: 3, firstQuarterPoints: 6, pointsRebounds: 29, pointsAssists: 27, pra: 34,
     assistsRebounds: 12, stealsBlocks: 2,
   });
+});
+
+test('derived points plus assists is missing when either component is missing', () => {
+  assert.equal(deriveBasketballStats({points: 22, counts: {ast: 5}}).pointsAssists, 27);
+  assert.equal(deriveBasketballStats({points: 22, counts: {ast: null}}).pointsAssists, null);
 });

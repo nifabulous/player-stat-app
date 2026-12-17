@@ -17,11 +17,12 @@ from collections import Counter
 from pathlib import Path
 
 
-STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "pra")
+STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "pointsAssists", "pra")
+REQUIRED_STAT_KEYS = ("minutes", "points", "rebounds", "assists", "threes", "pra")
 # Keep the dependency-free readiness gate aligned with the Node export and the
 # Python challenger. A stale value here blocks every learning handoff before
 # the trainer gets a chance to evaluate the data.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def number(value):
@@ -49,6 +50,7 @@ def csv_row(row):
         "rebounds": number(row.get("actualRebounds")),
         "assists": number(row.get("actualAssists")),
         "threes": number(row.get("actualThrees")),
+        "pointsAssists": number(row.get("actualPointsAssists")),
         "pra": number(row.get("actualPra")),
     }
     return {
@@ -95,7 +97,7 @@ def validate(rows, minimum_rows=50, preferred_rows=300):
     dates = sorted(row.get("scheduledAt") for row in rows if row.get("scheduledAt"))
     schema_versions = {row.get("schemaVersion") for row in rows}
     schema_mismatches = sum(1 for row in rows if row.get("schemaVersion") != SCHEMA_VERSION)
-    missing_rows = max(0, minimum_rows - min([len(rows), *stat_rows.values()]))
+    missing_rows = max(0, minimum_rows - min([len(rows), *(stat_rows[key] for key in REQUIRED_STAT_KEYS)]))
     quality = {
         "duplicate_prediction_ids": duplicate_prediction_ids,
         "duplicate_player_games": duplicate_player_games,

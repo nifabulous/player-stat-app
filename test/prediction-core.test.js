@@ -4,11 +4,28 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  finite,
+  lineValues,
   poissonProbabilityAtLeast,
   poissonOverUnderProbabilities,
   negativeBinomialProbabilityAtLeast,
   negativeBinomialOverUnderProbabilities,
 } = require('../server/prediction-core');
+
+test('treats nullish numeric values as missing while preserving genuine zeroes', () => {
+  assert.equal(finite(null), null);
+  assert.equal(finite(undefined), null);
+  assert.equal(finite(''), null);
+  assert.equal(finite('   '), null);
+  assert.equal(finite(0), 0);
+  assert.equal(finite('0'), 0);
+  assert.equal(finite('not-a-number'), null);
+});
+
+test('derives points plus assists only when both components are present', () => {
+  assert.equal(lineValues({points: 18, countsJson: JSON.stringify({ast: 7, reb: 4})}).pointsAssists, 25);
+  assert.equal(lineValues({points: 18, countsJson: JSON.stringify({ast: null, reb: 4})}).pointsAssists, null);
+});
 
 test('uses a discrete Poisson tail for low-mean count markets', () => {
   assert.equal(poissonProbabilityAtLeast(0, 1), 0);

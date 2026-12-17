@@ -25,12 +25,13 @@ else:
     raise AssertionError('fit_ridge must reject inconsistent feature widths')
 
 csv = {
-  'schemaVersion': '3', 'actualPointsRebounds': '31', 'actualPra': '34',
+  'schemaVersion': '4', 'actualPointsRebounds': '31', 'actualPointsAssists': '28', 'actualPra': '34',
   'actualAssistsRebounds': '12', 'actualStealsBlocks': '2',
   'actualFirstQuarterPoints': '6', 'actualPersonalFouls': '3',
 }
 actual = t.csv_row(csv)['actual']
 assert actual['pointsRebounds'] == 31
+assert actual['pointsAssists'] == 28
 assert actual['pra'] == 34
 assert actual['assistsRebounds'] == 12
 assert actual['stealsBlocks'] == 2

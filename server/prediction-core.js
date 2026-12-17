@@ -11,7 +11,7 @@ const MODEL_CONFIG_FINGERPRINT = 'rolling-form-v7:recent10:weighted-per-minute:p
 const DEFAULT_HORIZON = 2;
 const DEFAULT_THRESHOLDS = {
   points: 10, rebounds: 5, assists: 5, threes: 2, turnovers: 2, blocks: 1,
-  pointsRebounds: 15, pra: 20, assistsRebounds: 8, stealsBlocks: 1.5,
+  pointsRebounds: 15, pointsAssists: 15, pra: 20, assistsRebounds: 8, stealsBlocks: 1.5,
   firstQuarterPoints: 4, personalFouls: 2,
 };
 
@@ -20,6 +20,7 @@ function parseJson(value, fallback = {}) {
 }
 
 function finite(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
@@ -171,6 +172,7 @@ function lineValues(line) {
   const counts = countsFromJson(line.countsJson);
   const points = finite(line.points);
   const pointsRebounds = points !== null && counts.rebounds !== null ? points + counts.rebounds : null;
+  const pointsAssists = points !== null && counts.assists !== null ? points + counts.assists : null;
   const pra = points !== null && counts.rebounds !== null && counts.assists !== null
     ? points + counts.rebounds + counts.assists : null;
   const assistsRebounds = counts.assists !== null && counts.rebounds !== null ? counts.assists + counts.rebounds : null;
@@ -184,6 +186,7 @@ function lineValues(line) {
     blocks: counts.blocks,
     steals: counts.steals,
     pointsRebounds,
+    pointsAssists,
     pra,
     assistsRebounds,
     stealsBlocks,
@@ -215,7 +218,7 @@ function mapRun(row) {
 // single unusual night moves it less than it moves the standard deviation. Every forecast carries all three, so the
 // page can switch between them without another request.
 const RANGE_BASES = ['band50', 'middle', 'band80'];
-const RANGE_STATS = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const RANGE_STATS = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const CENTRAL_50_Z = 0.674;
 const BAND_80_Z = 1.25;
 const MIDDLE_MIN_GAMES = 4;

@@ -16,6 +16,7 @@ const {utcBoundsForLocalDate} = require('./prediction-schedule');
 const {buildTeamStrengthMap, buildMatchupContext} = require('./team-context');
 const {buildResidualCalibration} = require('./prediction-calibration');
 const {RECOMMENDATION_MIN_PLAY_PROBABILITY, recentParticipation, zeroHeavyRecentLog, recommendationGuard} = require('./prediction-participation');
+const {recordPredictionSelections} = require('./prediction-selections');
 
 function upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds = null, targetDate = null, timeZone = 'Africa/Lagos'}) {
   const ids = Array.isArray(affectedGameIds) ? [...new Set(affectedGameIds.filter(Boolean))] : [];
@@ -81,7 +82,7 @@ function opponentLines(db, {playerId, teamId, opponentId, season, before}) {
 
 function opponentHistorySnapshot(lines) {
   const averages = {};
-  for (const key of ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']) {
+  for (const key of ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']) {
     const values = lines.map(line => lineValues(line)[key]).filter(value => value !== null);
     averages[key] = round(mean(values));
   }
@@ -176,7 +177,7 @@ function latestAvailability(db, {gameId, playerId, cutoffAt}) {
 
 const POISSON_METRICS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
 
-function metricForecast(estimate, observed, threshold, distribution = 'normal', calibration = null, {minimumDeviation = null} = {}) {
+function metricForecast(estimate, observed, threshold, distribution = 'normal', calibration = null, {minimumDeviation = null, probabilityThreshold = threshold} = {}) {
   if (!Number.isFinite(Number(estimate)) || !observed?.some(value => Number.isFinite(value))) return null;
   const rawEstimate = Math.max(0, Number(estimate) || 0);
   const usableCalibration = calibration?.ready === true ? calibration : null;
@@ -190,6 +191,23 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
   const adjustedEstimate = Math.max(0, rawEstimate + calibrationAdjustment);
   const deviation = Math.max(standardDeviation(observed, 0), adjustedEstimate * 0.15, 0.5, finite(usableCalibration?.deviationFloor) || 0, finite(minimumDeviation) || 0);
   const variance = deviation * deviation;
+  const probabilityCutoff = finite(probabilityThreshold) ?? finite(threshold);
+  const rawProbability = distribution === 'poisson'
+    ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, probabilityCutoff)
+    : probabilityAtLeast(adjustedEstimate, deviation, probabilityCutoff);
+  const isIntegerOverLine = finite(threshold) !== null && Number.isInteger(Number(threshold))
+    && probabilityCutoff === Number(threshold) + 1;
+  const probabilityAtPushOrMore = isIntegerOverLine
+    ? (distribution === 'poisson'
+      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, threshold)
+      : probabilityAtLeast(adjustedEstimate, deviation, threshold))
+    : null;
+  const probabilityPush = probabilityAtPushOrMore === null || rawProbability === null
+    ? null
+    : round(clamp(probabilityAtPushOrMore - rawProbability, 0, 0.9999), 4);
+  const conditionalProbability = probabilityPush === null || rawProbability === null
+    ? rawProbability
+    : round(rawProbability / Math.max(1 - probabilityPush, Number.EPSILON), 4);
   return {
     estimate: round(adjustedEstimate),
     rawEstimate: round(rawEstimate),
@@ -197,9 +215,9 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
     lower: round(Math.max(0, adjustedEstimate - 1.25 * deviation)),
     upper: round(adjustedEstimate + 1.25 * deviation),
     deviation: round(deviation),
-    probabilityAtLeastThreshold: distribution === 'poisson'
-      ? negativeBinomialProbabilityAtLeast(adjustedEstimate, variance, threshold)
-      : probabilityAtLeast(adjustedEstimate, deviation, threshold),
+    probabilityAtLeastThreshold: conditionalProbability,
+    probabilityPush,
+    probabilityThreshold: round(probabilityCutoff),
   };
 }
 
@@ -290,7 +308,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const minutesCalibration = intervalCalibration?.metrics?.minutes?.ready ? intervalCalibration.metrics.minutes : null;
   const minutesDeviation = Math.max(standardDeviation(minutesValues, 3), 2, finite(minutesCalibration?.deviationFloor) || 0);
   const baseMetricKeys = ['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'steals', 'firstQuarterPoints', 'personalFouls'];
-  const compositeMetricKeys = ['pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks'];
+  const compositeMetricKeys = ['pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks'];
   const metricKeys = [...baseMetricKeys, ...compositeMetricKeys];
   const metricValues = Object.fromEntries(metricKeys.map(key => [key, []]));
   const rates = Object.fromEntries(baseMetricKeys.map(key => [key, []]));
@@ -331,6 +349,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     estimates[key] = blendedRate * minutesEstimate * usageBoost * (matchup.adjustment[key] || 1);
   }
   estimates.pointsRebounds = estimates.points !== null && estimates.rebounds !== null ? estimates.points + estimates.rebounds : null;
+  estimates.pointsAssists = estimates.points !== null && estimates.assists !== null ? estimates.points + estimates.assists : null;
   estimates.pra = estimates.points !== null && estimates.rebounds !== null && estimates.assists !== null
     ? estimates.points + estimates.rebounds + estimates.assists : null;
   estimates.assistsRebounds = estimates.assists !== null && estimates.rebounds !== null ? estimates.assists + estimates.rebounds : null;
@@ -339,7 +358,10 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
     const distribution = POISSON_METRICS.has(key) ? 'poisson' : 'normal';
     const metricCalibration = intervalCalibration?.metrics?.[key]?.ready ? intervalCalibration.metrics[key] : null;
     const minimumDeviation = key === 'personalFouls' && metricValues[key].length < 3 ? 1.5 : null;
-    return [key, metricForecast(estimates[key], metricValues[key], thresholds[key], distribution, metricCalibration, {minimumDeviation})];
+    const probabilityThreshold = key === 'pointsAssists' && finite(thresholds[key]) !== null
+      ? Math.floor(finite(thresholds[key])) + 1
+      : thresholds[key];
+    return [key, metricForecast(estimates[key], metricValues[key], thresholds[key], distribution, metricCalibration, {minimumDeviation, probabilityThreshold})];
   }));
   const markets = marketComparisons(db, {gameId: game.gameId, playerId: player.playerId, production, cutoffAt, maxAgeHours: marketMaxAgeHours});
   const marketCoverageBase = marketCoverageSummary(markets, []);
@@ -437,6 +459,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
       turnoversOver2: production.turnovers?.probabilityAtLeastThreshold ?? null,
       blocksOver1: production.blocks?.probabilityAtLeastThreshold ?? null,
       pointsReboundsOver15: production.pointsRebounds?.probabilityAtLeastThreshold ?? null,
+      pointsAssistsOver15: production.pointsAssists?.probabilityAtLeastThreshold ?? null,
       assistsReboundsOver8: production.assistsRebounds?.probabilityAtLeastThreshold ?? null,
       stealsBlocksOver1_5: production.stealsBlocks?.probabilityAtLeastThreshold ?? null,
       firstQuarterPointsOver4: production.firstQuarterPoints?.probabilityAtLeastThreshold ?? null,
@@ -511,6 +534,7 @@ function generatePredictions(db, {
     (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const predictions = [];
+  const selections = [];
   db.exec('BEGIN IMMEDIATE');
   try {
     runInsert.run(run.id, sport, season, MODEL_NAME, MODEL_VERSION, horizon, now, cutoffAt, JSON.stringify(config), cycleKey || null);
@@ -543,10 +567,24 @@ function generatePredictions(db, {
         const id = crypto.randomUUID();
         insertPrediction.run(id, run.id, game.gameId, player.playerId, now, cutoffAt,
           JSON.stringify(forecast.featureSnapshot), JSON.stringify(forecast.minutes), JSON.stringify(forecast.production), JSON.stringify(forecast.probabilities));
+        for (const recommendation of forecast.recommendedMarkets || []) {
+          const comparison = forecast.featureSnapshot.markets?.[recommendation.market];
+          const options = [comparison, ...(Array.isArray(comparison?.alternatives) ? comparison.alternatives : [])].filter(Boolean);
+          const quote = options.find(option => Number(option.line) === Number(recommendation.line)) || comparison || {};
+          selections.push({
+            predictionId: id, runId: run.id, gameId: game.gameId, playerId: player.playerId,
+            provider: quote.provider || 'unknown', quoteCapturedAt: quote.capturedAt || now,
+            market: recommendation.market, side: recommendation.side, line: recommendation.line,
+            odds: recommendation.odds, modelProbability: recommendation.modelProbability,
+            edge: recommendation.edge, expectedValue: recommendation.expectedValue,
+            snapshot: {recommendation, quote},
+          });
+        }
         predictions.push({id, runId: run.id, gameId: game.gameId, scheduledAt: game.scheduledAt, playerId: player.playerId, playerName: player.playerName,
           team: {id: side.teamId, name: side.teamName}, opponent: {id: side.opponentId, name: side.opponentName}, ...forecast, actual: null, actualRecordedAt: null});
       }
     }
+    recordPredictionSelections(db, {selections, createdAt: now});
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

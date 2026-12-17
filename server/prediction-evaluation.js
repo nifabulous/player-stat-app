@@ -1,8 +1,8 @@
 'use strict';
 
-const {RANGE_BASES, attachRangeBases, parseJson, finite, round, mean, mapRun} = require('./prediction-core');
+const {RANGE_BASES, attachRangeBases, parseJson, finite, round, mean, mapRun, clamp, probabilityAtLeast} = require('./prediction-core');
 
-const EVALUATION_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
+const EVALUATION_KEYS = ['minutes', 'points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 const CONFIDENCE_BANDS = [
   {band: '<50%', minConfidence: 0, maxConfidence: 0.5},
   {band: '50 to 59%', minConfidence: 0.5, maxConfidence: 0.6},
@@ -46,6 +46,7 @@ const PROBABILITY_MARKETS = {
   assistsOver5: {production: 'assists', threshold: 5},
   threesOver2: {production: 'threes', threshold: 2},
   praOver20: {production: 'pra', threshold: 20},
+  pointsAssistsOver15: {production: 'pointsAssists', threshold: 16, pushThreshold: 15},
   turnoversOver2: {production: 'turnovers', threshold: 2},
   blocksOver1: {production: 'blocks', threshold: 1},
   pointsReboundsOver15: {production: 'pointsRebounds', threshold: 15},
@@ -55,15 +56,47 @@ const PROBABILITY_MARKETS = {
   personalFoulsOver2: {production: 'personalFouls', threshold: 2},
 };
 
+function calibrationProbability(row, key, definition) {
+  const probability = finite(row.probabilities?.[key]);
+  if (probability === null || definition.pushThreshold === undefined) return probability;
+  const forecast = row.production?.[definition.production] || {};
+  const estimate = finite(forecast.estimate);
+  const deviation = finite(forecast.deviation);
+  if (estimate === null || deviation === null) return probability;
+  const strictOver = probabilityAtLeast(estimate, deviation, definition.threshold);
+  const atPushOrMore = probabilityAtLeast(estimate, deviation, definition.pushThreshold);
+  if (strictOver === null || atPushOrMore === null) return probability;
+  const pushProbability = clamp(atPushOrMore - strictOver, 0, 0.9999);
+  return round(strictOver / Math.max(1 - pushProbability, Number.EPSILON), 4);
+}
+
 function probabilityCalibrationForPredictions(rows) {
-  return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => [key, probabilityCalibration(
-    rows.map(row => ({
-      probability: row.probabilities?.[key],
-      outcome: actualWasPlayed(row.actual) && Number.isFinite(Number(row.actual?.[definition.production]))
-        ? (Number(row.actual[definition.production]) >= definition.threshold ? 1 : 0)
-        : null,
-    })),
-  )]));
+  return Object.fromEntries(Object.entries(PROBABILITY_MARKETS).map(([key, definition]) => {
+    const observations = rows.map(row => {
+      const actual = finite(row.actual?.[definition.production]);
+      return {
+        probability: calibrationProbability(row, key, definition),
+        outcome: actualWasPlayed(row.actual) && Number.isFinite(actual)
+          ? (definition.pushThreshold !== undefined && actual === definition.pushThreshold
+            ? null
+            : actual >= definition.threshold ? 1 : 0)
+          : null,
+      };
+    });
+    const calibration = probabilityCalibration(observations);
+    if (definition.pushThreshold === undefined) return [key, calibration];
+    const playedValues = rows
+      .filter(row => actualWasPlayed(row.actual))
+      .map(row => finite(row.actual?.[definition.production]))
+      .filter(value => value !== null);
+    const pushes = playedValues.filter(value => value === definition.pushThreshold).length;
+    return [key, {
+      ...calibration,
+      conditionalOnNoPush: true,
+      pushes,
+      pushRate: playedValues.length ? round(pushes / playedValues.length) : null,
+    }];
+  }));
 }
 
 function marketCalibrationForPredictions(rows) {
@@ -126,7 +159,7 @@ function finalizeMarketSidePerformance(side) {
 
 function marketFamilyName(market) {
   const name = String(market || '');
-  if (['pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks'].includes(name)) return 'player-combo';
+  if (['pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks'].includes(name)) return 'player-combo';
   if (['points', 'rebounds', 'assists'].includes(name)) return 'player-stat';
   if (['threes', 'steals', 'blocks', 'turnovers', 'firstQuarterPoints', 'personalFouls'].includes(name)) return 'player-count';
   if (/quarter|half/i.test(name)) return 'period';

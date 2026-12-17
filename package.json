@@ -37,6 +37,7 @@
     "import-odds-api": "node --disable-warning=ExperimentalWarning server/import-odds-api.js",
     "fetch-team-logos": "node --disable-warning=ExperimentalWarning server/fetch-team-logos.js",
     "predict": "node --disable-warning=ExperimentalWarning server/run-predictions.js",
+    "reconcile:prediction-actuals": "node --disable-warning=ExperimentalWarning server/reconcile-prediction-actuals.js",
     "predict-football": "node --disable-warning=ExperimentalWarning server/run-football-predictions.js",
     "pregame-cycle": "node --disable-warning=ExperimentalWarning server/pregame-cycle.js",
     "market-capture-cycle": "node --disable-warning=ExperimentalWarning server/market-capture-cycle.js",

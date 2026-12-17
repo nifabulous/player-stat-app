@@ -30,6 +30,7 @@ const {handlePredictionStreaksRequest} = require('./prediction-streaks-route');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 const {handleTicketPlanRequest} = require('./ticket-plan-route');
 const {handleTicketExportRequest} = require('./ticket-export-route');
+const {handlePredictionLedgerRequest} = require('./prediction-ledger-route');
 const {handleEdgesRequest} = require('./edges-route');
 const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
@@ -39,7 +40,7 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js');
 const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css']);
-const APP_MODULES = new Set(['core.js', 'history.js', 'prediction-core.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
+const APP_MODULES = new Set(['core.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const STABLE_READ_CACHE = 'private, max-age=300, stale-while-revalidate=600';
@@ -315,6 +316,10 @@ function createHandler({db, env = process.env}) {
       } catch (error) {
         return send(res, 400, {error: error.message});
       }
+    }
+
+    if (url.pathname === '/api/predictions/ledger') {
+      return handlePredictionLedgerRequest({db, url, validId, send: (status, body) => send(res, status, body)});
     }
 
     if (url.pathname === '/api/predictions/history') {

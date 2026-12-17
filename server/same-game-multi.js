@@ -3,6 +3,7 @@
 const {countsFromJson} = require('./prediction-core');
 
 function finite(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
@@ -233,6 +234,7 @@ function statValue(row, metric) {
   if (metric === 'blocks') return counts.blocks;
   if (metric === 'steals') return counts.steals;
   if (metric === 'pointsRebounds') return points !== null && counts.rebounds !== null ? points + counts.rebounds : null;
+  if (metric === 'pointsAssists') return points !== null && counts.assists !== null ? points + counts.assists : null;
   if (metric === 'pra') return points !== null && counts.rebounds !== null && counts.assists !== null ? points + counts.rebounds + counts.assists : null;
   if (metric === 'assistsRebounds') return counts.assists !== null && counts.rebounds !== null ? counts.assists + counts.rebounds : null;
   if (metric === 'stealsBlocks') return counts.steals !== null && counts.blocks !== null ? counts.steals + counts.blocks : null;
