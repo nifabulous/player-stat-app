@@ -292,7 +292,8 @@ function sgmStart(game) {
   if (epoch) return new Date(Number(epoch[1])).toISOString();
   // "2026-12-09 01:00" carries no zone; read as UTC. The 6h game-match window absorbs a local-time offset.
   const scheduled = String(game?.scheduled || '').trim().replace(' ', 'T');
-  const parsed = Date.parse(/T\d{2}:\d{2}$/.test(scheduled) ? `${scheduled}:00Z` : scheduled);
+  const timezoneLess = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(scheduled);
+  const parsed = Date.parse(timezoneLess ? `${scheduled}Z` : scheduled);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }
 

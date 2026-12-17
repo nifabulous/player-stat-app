@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -67,6 +68,22 @@ test('falls back to the scheduled time and fixture when the capture has no URL o
   }]});
   assert.deepEqual(match.competitors.map(item => item.name), ['Philadelphia 76ers', 'Detroit Pistons']);
   assert.equal(match.startsAt, '2026-12-11T00:00:00.000Z');
+});
+
+test('treats timezone-less second-precision schedules as UTC', () => {
+  const modulePath = path.resolve(__dirname, '../server/providers/stake-sportsbook.js');
+  const script = `
+    const {stakeMatchesFromPayload} = require(${JSON.stringify(modulePath)});
+    const [match] = stakeMatchesFromPayload({games: [{
+      fixture: 'Philadelphia 76ers vs Detroit Pistons', scheduled: '2026-12-11 00:00:00', rows: [],
+    }]});
+    process.stdout.write(JSON.stringify(match?.startsAt || null));
+  `;
+  const result = childProcess.spawnSync(process.execPath, ['-e', script], {
+    env: {...process.env, TZ: 'America/Los_Angeles'}, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout), '2026-12-11T00:00:00.000Z');
 });
 
 test('normalizes complete player pairs and reports what it dropped instead of hiding it', () => {
