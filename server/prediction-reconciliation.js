@@ -18,12 +18,25 @@ function auditPredictionActuals(db, {sport = 'basketball', season = '2026/27'} =
     WHERE pp.actual_json IS NOT NULL
     ) SELECT predictionId, gameId, playerId, actualJson, points, countsJson
       FROM ranked_lines WHERE lineRank = 1 ORDER BY predictionId`).all(sport, season);
-  const conflicts = db.prepare(`SELECT pp.id AS predictionId, COUNT(*) AS lineCount
+  const duplicateRows = db.prepare(`SELECT pp.id AS predictionId, pp.game_id AS gameId, pp.player_id AS playerId
     FROM player_predictions pp
     JOIN prediction_runs pr ON pr.id = pp.run_id AND pr.sport = ? AND pr.season = ?
     JOIN player_game_lines l ON l.game_id = pp.game_id AND l.player_id = pp.player_id
     WHERE pp.actual_json IS NOT NULL
     GROUP BY pp.id HAVING COUNT(*) > 1`).all(sport, season);
+  const conflicts = [];
+  const duplicateLines = db.prepare(`SELECT provider, points, counts_json AS countsJson
+    FROM player_game_lines WHERE game_id = ? AND player_id = ? ORDER BY updated_at DESC, provider ASC`);
+  for (const duplicate of duplicateRows) {
+    const signatures = new Set(duplicateLines.all(duplicate.gameId, duplicate.playerId).map(line => {
+      const values = lineValues(line);
+      return JSON.stringify({points: values.points, rebounds: values.rebounds, assists: values.assists, threes: values.threes,
+        turnovers: values.turnovers, blocks: values.blocks, steals: values.steals, pointsRebounds: values.pointsRebounds,
+        pointsAssists: values.pointsAssists, pra: values.pra, assistsRebounds: values.assistsRebounds,
+        stealsBlocks: values.stealsBlocks, firstQuarterPoints: values.firstQuarterPoints, personalFouls: values.personalFouls});
+    }));
+    if (signatures.size > 1) conflicts.push({predictionId: duplicate.predictionId, gameId: duplicate.gameId, playerId: duplicate.playerId});
+  }
   const corrections = [];
   const fieldCounts = Object.fromEntries(RECONCILABLE_FIELDS.map(field => [field, 0]));
   for (const row of rows) {
