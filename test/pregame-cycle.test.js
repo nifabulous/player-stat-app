@@ -153,11 +153,90 @@ test('pregame cycle runs default runPredictionCycle without predictionRunner ove
     db,
     now: '2026-12-02T10:00:00.000Z',
     env: {PSL_BASKETBALL_SEASON: '2026/27'},
-    stakeRunner: async () => ({rows: 0}),
+    stakeRunner: async () => ({rows: 1}),
     availabilityRunner: async () => ({rows: 0}),
   });
   assert.equal(result.status, 'succeeded');
   assert.ok(result.prediction.run);
   assert.equal(result.prediction.run.modelVersion, '7');
+  db.close();
+});
+
+test('does not regenerate forecasts when Stake imports no player rows', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  let predictionCalls = 0;
+  const result = await runPregameCycle({
+    db,
+    now: '2026-12-02T10:00:00.000Z',
+    env: {PSL_BASKETBALL_SEASON: '2026/27'},
+    stakeRunner: async () => ({rows: 0}),
+    predictionRunner: async () => { predictionCalls++; return {predictions: 1}; },
+  });
+  assert.equal(predictionCalls, 0);
+  assert.equal(result.prediction.status, 'skipped');
+  assert.equal(result.prediction.reason, 'missing-player-lines');
+  assert.match(result.warnings.map(warning => warning.message).join(' '), /player lines/i);
+  assert.equal(result.status, 'completed-with-warnings');
+  db.close();
+});
+
+test('warns when a prediction run creates forecasts but no ledger selections', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at)
+    VALUES ('unpriced-player', 'basketball', 'Unpriced Player', '2026-12-01T00:00:00.000Z')`).run();
+  const result = await runPregameCycle({
+    db,
+    now: '2026-12-02T10:00:00.000Z',
+    env: {PSL_BASKETBALL_SEASON: '2026/27'},
+    stakeRunner: async () => ({rows: 1}),
+    predictionRunner: async () => {
+      db.prepare(`INSERT INTO prediction_runs
+        (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+        VALUES ('unpriced-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 2, ?, ?, 'succeeded', '{}')`)
+        .run('2026-12-02T10:00:00.000Z', '2026-12-02T10:00:00.000Z');
+      db.prepare(`INSERT INTO player_predictions
+        (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+        VALUES ('unpriced-prediction', 'unpriced-run', 'pre-window', 'unpriced-player', ?, ?, '{}', '{}', '{}', '{}')`)
+        .run('2026-12-02T10:00:00.000Z', '2026-12-02T10:00:00.000Z');
+      return {run: {id: 'unpriced-run'}, predictions: 1};
+    },
+  });
+  assert.equal(result.status, 'completed-with-warnings');
+  assert.equal(result.prediction.ledger.forecasts, 1);
+  assert.equal(result.prediction.ledger.selections, 0);
+  assert.match(result.warnings.map(warning => warning.message).join(' '), /no priced recommendations/i);
+  db.close();
+});
+
+test('retries a previously successful cycle that produced no ledger selections', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at)
+    VALUES ('old-unpriced-player', 'basketball', 'Old Unpriced Player', '2026-12-01T00:00:00.000Z')`).run();
+  const cycleKey = 'pregame:basketball:2026/27:60:10:default:pre-window';
+  db.prepare(`INSERT INTO pregame_cycles
+    (cycle_key, sport, season, game_ids_json, started_at, completed_at, status, result_json)
+    VALUES (?, 'basketball', '2026/27', ?, ?, ?, 'succeeded', ?)`)
+    .run(cycleKey, JSON.stringify(['pre-window']), '2026-12-02T10:00:00.000Z', '2026-12-02T10:01:00.000Z', JSON.stringify({prediction: {run: {id: 'old-unpriced-run'}, predictions: 1}}));
+  db.prepare(`INSERT INTO prediction_runs
+    (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json, cycle_key)
+    VALUES ('old-unpriced-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 2, ?, ?, 'succeeded', '{}', ?)`)
+    .run('2026-12-02T10:00:00.000Z', '2026-12-02T10:00:00.000Z', cycleKey);
+  db.prepare(`INSERT INTO player_predictions
+    (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+    VALUES ('old-unpriced-prediction', 'old-unpriced-run', 'pre-window', 'old-unpriced-player', ?, ?, '{}', '{}', '{}', '{}')`)
+    .run('2026-12-02T10:00:00.000Z', '2026-12-02T10:00:00.000Z');
+  let predictionCalls = 0;
+  const result = await runPregameCycle({
+    db,
+    now: '2026-12-02T10:00:00.000Z',
+    env: {PSL_BASKETBALL_SEASON: '2026/27'},
+    stakeRunner: async () => ({rows: 1}),
+    predictionRunner: async () => { predictionCalls++; return {run: {id: 'replacement-run'}, predictions: 1}; },
+  });
+  assert.equal(predictionCalls, 1);
+  assert.notEqual(result.status, 'already-processed');
   db.close();
 });

@@ -62,13 +62,33 @@ function pregameCycleKey({sport = 'basketball', season = '2026/27', leadTimeMinu
   return `pregame:${sport}:${seasonLabel(season)}:${leadTimeMinutes}:${windowMinutes}:${captureWindow || 'default'}:${ids.join(',')}`;
 }
 
+function parseJson(value, fallback = {}) {
+  try { return JSON.parse(value || ''); } catch { return fallback; }
+}
+
+function predictionLedgerCoverage(db, {runId} = {}) {
+  if (!runId) return {forecasts: 0, selections: 0, status: 'unavailable'};
+  const forecasts = Number(db.prepare('SELECT COUNT(*) AS n FROM player_predictions WHERE run_id = ?').get(runId)?.n || 0);
+  const selections = Number(db.prepare('SELECT COUNT(*) AS n FROM prediction_selections WHERE run_id = ?').get(runId)?.n || 0);
+  return {forecasts, selections, status: forecasts > 0 && selections === 0 ? 'empty' : forecasts > 0 ? 'priced' : 'no-forecasts'};
+}
+
+function cycleNeedsRetry(db, existing) {
+  if (!existing || existing.status !== 'succeeded') return false;
+  const result = parseJson(existing.resultJson, {});
+  const runId = result?.prediction?.run?.id;
+  const coverage = predictionLedgerCoverage(db, {runId});
+  return coverage.status === 'empty';
+}
+
 function claimPregameCycle(db, {cycleKey, sport, season, gameIds, now}) {
   const startedAt = new Date(now).toISOString();
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = db.prepare('SELECT cycle_key AS cycleKey, status, started_at AS startedAt, completed_at AS completedAt, result_json AS resultJson FROM pregame_cycles WHERE cycle_key = ?').get(cycleKey);
     const ageMs = existing ? Date.parse(startedAt) - Date.parse(existing.startedAt) : Infinity;
-    if (existing?.status === 'succeeded' || (existing?.status === 'running' && ageMs >= 0 && ageMs < 30 * 60 * 1000)) {
+    const retryable = cycleNeedsRetry(db, existing);
+    if ((existing?.status === 'succeeded' && !retryable) || (existing?.status === 'running' && ageMs >= 0 && ageMs < 30 * 60 * 1000)) {
       db.exec('COMMIT');
       return {claimed: false, existing};
     }
@@ -182,6 +202,11 @@ async function runPregameCycle({
   if (normalizedCaptureWindow) args.captureWindow = normalizedCaptureWindow;
   const stake = await invokeOptional('stake', stakeRunner, {db, env, args, fetchImpl, now}, base.warnings);
   const odds = await invokeOptional('odds-api', oddsRunner || (env.PSL_ODDS_API_KEY ? runOddsImport : null), {db, env, args, fetchImpl, now}, base.warnings);
+  const importedRows = Number(stake?.rows || 0) + Number(odds?.rows || 0);
+  const missingPlayerLines = !dryRun && importedRows <= 0;
+  if (missingPlayerLines) {
+    base.warnings.push({stage: 'player-prices', code: 'missing-player-lines', message: 'Stake/odds capture imported no player lines; predictions were not regenerated'});
+  }
   const skipReason = dryRun ? 'dry-run' : 'capture-only';
   const availability = dryRun || captureOnly
     ? {status: 'skipped', reason: skipReason}
@@ -191,8 +216,10 @@ async function runPregameCycle({
     : typeof lineupRunner === 'function'
       ? await invokeOptional('lineups', lineupRunner, {db, env, season: normalizedSeason, gameIds: selectedGameIds, now, fetchImpl}, base.warnings)
       : {status: 'unavailable', reason: 'no confirmed NBA lineup provider is configured'};
-  const prediction = dryRun || captureOnly
+  let prediction = dryRun || captureOnly
     ? {status: 'skipped', reason: skipReason}
+    : missingPlayerLines
+      ? {status: 'skipped', reason: 'missing-player-lines', ledger: {forecasts: 0, selections: 0, status: 'not-run'}}
     : await invokeOptional('predictions', predictionRunner, {
       db,
     env,
@@ -205,8 +232,15 @@ async function runPregameCycle({
     horizon: 2,
     model: 'rolling-form',
     }, base.warnings);
+  if (prediction?.run?.id) {
+    const ledger = predictionLedgerCoverage(db, {runId: prediction.run.id});
+    prediction = {...prediction, ledger};
+    if (ledger.status === 'empty') {
+      base.warnings.push({stage: 'predictions', code: 'no-priced-recommendations', message: 'Prediction forecasts were generated but no priced recommendations were recorded in the selection ledger'});
+    }
+  }
   const status = base.warnings.length ? 'completed-with-warnings' : 'succeeded';
-  const result = {status, ...base, cycleKey, odds: {stake, oddsApi: odds}, availability, lineup, prediction};
+  const result = {status, ...base, cycleKey, playerLines: {rows: importedRows, status: missingPlayerLines ? 'missing' : 'available'}, odds: {stake, oddsApi: odds}, availability, lineup, prediction};
   if (!dryRun) completePregameCycle(db, {cycleKey, status, result, now});
   return result;
 }
@@ -230,4 +264,4 @@ if (require.main === module) {
   main().then(code => { process.exitCode = code; }, error => { process.stderr.write(`Pregame cycle failed: ${error.message}\n`); process.exitCode = 1; });
 }
 
-module.exports = {DEFAULT_LEAD_TIME_MINUTES, DEFAULT_WINDOW_MINUTES, claimPregameCycle, completePregameCycle, parseArgs, pregameCycleKey, pregameExitCode, refreshPregameAvailability, runPregameCycle, seasonLabel, selectPregameGames};
+module.exports = {DEFAULT_LEAD_TIME_MINUTES, DEFAULT_WINDOW_MINUTES, claimPregameCycle, completePregameCycle, cycleNeedsRetry, parseArgs, predictionLedgerCoverage, pregameCycleKey, pregameExitCode, refreshPregameAvailability, runPregameCycle, seasonLabel, selectPregameGames};

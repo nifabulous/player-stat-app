@@ -143,6 +143,9 @@ npm run pregame-cycle -- --season 2026/27 --lead-time-minutes 60 --window-minute
 
 The cycle is safe to repeat: market captures remain immutable, a completed game window is claimed by a cycle key, a run
 with no games returns `no-games`, and provider failures are reported as warnings while the remaining stages continue.
+If Stake or Odds API imports no player lines, prediction regeneration is skipped and the cycle remains retryable. If a
+forecast run produces forecasts but no priced recommendations, the cycle reports the empty selection ledger as a warning
+and remains retryable instead of being marked complete.
 The in-process loop skips overlapping runs and disables itself when no Stake credential is configured; the one-hour lead
 time is a selection rule, not a fixed clock time. External cron/systemd/container scheduling is still supported.
 The result includes a lineup status. It stays `unavailable` until a confirmed NBA lineup provider is configured, so the
