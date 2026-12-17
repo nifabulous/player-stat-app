@@ -67,3 +67,4 @@ test('reconciliation CLI defaults to a dry run and requires an explicit apply fl
     sport: 'basketball', season: '2026/27', apply: true, db: '/tmp/example.db',
   });
 });
+

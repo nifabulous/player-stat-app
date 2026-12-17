@@ -5,13 +5,25 @@ const {lineValues, parseJson} = require('./prediction-core');
 const RECONCILABLE_FIELDS = ['pointsRebounds', 'pointsAssists', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls'];
 
 function auditPredictionActuals(db, {sport = 'basketball', season = '2026/27'} = {}) {
-  const rows = db.prepare(`SELECT pp.id AS predictionId, pp.game_id AS gameId, pp.player_id AS playerId,
-      pp.actual_json AS actualJson, l.points, l.counts_json AS countsJson
+  const rows = db.prepare(`WITH ranked_lines AS (
+      SELECT pp.id AS predictionId, pp.game_id AS gameId, pp.player_id AS playerId,
+        pp.actual_json AS actualJson, l.points, l.counts_json AS countsJson,
+        ROW_NUMBER() OVER (PARTITION BY pp.id ORDER BY
+          CASE WHEN l.provider = g.selected_source THEN 0 ELSE 1 END,
+          l.updated_at DESC, l.provider ASC) AS lineRank
     FROM player_predictions pp
     JOIN prediction_runs pr ON pr.id = pp.run_id AND pr.sport = ? AND pr.season = ?
+    JOIN games g ON g.id = pp.game_id
     LEFT JOIN player_game_lines l ON l.game_id = pp.game_id AND l.player_id = pp.player_id
     WHERE pp.actual_json IS NOT NULL
-    ORDER BY pp.id`).all(sport, season);
+    ) SELECT predictionId, gameId, playerId, actualJson, points, countsJson
+      FROM ranked_lines WHERE lineRank = 1 ORDER BY predictionId`).all(sport, season);
+  const conflicts = db.prepare(`SELECT pp.id AS predictionId, COUNT(*) AS lineCount
+    FROM player_predictions pp
+    JOIN prediction_runs pr ON pr.id = pp.run_id AND pr.sport = ? AND pr.season = ?
+    JOIN player_game_lines l ON l.game_id = pp.game_id AND l.player_id = pp.player_id
+    WHERE pp.actual_json IS NOT NULL
+    GROUP BY pp.id HAVING COUNT(*) > 1`).all(sport, season);
   const corrections = [];
   const fieldCounts = Object.fromEntries(RECONCILABLE_FIELDS.map(field => [field, 0]));
   for (const row of rows) {
@@ -28,12 +40,13 @@ function auditPredictionActuals(db, {sport = 'basketball', season = '2026/27'} =
   }
   return {
     sport, season, scanned: rows.length, changedRows: corrections.length,
-    fields: fieldCounts, rows: corrections,
+    conflicts, fields: fieldCounts, rows: corrections,
   };
 }
 
 function applyPredictionActualCorrections(db, {audit, dryRun = true, now = new Date().toISOString()} = {}) {
   if (!audit || !Array.isArray(audit.rows)) throw new Error('audit report is required');
+  if (Array.isArray(audit.conflicts) && audit.conflicts.length && !dryRun) throw new Error('conflicting provider lines require manual review before reconciliation');
   if (dryRun) return {applied: 0, skipped: 0, dryRun: true, audit};
   let applied = 0;
   let skipped = 0;
