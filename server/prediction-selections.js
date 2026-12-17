@@ -116,8 +116,8 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     JOIN games g ON g.id = s.game_id
     LEFT JOIN latest_results lr ON lr.selection_id = s.id AND lr.resultRank = 1
     WHERE ${clauses.join(' AND ')}
-    ORDER BY g.scheduled_at ASC, s.created_at ASC, s.id ASC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
-  const selections = rows.map(row => ({
+    ORDER BY g.scheduled_at ASC, s.created_at ASC, s.id ASC`).all(...params);
+  const allSelections = rows.map(row => ({
     ...mapSelection(row),
     scheduledAt: row.scheduledAt,
     model: {name: row.modelName, version: row.modelVersion},
@@ -129,18 +129,20 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
   })).filter(row => status === 'all'
     || (status === 'pending' && !row.latestResult)
     || (status === 'graded' && Boolean(row.latestResult)));
-  const totals = {selections: selections.length, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, profit: 0, roi: null};
-  for (const selection of selections) {
+  const totals = {selections: allSelections.length, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, stake: 0, profit: 0, roi: null};
+  for (const selection of allSelections) {
     const result = selection.latestResult;
     if (!result) { totals.pending++; continue; }
     totals.graded++;
     totals[result.status === 'won' ? 'wins' : result.status === 'lost' ? 'losses' : result.status === 'push' ? 'pushes' : 'voids']++;
+    const resultStake = finite(result.payload?.stake) ?? 1;
+    if (result.status !== 'void') totals.stake += resultStake;
     totals.profit += finite(result.profit) || 0;
   }
   totals.profit = Math.round(totals.profit * 100) / 100;
-  const stake = totals.wins + totals.losses + totals.pushes;
-  totals.roi = stake ? Math.round((totals.profit / stake) * 100) / 100 : null;
-  return {totals, selections};
+  totals.stake = Math.round(totals.stake * 100) / 100;
+  totals.roi = totals.stake ? Math.round((totals.profit / totals.stake) * 100) / 100 : null;
+  return {totals, selections: allSelections.slice(0, Math.min(5000, Math.max(1, Number(limit) || 500)))};
 }
 
 function listBacktestRuns(db, {sport = 'basketball', season = '2026/27', limit = 50} = {}) {

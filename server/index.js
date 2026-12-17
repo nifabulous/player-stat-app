@@ -30,7 +30,7 @@ const {handlePredictionStreaksRequest} = require('./prediction-streaks-route');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 const {handleTicketPlanRequest} = require('./ticket-plan-route');
 const {handleTicketExportRequest} = require('./ticket-export-route');
-const {listPredictionLedger, listBacktestRuns} = require('./prediction-selections');
+const {handlePredictionLedgerRequest} = require('./prediction-ledger-route');
 const {handleEdgesRequest} = require('./edges-route');
 const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
@@ -319,21 +319,7 @@ function createHandler({db, env = process.env}) {
     }
 
     if (url.pathname === '/api/predictions/ledger') {
-      const sport = url.searchParams.get('sport') || 'basketball';
-      if (sport !== 'basketball') return send(res, 400, {error: 'predictions currently support basketball only'});
-      const seasonText = url.searchParams.get('season');
-      if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(res, 400, {error: 'season must be YYYY/YY'});
-      const runId = url.searchParams.get('runId');
-      if (runId !== null && !validId(runId)) return send(res, 400, {error: 'run id is invalid'});
-      const status = url.searchParams.get('status') || 'all';
-      if (!['all', 'pending', 'graded'].includes(status)) return send(res, 400, {error: 'status must be all, pending, or graded'});
-      const limitText = url.searchParams.get('limit') || '500';
-      if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 5000) return send(res, 400, {error: 'limit must be between 1 and 5000'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
-      return send(res, 200, memoByDbVersion(db, `prediction-ledger|${JSON.stringify([sport, season, runId, status, limitText])}`, () => ({
-        season, ...listPredictionLedger(db, {sport, season, runId, status, limit: Number(limitText)}),
-        backtests: listBacktestRuns(db, {sport, season}),
-      })));
+      return handlePredictionLedgerRequest({db, url, validId, send: (status, body) => send(res, status, body)});
     }
 
     if (url.pathname === '/api/predictions/history') {
