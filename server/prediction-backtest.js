@@ -61,4 +61,29 @@ function runSelectionBacktest(db, {
   return {run: completed, summary};
 }
 
-module.exports = {gradeSelection, runSelectionBacktest};
+function gradeSettledSelections(db, {sport = 'basketball', season = '2026/27', gradedAt = new Date().toISOString()} = {}) {
+  const rows = db.prepare(`SELECT s.id, s.line, s.odds, s.side, s.market, pp.actual_json AS actualJson,
+      pp.cutoff_at AS cutoffAt, s.created_at AS createdAt, s.quote_captured_at AS quoteCapturedAt, g.scheduled_at AS scheduledAt
+    FROM prediction_selections s
+    JOIN player_predictions pp ON pp.id = s.prediction_id
+    JOIN prediction_runs pr ON pr.id = s.run_id
+    JOIN games g ON g.id = s.game_id
+    WHERE pr.sport = ? AND pr.season = ? AND pp.actual_json IS NOT NULL
+      AND pp.cutoff_at < g.scheduled_at AND s.created_at <= pp.cutoff_at
+      AND s.quote_captured_at < pp.cutoff_at AND s.quote_captured_at <> ''
+      AND NOT EXISTS (SELECT 1 FROM prediction_selection_results r WHERE r.selection_id = s.id)`).all(sport, season);
+  let graded = 0;
+  for (const row of rows) {
+    const result = gradeSelection(row, parseJson(row.actualJson, null));
+    if (!result) continue;
+    appendSelectionResult(db, {
+      selectionId: row.id, status: result.status, actualValue: result.actualValue,
+      profit: result.profit, gradedAt, source: `settlement:${season}`,
+      payload: {stake: 1, cutoffAt: row.cutoffAt, scheduledAt: row.scheduledAt},
+    });
+    graded++;
+  }
+  return graded;
+}
+
+module.exports = {gradeSelection, runSelectionBacktest, gradeSettledSelections};

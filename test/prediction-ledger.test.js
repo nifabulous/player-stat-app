@@ -14,7 +14,7 @@ const {
   createBacktestRun,
   completeBacktestRun,
 } = require('../server/prediction-selections');
-const {gradeSelection, runSelectionBacktest} = require('../server/prediction-backtest');
+const {gradeSelection, runSelectionBacktest, gradeSettledSelections} = require('../server/prediction-backtest');
 
 function seedPrediction(db) {
   db.exec(`
@@ -169,5 +169,17 @@ test('excludes a quote captured after the prediction cutoff even when it precede
     startedAt: '2026-12-18T07:00:00.000Z', completedAt: '2026-12-18T07:01:00.000Z',
   });
   assert.equal(result.summary.selections, 0);
+  db.close();
+});
+
+test('grades newly settled selections once during the normal settlement lifecycle', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.prepare('UPDATE player_predictions SET actual_json = ? WHERE id = ?')
+    .run(JSON.stringify({played: true, status: 'played', points: 24}), 'ledger-prediction');
+  recordPredictionSelections(db, {selections: [selection()], createdAt: '2026-12-16T20:00:00.000Z'});
+  assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T06:00:00.000Z'}), 1);
+  assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T07:00:00.000Z'}), 0);
+  assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id}).length, 1);
   db.close();
 });

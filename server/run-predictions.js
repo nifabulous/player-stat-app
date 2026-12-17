@@ -5,6 +5,7 @@ const path = require('node:path');
 const {openDb, readSport} = require('./db');
 const {loadDotEnv} = require('./env');
 const {generatePredictions, settlePredictions, evaluatePredictions} = require('./predictions');
+const {gradeSettledSelections} = require('./prediction-backtest');
 const {nextLocalCalendarDate} = require('./prediction-schedule');
 
 function option(name, fallback = null) {
@@ -30,6 +31,7 @@ function runPredictionCycle(db, {
   cycleKey = null,
 } = {}) {
   const settled = settlePredictions(db, {now});
+  const gradedSelections = gradeSettledSelections(db, {sport, season, gradedAt: now});
   const evaluation = evaluatePredictions(db, {sport, season});
   const result = generatePredictions(db, {sport, season, horizon, model, now, affectedGameIds, targetDate, cycleKey});
   return {
@@ -37,6 +39,7 @@ function runPredictionCycle(db, {
     predictions: result.predictions.length,
     skippedExisting: Boolean(result.skippedExisting),
     settled,
+    gradedSelections,
     evaluation: {
       run: evaluation.run,
       totals: evaluation.totals,
