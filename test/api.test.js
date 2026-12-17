@@ -1104,6 +1104,17 @@ test('GET /api/predictions/health returns an honest model-health contract', () =
   assert.equal((await fetch(`${base}/api/predictions/health?runId=bad/id`)).status, 400);
 }));
 
+test('GET /api/predictions/integrity exposes the publication gate and validates filters', () => withServer(seeded, async base => {
+  const response = await fetch(`${base}/api/predictions/integrity?sport=basketball&season=2026/27`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.publicationAllowed, false);
+  assert.equal(body.findings[0].code, 'NO_PREDICTION_RUN');
+  assert.equal((await fetch(`${base}/api/predictions/integrity?sport=football`)).status, 400);
+  assert.equal((await fetch(`${base}/api/predictions/integrity?runId=bad/id`)).status, 400);
+  assert.equal((await fetch(`${base}/api/predictions/integrity?limit=0`)).status, 400);
+}));
+
 test('GET /api/predictions/training-readiness reports the ML gate', () => withServer(seeded, async base => {
   const res = await fetch(`${base}/api/predictions/training-readiness?sport=basketball&season=2026/27`);
   assert.equal(res.status, 200);

@@ -458,6 +458,7 @@ for a versioned Python/ML training export:
 ```sh
 npm run export-prediction-training -- --sport basketball --season 2026/27 --format jsonl
 npm run export-prediction-training -- --sport basketball --season 2026/27 --format csv --output data/exports/nba-2026-27.csv
+npm run audit:prediction-integrity -- --season 2026/27
 npm run validate-ml-data -- --input data/exports/prediction-training-2026-27.jsonl
 npm run train-challenger -- --input data/exports/prediction-training-2026-27.jsonl --output data/models/challenger-2026-27.json --model-output data/models/challenger-2026-27-artifact.json
 ```
@@ -467,6 +468,11 @@ The same evaluation response includes `marketProfitability` (all fresh quoted si
 and side. DNPs are counted separately and do not become losses. The health endpoint exposes
 `calibrationWarmup`, including the settled-row count and readiness of the core V6 calibration metrics; until each core
 metric reaches 50 played outcomes, point corrections and intervals remain conservative.
+
+`audit:prediction-integrity` is the deterministic publication gate. It compares forecast recommendations with recorded
+selection-ledger identities, flags post-cutoff quotes, duplicate keys, unresolved players, and missing settlements, and
+exits nonzero when the latest run is not safe to publish. The same report is available at
+`GET /api/predictions/integrity`.
 
 For point-in-time backtesting, replay a raw historical snapshot into an isolated in-memory canonical database. This
 does not modify the live database and writes schema-v3 settled rows with pre-tip-off features:
