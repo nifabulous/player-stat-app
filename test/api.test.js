@@ -1082,7 +1082,7 @@ test('GET /api/predictions/evaluation returns metric and calibration scaffolding
   assert.equal((await fetch(`${base}/api/predictions/evaluation?from=2026-99-99`)).status, 400);
   assert.equal((await fetch(`${base}/api/predictions/evaluation?confidenceBand=bad`)).status, 400);
   const ledger = await (await fetch(`${base}/api/predictions/ledger?sport=basketball&season=2026/27`)).json();
-  assert.deepEqual(ledger.totals, {selections: 0, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, stake: 0, profit: 0, roi: null, clv: {scope: 'full-filtered-ledger', available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
+  assert.deepEqual(ledger.totals, {selections: 0, graded: 0, pending: 0, wins: 0, losses: 0, pushes: 0, voids: 0, stake: 0, profit: 0, roi: null, clv: {scope: 'returned-page', available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
   assert.deepEqual(ledger.selections, []);
 }));
 
