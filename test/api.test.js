@@ -705,6 +705,7 @@ test('the predictions view exposes performance evaluation hooks', () => withServ
   assert.match(text, /Selection ledger/);
   assert.match(text, /\/api\/predictions\/ledger/);
   assert.match(text, /ROI/);
+  assert.match(text, /CLV/);
   assert.match(text, /loadPredictionEvaluation/);
   assert.match(text, /Prediction performance/);
   assert.match(text, /confidence calibration/i);
