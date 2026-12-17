@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
+const {importMarketLines} = require('../server/market-lines');
 const {
   recordPredictionSelections,
   listPredictionSelections,
@@ -120,7 +121,7 @@ test('grades recorded selections deterministically and reports flat-stake ROI', 
   assert.deepEqual(result.summary, {selections: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
   assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id})[0].source, 'backtest:backtest-selection-1');
   const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
-  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9});
+  assert.deepEqual(ledger.totals, {selections: 1, graded: 1, pending: 0, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 1, profit: 0.9, roi: 0.9, clv: {available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
   assert.equal(ledger.selections[0].latestResult.status, 'won');
   assert.equal(listBacktestRuns(db, {sport: 'basketball', season: '2026/27'}).length, 1);
   db.close();
@@ -134,7 +135,7 @@ test('aggregates ledger totals across the full match set while limiting returned
   appendSelectionResult(db, {selectionId: first.id, status: 'won', actualValue: 24, profit: 1.8, payload: {stake: 2}, gradedAt: '2026-12-18T06:00:00.000Z'});
   const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
   assert.equal(ledger.selections.length, 1);
-  assert.deepEqual(ledger.totals, {selections: 2, graded: 1, pending: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 2, profit: 1.8, roi: 0.9});
+  assert.deepEqual(ledger.totals, {selections: 2, graded: 1, pending: 1, wins: 1, losses: 0, pushes: 0, voids: 0, stake: 2, profit: 1.8, roi: 0.9, clv: {available: 0, favorableRate: null, averageLineValue: null, averagePriceValue: null}});
   db.close();
 });
 
@@ -181,5 +182,26 @@ test('grades newly settled selections once during the normal settlement lifecycl
   assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T06:00:00.000Z'}), 1);
   assert.equal(gradeSettledSelections(db, {sport: 'basketball', season: '2026/27', gradedAt: '2026-12-18T07:00:00.000Z'}), 0);
   assert.equal(listSelectionResults(db, {selectionId: listPredictionSelections(db)[0].id}).length, 1);
+  db.close();
+});
+
+test('reports pre-tip closing-line value alongside recorded selection ROI', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  importMarketLines(db, {
+    provider: 'fixture', capturedAt: '2026-12-16T19:55:00.000Z', now: '2026-12-16T19:56:00.000Z',
+    rows: [{gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', line: 20.5, overOdds: 1.9, underOdds: 1.8}],
+  });
+  importMarketLines(db, {
+    provider: 'fixture', capturedAt: '2026-12-16T23:00:00.000Z', now: '2026-12-16T23:01:00.000Z',
+    rows: [{gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', line: 19.5, overOdds: 1.8, underOdds: 2}],
+  });
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [{...selection(), provider: 'fixture'}]});
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
+  assert.equal(ledger.selections[0].clv.available, true);
+  assert.equal(ledger.selections[0].clv.favorable, true);
+  assert.equal(ledger.totals.clv.available, 1);
+  assert.equal(ledger.totals.clv.favorableRate, 1);
+  assert.equal(ledger.totals.clv.averageLineValue, 1);
   db.close();
 });

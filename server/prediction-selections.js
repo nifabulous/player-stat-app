@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
+const {marketLineHistory, closingLineValue} = require('./market-history');
 
 function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
@@ -61,6 +62,15 @@ function mapSelection(row) {
     snapshot: json(row.snapshotJson, {}),
     createdAt: row.createdAt,
   };
+}
+
+function selectionClv(db, selection) {
+  if (!selection.provider || selection.provider === 'unknown') return {available: false, lineValue: null, priceValue: null, favorable: null};
+  const history = marketLineHistory(db, {
+    gameId: selection.gameId, playerId: selection.playerId, scope: 'player', market: selection.market,
+    provider: selection.provider, scheduledAt: selection.scheduledAt,
+  });
+  return closingLineValue({recommendation: selection, closing: history.closing});
 }
 
 function recordPredictionSelections(db, {selections = [], createdAt = new Date().toISOString()} = {}) {
@@ -140,7 +150,8 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       profit: row.profit, gradedAt: row.gradedAt, source: row.resultSource, notes: row.resultNotes,
       payload: json(row.resultPayloadJson, {}),
     } : null,
-  }));
+  })).map(selection => ({...selection, clv: selectionClv(db, selection)}));
+  const clvValues = selections.map(selection => selection.clv).filter(value => value.available);
   const totals = {
     selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
     wins: Number(totalsRow.wins || 0), losses: Number(totalsRow.losses || 0), pushes: Number(totalsRow.pushes || 0),
@@ -148,6 +159,12 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     profit: Math.round(Number(totalsRow.profit || 0) * 100) / 100, roi: null,
   };
   totals.roi = totals.stake ? Math.round((totals.profit / totals.stake) * 100) / 100 : null;
+  totals.clv = {
+    available: clvValues.length,
+    favorableRate: clvValues.length ? Math.round(clvValues.filter(value => value.favorable).length / clvValues.length * 100) / 100 : null,
+    averageLineValue: clvValues.length ? Math.round(clvValues.reduce((sum, value) => sum + (value.lineValue || 0), 0) / clvValues.length * 100) / 100 : null,
+    averagePriceValue: clvValues.length ? Math.round(clvValues.reduce((sum, value) => sum + (value.priceValue || 0), 0) / clvValues.length * 100) / 100 : null,
+  };
   return {totals, selections};
 }
 
