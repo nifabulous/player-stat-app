@@ -37,3 +37,9 @@ test('prediction streaks expose the points plus assists metric label', () => {
   const panels = read('public/app/prediction-panels.js');
   assert.match(panels, /\['pointsAssists', 'P\+A'\]/);
 });
+
+test('relative streak copy explains the earlier baseline and fallback threshold', () => {
+  const panels = read('public/app/prediction-panels.js');
+  assert.match(panels, /last 10 games are graded against an earlier baseline floor/);
+  assert.match(panels, /fewer than 5 baseline games.*fixed canonical threshold/);
+});
