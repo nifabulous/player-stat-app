@@ -35,7 +35,7 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
   if (!args.dryRun && normalized.rows.length) importMarketLines(db, {provider: normalized.provider, capturedAt: normalized.capturedAt, rows: normalized.rows, now});
   return {status: args.dryRun ? 'dry-run' : 'succeeded', provider: normalized.provider, season,
     matched: normalized.matched, skipped: normalized.skipped, rows: normalized.rows.length,
-    playerRows: normalized.rows.filter(row => row.scope === 'player').length, requestsRemaining: snapshot.remaining};
+    playerRows: normalized.rows.filter(row => row.playerId !== null && row.playerId !== undefined).length, requestsRemaining: snapshot.remaining};
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {

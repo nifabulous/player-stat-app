@@ -30,6 +30,8 @@ test('Stake importer stores normalized lines while keeping secrets out of its su
     INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
       ('import-home', 'basketball', 'NBA', 'Import Home', 1),
       ('import-away', 'basketball', 'NBA', 'Import Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('import-player', 'basketball', 'Import Player', '2026-11-20T00:00:00.000Z');
     INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
       VALUES ('import-game', 'basketball', 'NBA', '2026/27', '2026-11-28T01:00:00.000Z', 'scheduled', 'import-home', 'import-away', 'fixture', '2026-11-27T00:00:00.000Z');
   `);
@@ -41,17 +43,19 @@ test('Stake importer stores normalized lines while keeping secrets out of its su
     {data: [{id: 'nba', name: 'NBA'}]},
     {data: [{startsAt: '2026-11-28T01:00:00.000Z', competitors: [
       {name: 'Import Home', role: 'home'}, {name: 'Import Away', role: 'away'},
-    ], offers: [{name: 'Match Winner', selections: [{name: 'Import Home', decimalOdds: 1.8, available: true}, {name: 'Import Away', decimalOdds: 2.1, available: true}]}]}]},
+    ], offers: [{name: 'Match Winner', selections: [{name: 'Import Home', decimalOdds: 1.8, available: true}, {name: 'Import Away', decimalOdds: 2.1, available: true}]}]}, {startsAt: '2026-11-28T01:00:00.000Z', competitors: [
+      {name: 'Import Home', role: 'home'}, {name: 'Import Away', role: 'away'},
+    ], offers: [{name: 'Player Points', playerName: 'Import Player', line: 20.5, selections: [{name: 'Over', decimalOdds: 1.8}, {name: 'Under', decimalOdds: 2.1}]}]}]},
   ];
   const result = await stake.run({db, env: {PSL_STAKE_API_KEY: 'secret', PSL_STAKE_API_BASE_URL: 'https://stake.test'}, args: {season: '2026/27', captureWindow: 't1'}, now: '2026-11-27T20:00:00.000Z', fetchImpl: async () => ({
     ok: true, status: 200, headers: new Headers({'x-ratelimit-remaining': '1'}), json: async () => responses.shift() || body,
   })});
-  assert.equal(result.rows, 2);
-  assert.equal(result.playerRows, 0);
+  assert.equal(result.rows, 3);
+  assert.equal(result.playerRows, 1);
   assert.equal(result.rateLimitRemaining, 1);
   assert.equal(result.captureWindow, 't1');
   assert.equal(Object.prototype.hasOwnProperty.call(result, 'apiKey'), false);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM market_lines').get().n, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM market_lines').get().n, 3);
   db.close();
 });
 

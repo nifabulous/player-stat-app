@@ -317,11 +317,13 @@ function sgmRowsForGame(game) {
   const rows = [];
   for (const entry of game.players) {
     const player = entry?.player;
-    for (const market of Array.isArray(entry?.markets) ? entry.markets : []) {
+    const markets = Array.isArray(entry?.markets) ? entry.markets : Array.isArray(entry?.props) ? entry.props : [];
+    for (const market of markets) {
       const sides = Array.isArray(market?.sides) ? market.sides : [];
-      const over = sides.find(s => String(s?.side || '').toLowerCase() === 'over');
-      const under = sides.find(s => String(s?.side || '').toLowerCase() === 'under');
-      rows.push({player, market: market?.market, line: market?.line, over, under});
+      const over = sides.find(s => String(s?.side || '').toLowerCase() === 'over') || market?.over || null;
+      const under = sides.find(s => String(s?.side || '').toLowerCase() === 'under') || market?.under || null;
+      const normalizeSide = (side, name) => side ? {...side, side: name, disabled: side.disabled === true || side.suspended === true} : null;
+      rows.push({player, market: market?.market, line: market?.line, over: normalizeSide(over, 'Over'), under: normalizeSide(under, 'Under')});
     }
   }
   return rows;
