@@ -2,23 +2,21 @@
 
 const {stableSelectionKey} = require('./prediction-selections');
 
-function parseJson(value, fallback = {}) {
-  try { return JSON.parse(value || ''); } catch { return fallback; }
-}
-
 function quoteForRecommendation(snapshot, recommendation) {
   const comparison = snapshot?.markets?.[recommendation.market] || {};
   const alternatives = Array.isArray(comparison.alternatives) ? comparison.alternatives : [];
   return [comparison, ...alternatives].find(option => Number(option?.line) === Number(recommendation.line)) || comparison;
 }
 
-function expectedSelections(db, runId) {
+function expectedSelections(db, runId, malformedSnapshots = null) {
   const rows = db.prepare(`SELECT p.id AS predictionId, p.game_id AS gameId, p.player_id AS playerId,
       p.generated_at AS generatedAt, p.feature_snapshot_json AS snapshotJson
     FROM player_predictions p WHERE p.run_id = ? ORDER BY p.id`).all(runId);
   const expected = [];
   for (const row of rows) {
-    const snapshot = parseJson(row.snapshotJson, {});
+    let snapshot;
+    try { snapshot = JSON.parse(row.snapshotJson || ''); }
+    catch { malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId}); continue; }
     for (const recommendation of Array.isArray(snapshot.recommendedMarkets) ? snapshot.recommendedMarkets : []) {
       const quote = quoteForRecommendation(snapshot, recommendation);
       const selection = {
@@ -38,6 +36,7 @@ function integrityFindings(report) {
   if (report.run.status !== 'succeeded') {
     findings.push({code: 'RUN_NOT_SUCCESSFUL', severity: 'critical', status: report.run.status, action: 'retry_prediction_run'});
   }
+  if (report.malformedSnapshots.count) findings.push({code: 'MALFORMED_PREDICTION_SNAPSHOT', severity: 'high', count: report.malformedSnapshots.count, action: 'repair_or_regenerate'});
   if (report.missingSelectionCount > 0 || report.recommendations !== report.ledgerSelections) {
     findings.push({code: 'LEDGER_COVERAGE_MISMATCH', severity: 'critical', expected: report.recommendations, recorded: report.ledgerSelections, action: 'investigate_persistence'});
   }
@@ -49,7 +48,8 @@ function integrityFindings(report) {
 }
 
 function runRow(db, row, {detailLimit = 100} = {}) {
-  const expected = expectedSelections(db, row.id);
+  const malformedSnapshots = [];
+  const expected = expectedSelections(db, row.id, malformedSnapshots);
   const recorded = db.prepare('SELECT id, selection_key AS selectionKey FROM prediction_selections WHERE run_id = ? ORDER BY id').all(row.id);
   const recordedKeys = new Set(recorded.map(item => item.selectionKey));
   const missing = expected.filter(item => !recordedKeys.has(item.selectionKey));
@@ -75,6 +75,7 @@ function runRow(db, row, {detailLimit = 100} = {}) {
     forecasts: db.prepare('SELECT COUNT(*) AS n FROM player_predictions WHERE run_id = ?').get(row.id).n,
     recommendations: expected.length,
     ledgerSelections: recorded.length,
+    malformedSnapshots: {count: malformedSnapshots.length, rows: malformedSnapshots.slice(0, detailLimit)},
     missingSelectionCount: missing.length,
     missingSelections,
     staleQuotes: {count: staleRows.length, rows: staleRows},
