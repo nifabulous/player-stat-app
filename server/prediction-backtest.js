@@ -4,7 +4,8 @@ const {finite, round, parseJson} = require('./prediction-core');
 const {createBacktestRun, completeBacktestRun, appendSelectionResult} = require('./prediction-selections');
 
 function gradeSelection(selection, actual) {
-  if (!actual || actual.played === false || actual.status === 'did-not-play') return {status: 'void', actualValue: null, profit: 0};
+  if (!actual) return null;
+  if (actual.played === false || actual.status === 'did-not-play') return {status: 'void', actualValue: null, profit: 0};
   const value = finite(actual[selection.market]);
   if (value === null) return null;
   if (value === selection.line) return {status: 'push', actualValue: value, profit: 0};

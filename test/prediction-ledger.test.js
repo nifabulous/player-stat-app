@@ -12,7 +12,7 @@ const {
   createBacktestRun,
   completeBacktestRun,
 } = require('../server/prediction-selections');
-const {runSelectionBacktest} = require('../server/prediction-backtest');
+const {gradeSelection, runSelectionBacktest} = require('../server/prediction-backtest');
 
 function seedPrediction(db) {
   db.exec(`
@@ -70,6 +70,10 @@ test('rejects selection sides that the deterministic player-prop grader cannot g
     /selection side is invalid/,
   );
   db.close();
+});
+
+test('does not grade an unsettled selection as void', () => {
+  assert.equal(gradeSelection(selection(), null), null);
 });
 
 test('appends selection result revisions without overwriting prior grades', () => {
