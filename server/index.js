@@ -185,7 +185,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 400, {error: 'malformed request target'});
     }
     try {
-      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray'].includes(url.pathname);
+      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat'].includes(url.pathname);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
 
     if (url.pathname === '/favicon.ico') {
@@ -235,8 +235,8 @@ function createHandler({db, env = process.env}) {
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
     }
 
-    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy') {
-      return handleAgentInsightsRequest({db, url, send: (status, body) => send(res, status, body)});
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/chat') {
+      return await handleAgentInsightsRequest({db, url, req, readJsonBody, send: (status, body) => send(res, status, body)});
     }
 
     if (url.pathname === '/api/identity-review') {
