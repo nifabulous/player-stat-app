@@ -5,8 +5,22 @@ const {getAgentEffectiveness} = require('./agent-effectiveness');
 const {getSelectionDecisionHistory} = require('./agent-selection-history');
 const {ALLOWED_CODES, getPostGameIntelligence} = require('./agent-postgame-report');
 const {getStrategyReport} = require('./agents/strategy-research');
+const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
-function handleAgentInsightsRequest({db, url, send}) {
+async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
+  if (url.pathname === '/api/agents/chat') {
+    if (req?.method !== 'POST') return send(405, {error: 'use POST for /api/agents/chat'});
+    let body;
+    try { body = await readJsonBody(req); }
+    catch (error) { return send(400, {error: error.message}); }
+    const sport = body?.sport || url.searchParams.get('sport') || 'basketball';
+    const season = body?.season || url.searchParams.get('season') || '2026/27';
+    try {
+      return send(200, answerAnalystQuestion(db, {question: body?.question, sport, season}));
+    } catch (error) {
+      return send(400, {error: error.message});
+    }
+  }
   const sport = url.searchParams.get('sport') || 'basketball';
   if (sport !== 'basketball') return send(400, {error: 'agent insights currently support basketball only'});
   if (url.pathname === '/api/agents/selection-history') {

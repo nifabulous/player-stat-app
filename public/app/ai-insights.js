@@ -381,6 +381,10 @@ function renderAiInsights(){
     el.innerHTML = stNotice + (typeof renderStrategySection === 'function' ? renderStrategySection() : '<div class="empty">Strategy module not loaded.</div>');
     return;
   }
+  if (section === 'analyst') {
+    el.innerHTML = typeof renderAnalystSection === 'function' ? renderAnalystSection() : '<div class="empty">Analyst module not loaded.</div>';
+    return;
+  }
   const req = state.aiInsights;
   if (req.loading && !req.data) { el.innerHTML = '<div class="empty">Loading AI Insights…</div>'; return; }
   if (req.error && !req.data) {
@@ -554,5 +558,6 @@ function handleAiInsightsAction(d){
     void loadAiSelectionHistory(d.insightsSelection);
     return true;
   }
+  if (typeof handleAiAnalystAction === 'function' && handleAiAnalystAction(d)) return true;
   return false;
 }

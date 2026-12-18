@@ -56,6 +56,7 @@ test('restores and writes the AI Insights section, leaving out the default overv
   assert.equal(parseViewState('?view=insights&isec=performance').insightsSection, 'performance');
   assert.equal(parseViewState('?view=insights&isec=postgame').insightsSection, 'postgame');
   assert.equal(parseViewState('?view=insights&isec=strategy').insightsSection, 'strategy');
+  assert.equal(parseViewState('?view=insights&isec=analyst').insightsSection, 'analyst');
   assert.equal(parseViewState('?view=insights&isec=unknown').insightsSection, undefined);
   const base = {sport: 'basketball', view: 'insights', dataset: {basketball: 'live'}};
   assert.equal(serializeViewState({...base, insightsSection: 'research'}), 'sport=basketball&view=insights&dataset=live&isec=research');
