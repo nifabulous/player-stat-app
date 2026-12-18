@@ -37,6 +37,11 @@ test('market intelligence identifies line and price movement', () => {
     {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'under', line: 20.5, underOdds: 1.4, overOdds: 2.3, capturedAt: '2026-12-17T23:00:00Z'},
   ]);
   assert.equal(under[0].findingType, 'PRICE_MOVED');
+  const missingOdds = analyzeMovement([
+    {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'over', line: 20.5, odds: null, capturedAt: '2026-12-17T22:00:00Z'},
+    {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'over', line: 20.5, odds: 1.8, capturedAt: '2026-12-17T23:00:00Z'},
+  ]);
+  assert.equal(missingOdds.length, 0);
 });
 
 test('market intelligence persists point-in-time movement findings', () => {

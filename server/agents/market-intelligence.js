@@ -47,7 +47,12 @@ function analyzeMovement(rows) {
     const first = snapshots[0];
     const latest = snapshots[snapshots.length - 1];
     const lineMoved = first.line !== null && latest.line !== null && Number(first.line) !== Number(latest.line);
-    const sideOdds = row => Number(row.odds ?? (row.selection === 'under' ? row.underOdds : row.overOdds));
+    const sideOdds = row => {
+      const raw = row.odds ?? (row.selection === 'under' ? row.underOdds : row.overOdds);
+      if (raw === null || raw === undefined || raw === '') return null;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : null;
+    };
     const firstOdds = sideOdds(first);
     const latestOdds = sideOdds(latest);
     const priceMoved = Number.isFinite(firstOdds) && Number.isFinite(latestOdds) && Math.abs(firstOdds - latestOdds) >= 0.1;
@@ -55,7 +60,7 @@ function analyzeMovement(rows) {
     const subject = first.playerId ? `player ${first.playerId}` : first.teamId ? `team ${first.teamId}` : 'game market';
     findings.push({
       findingType: lineMoved ? 'LINE_MOVED' : 'PRICE_MOVED', severity: lineMoved ? 'medium' : 'low', gameId: first.gameId, playerId: first.playerId,
-      summary: `${subject} ${first.market} ${first.selection || ''} moved from ${first.line ?? firstOdds} to ${latest.line ?? latestOdds}`.trim(),
+      summary: `${subject} ${first.market} ${first.selection || ''} ${lineMoved ? 'line' : 'price'} moved from ${lineMoved ? first.line : firstOdds} to ${lineMoved ? latest.line : latestOdds}`.trim(),
       recommendation: lineMoved ? 'recheck_model_edge' : 'monitor_price', evidenceIds: [],
       movement: {firstCapturedAt: first.capturedAt, latestCapturedAt: latest.capturedAt, firstLine: first.line, latestLine: latest.line, firstOdds, latestOdds, snapshots: snapshots.length},
     });
