@@ -25,6 +25,15 @@ function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
     .get(sport, season, now, now)?.id || null;
 }
 
+function validatePredictionRun(db, {runId, sport, season, now}) {
+  const row = db.prepare('SELECT sport, season, status, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE id = ?').get(runId);
+  if (!row) throw new Error('prediction run does not exist');
+  if (row.sport !== sport || row.season !== season) throw new Error('prediction run is outside the requested sport or season');
+  if (row.status !== 'succeeded') throw new Error('prediction run is not successful');
+  if (Date.parse(row.generatedAt) > Date.parse(now) || Date.parse(row.cutoffAt) > Date.parse(now)) throw new Error('prediction run is after the invocation cutoff');
+  return runId;
+}
+
 function runOne(db, name, options) {
   const {sport, season, now, gameId, runId, horizonHours, minSample, question} = options;
   if (name === 'integrity') return runDataIntegrityAgent(db, {sport, season, runId, now});
@@ -32,7 +41,10 @@ function runOne(db, name, options) {
   if (name === 'minutes') return runPlayingMinutesAgent(db, {sport, season, gameId, now, horizonHours});
   if (name === 'analyst') return runPredictionAnalyst(db, {sport, season, gameId, now, horizonHours});
   if (name === 'critic') return runPredictionCritic(db, {sport, season, gameId, now, horizonHours});
-  if (name === 'postgame') return runPostGameAnalyst(db, {sport, season, runId: runId || latestRunId(db, {sport, season, now}), gameId, now});
+  if (name === 'postgame') {
+    const selectedRunId = runId ? validatePredictionRun(db, {runId, sport, season, now}) : latestRunId(db, {sport, season, now});
+    return runPostGameAnalyst(db, {sport, season, runId: selectedRunId, gameId, now});
+  }
   if (name === 'market') return runMarketIntelligenceAgent(db, {sport, season, gameId, now, horizonHours});
   if (name === 'head') return runHeadAnalyst(db, {sport, season, now, horizonHours});
   if (name === 'strategy') return runStrategyResearch(db, {sport, season, minSample, now});
@@ -92,4 +104,4 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) { loadDotEnv(path.join(__dirname, '..', '.env')); try { process.exitCode = main(); } catch (error) { process.stderr.write(`Agent run failed: ${error.message}\n`); process.exitCode = 2; } }
 
-module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne};
+module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne, validatePredictionRun};

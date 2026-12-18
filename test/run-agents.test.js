@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {AGENT_NAMES, latestRunId, parseArgs, runAgents} = require('../server/run-agents');
+const {AGENT_NAMES, latestRunId, parseArgs, runAgents, validatePredictionRun} = require('../server/run-agents');
 
 test('agent control command exposes every runnable agent and validates horizons', () => {
   assert.ok(AGENT_NAMES.includes('head'));
@@ -35,5 +35,6 @@ test('postgame run selection respects sport and cutoff', () => {
   db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('failed-newer', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:30:00Z', '2026-12-18T00:30:00Z', 'failed', '{}');
   assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
+  assert.throws(() => validatePredictionRun(db, {runId: 'late-cutoff', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /after the invocation cutoff/);
   db.close();
 });
