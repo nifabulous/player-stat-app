@@ -96,7 +96,7 @@ function renderAll({syncUrl = true} = {}){
     if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', String(on));
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  for (const v of ['players','teams','leaders','player','compare','history','match','predictions','health']) $('#view-' + v).hidden = state.view !== v;
+  for (const v of ['players','teams','leaders','player','compare','history','match','predictions','health','insights']) $('#view-' + v).hidden = state.view !== v;
   $('#cmpCount').textContent = state.compare.length ? `(${state.compare.length})` : '';
   $('#adv').checked = state.adv;
   renderDatasetPicker();
@@ -135,8 +135,14 @@ function renderAll({syncUrl = true} = {}){
     if (typeof renderEdgeWorkbench === 'function') renderEdgeWorkbench();
   }
   if (state.view === 'health') renderDataHealth();
+  if (state.view === 'insights' && typeof renderAiInsights === 'function') renderAiInsights();
   MOTION?.animateCharts(document.querySelector('#view-' + state.view));
   if (state.view === 'health' && !state.health.loading && !state.health.data && !state.health.error) void loadDataHealth();
+  if (state.view === 'insights' && state.sport === 'basketball' && typeof loadAiInsights === 'function') {
+    const targetSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
+    const staleSeason = state.aiInsights.season !== targetSeason;
+    if (staleSeason || (!state.aiInsights.loading && !state.aiInsights.data && !state.aiInsights.error)) void loadAiInsights();
+  }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
   if (state.view === 'predictions' && predictionAvailable && typeof loadEdgeWorkbench === 'function' && !state.edgeWorkbench?.loading && !state.edgeWorkbench?.data && !state.edgeWorkbench?.error) void loadEdgeWorkbench();
@@ -454,6 +460,16 @@ document.addEventListener('click', e => {
   if (d.predictionSlateRetry !== undefined) { void loadPredictionSlate({force:true}); return; }
   if (d.predictionStreaksRetry !== undefined) { void loadPredictionStreaks({force:true}); return; }
   if (d.predictionHealthRetry !== undefined) { void loadPredictionHealth({force:true}); return; }
+  if (d.insightsSection !== undefined) {
+    state.insightsSection = d.insightsSection;
+    if (typeof renderAiInsights === 'function') renderAiInsights();
+    syncViewUrl({mode:'push'});
+    return;
+  }
+  if (d.insightsRetry !== undefined) {
+    if (typeof loadAiInsights === 'function') void loadAiInsights({force:true});
+    return;
+  }
   if (d.predictionEvaluationRetry !== undefined) { void Promise.all([loadPredictionHealth({force:true}), loadPredictionEvaluation({force:true}), loadPredictionInjuries({force:true})]); return; }
   if (d.predictionEvaluationClear !== undefined) { state.predictionEvaluationFilters = {playerId:'ALL', from:'', to:'', modelVersion:'ALL', confidenceBand:'ALL', status:'all'}; void loadPredictionEvaluation({force:true}); return; }
   if (d.ticketPlanRefresh !== undefined) { void loadPredictionTicketPlan({force:true}); return; }

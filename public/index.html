@@ -46,6 +46,7 @@
       <button type="button" role="tab" class="tab-extra" data-tab="leaders" aria-selected="false">Leaders</button>
       <button type="button" role="tab" class="tab-extra" data-tab="history" aria-selected="false">History compare</button>
       <button type="button" role="tab" class="tab-extra" data-tab="match" aria-selected="false">Match Center</button>
+      <button type="button" role="tab" class="tab-extra" data-tab="insights" aria-selected="false">AI Insights</button>
       <button type="button" role="tab" class="tab-extra" data-tab="health" aria-selected="false">Data health</button>
       <div class="more">
         <button type="button" data-more-toggle aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
@@ -53,6 +54,7 @@
           <button type="button" data-tab="leaders">Leaders</button>
           <button type="button" data-tab="history">History compare</button>
           <button type="button" data-tab="match">Match Center</button>
+          <button type="button" data-tab="insights">AI Insights</button>
           <button type="button" data-tab="health">Data health</button>
         </div>
       </div>
@@ -225,6 +227,24 @@
         <button type="button" class="btn" data-health-retry>Refresh</button>
       </div>
       <div id="health"><div class="empty">Open this tab to load data health.</div></div>
+    </section>
+
+    <section id="view-insights" hidden>
+      <div class="phead">
+        <div>
+          <h2>AI Insights</h2>
+          <p class="meta">Agent execution health, research findings, selection decisions, and baseline comparisons.</p>
+        </div>
+        <button type="button" class="btn" data-insights-retry>Refresh</button>
+      </div>
+      <nav class="prediction-sections" role="tablist" aria-label="AI Insights sections">
+        <button type="button" role="tab" data-insights-section="overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" data-insights-section="activity" aria-selected="false">Agent Activity</button>
+        <button type="button" role="tab" data-insights-section="research" aria-selected="false">Research</button>
+        <button type="button" role="tab" data-insights-section="predictions" aria-selected="false">Predictions</button>
+        <button type="button" role="tab" data-insights-section="performance" aria-selected="false">Performance</button>
+      </nav>
+      <div id="aiInsightsContent"><div class="empty">Open this tab to load AI Insights.</div></div>
     </section>
 
   </div>

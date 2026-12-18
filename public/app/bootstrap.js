@@ -173,6 +173,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
     state.predictionSort = {...state.predictionSort, ...parsed.predictionSort};
   }
   if (parsed.predictionSection) state.predictionSection = parsed.predictionSection;
+  state.insightsSection = parsed.insightsSection || 'overview';
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;
   if (parsed.predictionStreaks) state.predictionStreaks = {...state.predictionStreaks, ...parsed.predictionStreaks};
   if (parsed.predictionSlateDate) {

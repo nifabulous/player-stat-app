@@ -93,6 +93,83 @@ test('GET /api/agents/insights reports agent health and decision totals', () => 
   assert.equal(invalid.status, 400);
 }));
 
+test('GET /api/agents/insights returns five-section dashboard data including skipped reasons and readiness', () => withServer(db => {
+  db.prepare(`INSERT INTO agent_runs
+    (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at, completed_at, result_json)
+    VALUES ('r-int', 'data-integrity', '1', 'basketball', '2026/27', '{}', 'h-int', 'completed', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:01.000Z', ?)`)
+    .run(JSON.stringify({publicationAllowed: true, report: {forecasts: 12, recommendations: 4, ledgerSelections: 2, staleQuotes: {count: 0}}}));
+  db.prepare(`INSERT INTO agent_runs
+    (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at, completed_at, result_json)
+    VALUES ('r-ana', 'prediction-analyst', '1', 'basketball', '2026/27', '{}', 'h-ana', 'skipped', '2026-12-18T00:00:01.000Z', '2026-12-18T00:00:02.500Z', ?)`)
+    .run(JSON.stringify({status: 'skipped', analyzed: 0, decisions: 0}));
+  db.prepare(`INSERT INTO agent_evidence
+    (id, agent_run_id, source_type, source_url, observed_at, content_hash, evidence_json, created_at)
+    VALUES ('ev-1', 'r-int', 'espn-injuries', 'https://site.api.espn.com/injuries', '2026-12-18T00:00:00.000Z', 'eh-1', '{}', '2026-12-18T00:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO agent_findings
+    (id, agent_run_id, finding_type, severity, summary, evidence_ids_json, recommendation, status, fingerprint, created_at, updated_at)
+    VALUES ('f-1', 'r-int', 'STALE_QUOTES', 'medium', '2 quotes expired', '["ev-1"]', 'refresh_odds', 'open', 'fp-1', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z')`).run();
+}, async base => {
+  const response = await fetch(`${base}/api/agents/insights?season=2026/27&limit=10`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.totals.skipped, 1);
+  assert.equal(body.totals.evidence, 1);
+  assert.equal(body.overview.readiness.publicationAllowed, true);
+  assert.equal(body.overview.readiness.forecasts, 12);
+  assert.equal(body.overview.readiness.unresolvedPlayers, null);
+  assert.equal(body.overview.outstandingIssues.length, 1);
+  assert.equal(body.runs.find(r => r.id === 'r-ana')?.durationMs, 1500);
+  assert.match(body.runs.find(r => r.id === 'r-ana')?.reason || '', /0 selections/i);
+  assert.equal(body.research.sources[0].sourceType, 'espn-injuries');
+  assert.equal(body.selections.counts.total, 0);
+  assert.equal(body.performance.baseline.totalSelections, 0);
+  const limited = await (await fetch(`${base}/api/agents/insights?season=2026/27&limit=1`)).json();
+  assert.equal(limited.runs.length, 1);
+  assert.equal(limited.activity.avgDurationMs, 1250);
+}));
+
+test('GET /api/agents/insights excludes post-tipoff decisions from performance cohorts', () => withServer(db => {
+  db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+    ('t-h', 'basketball', 'NBA', 'Home', 1), ('t-a', 'basketball', 'NBA', 'Away', 1)`).run();
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES ('p-1', 'basketball', 'Test Player', '2026-12-01T00:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+    VALUES ('g-1', 'basketball', 'NBA', '2026/27', '2026-12-18T01:00:00.000Z', 'final', 't-h', 't-a', 'espn', '2026-12-18T04:00:00.000Z'),
+           ('g-null', 'basketball', 'NBA', '2026/27', '', 'final', 't-h', 't-a', 'espn', '2026-12-18T04:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+    VALUES ('pr-1', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z', 'succeeded', '{}'),
+           ('pr-late', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, '2026-12-18T02:00:00.000Z', '2026-12-18T02:00:00.000Z', 'succeeded', '{}')`).run();
+  db.prepare(`INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+    VALUES ('pp-1', 'pr-1', 'g-1', 'p-1', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z', '{}', '{}', '{}', '{}'),
+           ('pp-late', 'pr-late', 'g-1', 'p-1', '2026-12-18T02:00:00.000Z', '2026-12-18T02:00:00.000Z', '{}', '{}', '{}', '{}'),
+           ('pp-null', 'pr-1', 'g-null', 'p-1', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z', '{}', '{}', '{}', '{}')`).run();
+  db.prepare(`INSERT INTO prediction_selections (id, selection_key, prediction_id, run_id, game_id, player_id, provider, quote_captured_at, market, side, line, odds, snapshot_json, created_at)
+    VALUES ('sel-1', 'sk-1', 'pp-1', 'pr-1', 'g-1', 'p-1', 'stake', '2026-12-18T00:00:00.000Z', 'points', 'over', 19.5, 2.0, '{}', '2026-12-18T00:00:00.000Z'),
+           ('sel-late', 'sk-late', 'pp-late', 'pr-late', 'g-1', 'p-1', 'stake', '2026-12-18T00:00:00.000Z', 'points', 'over', 20.5, 2.0, '{}', '2026-12-18T00:00:00.000Z'),
+           ('sel-post-cutoff', 'sk-pc', 'pp-1', 'pr-1', 'g-1', 'p-1', 'stake', '2026-12-18T00:30:00.000Z', 'points', 'over', 22.5, 2.0, '{}', '2026-12-18T00:30:00.000Z'),
+           ('sel-null', 'sk-null', 'pp-null', 'pr-1', 'g-null', 'p-1', 'stake', '2026-12-18T00:00:00.000Z', 'points', 'over', 21.5, 2.0, '{}', '2026-12-18T00:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO prediction_selection_results (selection_id, revision, status, profit, graded_at, payload_json)
+    VALUES ('sel-1', 1, 'won', NULL, '2026-12-18T04:00:00.000Z', '{}'),
+           ('sel-late', 1, 'lost', -1, '2026-12-18T04:00:00.000Z', '{}'),
+           ('sel-post-cutoff', 1, 'lost', -1, '2026-12-18T04:00:00.000Z', '{}'),
+           ('sel-null', 1, 'lost', -1, '2026-12-18T04:00:00.000Z', '{}')`).run();
+  db.prepare(`INSERT INTO agent_runs (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at)
+    VALUES ('ar-pre', 'prediction-analyst', '1', 'basketball', '2026/27', '{}', 'h-pre', 'completed', '2026-12-18T00:30:00.000Z'),
+           ('ar-post', 'prediction-critic', '1', 'basketball', '2026/27', '{}', 'h-post', 'completed', '2026-12-18T05:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO agent_decisions (id, agent_run_id, selection_id, decision, reason_codes_json, supporting_evidence_json, opposing_evidence_json, decision_version, decided_at, fingerprint)
+    VALUES ('d-pre', 'ar-pre', 'sel-1', 'supported', '[]', '[]', '[]', '1', '2026-12-18T00:30:00.000Z', 'fp-pre'),
+           ('d-post', 'ar-post', 'sel-1', 'unsupported', '[]', '[]', '[]', '1', '2026-12-18T05:00:00.000Z', 'fp-post')`).run();
+}, async base => {
+  const body = await (await fetch(`${base}/api/agents/insights?season=2026/27`)).json();
+  assert.equal(body.performance.baseline.totalSelections, 1);
+  assert.equal(body.performance.agentAssisted.totalSelections, 1);
+  assert.equal(body.performance.agentAssisted.wins, 1);
+  assert.equal(body.performance.agentAssisted.profit, 1);
+  assert.equal(body.performance.rejected.totalSelections, 0);
+  assert.equal(body.selections.items.length, 1);
+  assert.equal(body.selections.items[0].selectionId, 'sel-1');
+  assert.equal(body.selections.items[0].decision, 'supported');
+}));
+
 function canonicalApiFixture(db) {
   const run = startImportRun(db, {id: 'api-run', season: '2026/27', requestedSource: 'fixture', selectedSource: 'fixture-provider', now: '2026-11-24T09:00:00.000Z'});
   const ids = ['api-home', 'api-away', 'api-game', 'player-home', 'player-away'];
