@@ -1,16 +1,19 @@
 'use strict';
 
+const {resolveBasketballCompetition} = require('./basketball/competitions');
+
 const RECOMMENDATION_MIN_PLAY_PROBABILITY = 0.85;
 
-function recentParticipation(db, {playerId, teamId, season, before, limit = 5}) {
+function recentParticipation(db, {playerId, teamId, season, league = 'NBA', before, limit = 5}) {
   const safeLimit = Math.max(1, Math.min(10, Number(limit) || 5));
+  const competition = resolveBasketballCompetition(league);
   return db.prepare(`SELECT l.game_id AS gameId, g.scheduled_at AS scheduledAt,
       l.played, l.minutes, l.availability_status AS availabilityStatus, l.not_played_reason AS notPlayedReason
     FROM player_game_lines l
     JOIN games g ON g.id = l.game_id
-    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = 'NBA'
-      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ?
-    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT ?`).all(playerId, teamId, season, before, safeLimit);
+    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = ?
+      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ? AND g.updated_at <= ? AND l.updated_at <= ?
+    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT ?`).all(playerId, teamId, competition.league, season, before, before, before, safeLimit);
 }
 
 function zeroHeavyRecentLog(rows, {minimumNonPlayed = 2} = {}) {

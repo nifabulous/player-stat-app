@@ -1,0 +1,41 @@
+# Basketball Expansion Workstream Progress (Gemini)
+
+**Branch:** `feature/basketball-expansion`  
+**Worktree:** `../player-stat-basketball`  
+**Dev Database:** Isolated `:memory:` / `basketball-dev.db` (never live `data/app.db`)
+
+## Deliverable Status
+
+| ID | Deliverable | Status | Notes |
+|---|---|---|---|
+| B01 | NBA assumptions audit & regression fixtures | In Progress | Hardcoded `'NBA'`, `112`, `36`, `48` audited; regression tests added |
+| B02 | Competition-aware basketball engine | In Progress | `server/basketball/competitions.js` + `prediction-generation.js`, `prediction-participation.js`, `team-prediction.js` |
+| B03 | EuroLeague provider integration | Planned | Flashscore basketball parser assessment complete; EuroLeague adapter next |
+| B04 | EuroLeague historical data & identity resolution | Planned | Waiting on shared contracts or staging in `server/migration-drafts/basketball/` |
+| B05 | Cross-competition workload intelligence | Planned | `player_workload` integration |
+| B06–B11 | EuroLeague prediction, agents, replay, remaining P1s, UI, P2 | Planned | — |
+
+## B01. Hardcoded NBA Assumptions Audit
+
+1. `server/prediction-generation.js`:
+   - `upcomingGames`, `playerHistory` (both queries), `leaguePriorRows`, and `generatePredictions` hardcoded `g.league = 'NBA'` and `league: 'NBA'`.
+   - `generatePredictions` run record and `prediction_runs` insert hardcoded `'NBA'`.
+2. `server/prediction-participation.js`:
+   - `playerParticipation` hardcoded `g.league = 'NBA'`.
+3. `server/team-prediction.js`:
+   - `calibrateTeamScore` and `calibratedPointForecast` defaulted `leagueAverage = 112` (NBA scoring environment).
+   - `availabilityTeamImpact` hardcoded `36` min denominator (`minutesPerGame / 36`, 75% of 48-min NBA regulation).
+   - `teamRecentStats` and `projectTeamMatchup` hardcoded `g.league = 'NBA'`.
+4. `server/providers/flashscore-daily.js`:
+   - `parseFlashscoreCapture` hardcoded `capture.league !== 'NBA'` and returned `league: 'NBA'`.
+   - `server/providers/flashscore.js` (`NBA_CODE_NAMES`) is NBA-only fallback; `teamCodes` map already supports arbitrary teams.
+
+## EuroLeague Provider Assessment
+
+- **Flashscore (`server/providers/flashscore.js`, `flashscore-daily.js`)**: Already parses basketball box scores (`min`, `pts`, `reb`, `ast`, `3pm`, `stl`, `blk`, `to`, `pf`, `rating`) without fabricating zeros (`numberOrZero` for `"-"` in box scores). Ready to generalize beyond NBA once `league` is parameterized.
+- **ESPN / API-NBA (`espn-schedule.js`, `api-nba.js`)**: NBA-specific endpoints; should remain NBA-scoped.
+- **Stake Sportsbook (`stake-sportsbook.js`)**: Supports basketball player/team markets when league identifiers are mapped.
+
+## Migration Requirements
+
+- None in B01/B02 (uses existing `games.league` column with `'NBA'` default). Future EuroLeague/cross-competition tables (`competition_memberships`, `player_workload`) will be staged under `server/migration-drafts/basketball/`.

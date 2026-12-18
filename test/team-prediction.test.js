@@ -24,8 +24,9 @@ function fixture(db) {
     (game_id, player_id, team_id, provider, started, position, minutes, points, counts_json, rating, source_url, updated_at)
     VALUES (?, ?, ?, 'fixture', 1, 'PG', 30, ?, ?, NULL, NULL, ?)`);
   for (const game of ['team-final-1', 'team-final-2']) {
-    insert.run(game, 'team-player-home', 'team-home', game === 'team-final-1' ? 20 : 18, JSON.stringify({tpm: 3, stl: 2, blk: 1, tov: 2}), `${game}:home`);
-    insert.run(game, 'team-player-away', 'team-away', game === 'team-final-1' ? 16 : 17, JSON.stringify({tpm: 2, stl: 1, blk: 2, tov: 3}), `${game}:away`);
+    const updatedAt = game === 'team-final-1' ? '2026-11-20T04:00:00.000Z' : '2026-11-22T04:00:00.000Z';
+    insert.run(game, 'team-player-home', 'team-home', game === 'team-final-1' ? 20 : 18, JSON.stringify({tpm: 3, stl: 2, blk: 1, tov: 2}), updatedAt);
+    insert.run(game, 'team-player-away', 'team-away', game === 'team-final-1' ? 16 : 17, JSON.stringify({tpm: 2, stl: 1, blk: 2, tov: 3}), updatedAt);
   }
 }
 
