@@ -15,3 +15,9 @@ test('agent shadow workflow records head and skips postgame when no prediction r
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM agent_runs').get().n, 2);
   db.close();
 });
+
+test('agent shadow workflow accepts the database as its first argument', () => {
+  const db = openDb(':memory:');
+  assert.doesNotThrow(() => runAgentShadowWorkflow(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'}));
+  db.close();
+});

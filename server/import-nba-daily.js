@@ -177,8 +177,10 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       const shadowEnabled = !positionsOnly && !dryRun && env.PSL_AGENTS_SHADOW_MODE !== '0';
       if (shadowEnabled || typeof agentRunner === 'function') {
         try {
-          const runner = agentRunner || runAgentShadowWorkflow;
-          agents = await runner({db, sport: 'basketball', season: normalizedSeason, now: effectiveNow, horizonHours: Number(env.PSL_AGENTS_HORIZON_HOURS || 24), settledPredictions, prediction});
+          const options = {sport: 'basketball', season: normalizedSeason, now: effectiveNow, horizonHours: Number(env.PSL_AGENTS_HORIZON_HOURS || 24), settledPredictions, prediction};
+          agents = typeof agentRunner === 'function'
+            ? await agentRunner({db, ...options})
+            : runAgentShadowWorkflow(db, options);
         } catch (error) {
           agents = {status: 'failed', error: error.message};
           log(`Agent shadow workflow failed; import remains successful: ${error.message}`);
