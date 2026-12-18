@@ -9,13 +9,18 @@ const {backfillTeamStatsFromPlayerLines, backfillFlashscoreTeamStats} = require(
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
 function parseArgs(argv = []) {
-  const out = {seasons: null, flashscore: false, allMatches: false, limit: 500};
+  const out = {seasons: null, flashscore: false, allMatches: false, goalKicks: false, cursor: null, limit: 500};
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--season') out.seasons = String(argv[++index] || '').split(',').map(s => s.trim()).filter(Boolean);
     else if (arg === '--flashscore') out.flashscore = true;
     else if (arg === '--all-matches') out.allMatches = true;
-    else if (arg === '--limit') out.limit = Number(argv[++index] || 500);
+    else if (arg === '--goal-kicks') { out.flashscore = true; out.goalKicks = true; }
+    else if (arg === '--cursor') {
+      const [matchDate, matchId] = String(argv[++index] || '').split(',');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(matchDate || '') || !matchId) throw new Error('--cursor needs YYYY-MM-DD,matchId');
+      out.cursor = {matchDate, matchId};
+    } else if (arg === '--limit') out.limit = Number(argv[++index] || 500);
     else throw new Error(`unknown option "${arg}"`);
   }
   return out;
@@ -32,6 +37,8 @@ async function main(argv = process.argv.slice(2), env = process.env) {
         onlyQuoted: !options.allMatches,
         seasonLabels: options.seasons,
         limit: options.limit,
+        missingGoalKicks: options.goalKicks,
+        cursor: options.cursor,
       });
     }
     console.log(JSON.stringify({lines, flashscore}, null, 2));

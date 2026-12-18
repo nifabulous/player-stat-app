@@ -1,7 +1,7 @@
 'use strict';
 
 // F05 starting point: the recorded Flashscore team statistics feed carries goal kicks and throw-ins per match
-// and per half, but the current parser reads neither. These tests pin both facts so the parser change is visible.
+// and per half, and the parser captures the match figures.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,14 +39,22 @@ test('the feed omits the Red cards label when there were none, while Yellow card
   assert.equal(Match.has('Red cards'), false);
 });
 
-test('the current team stats parser reads corners and cards but exposes no goal kicks or throw-ins', () => {
+test('the parser reads goal kicks and throw-ins from the recorded feed', () => {
   const parsed = parseFlashscoreTeamStats(fixture.text);
   assert.equal(parsed.home.corners, 5);
   assert.equal(parsed.away.corners, 12);
   assert.equal(parsed.home.yellowCards, 4);
   assert.equal(parsed.away.yellowCards, 3);
+  assert.deepEqual([parsed.home.goalKicks, parsed.away.goalKicks], [14, 7]);
+  assert.deepEqual([parsed.home.throwIns, parsed.away.throwIns], [12, 16]);
+});
+
+test('a feed without the labels leaves goal kicks and throw-ins unknown, not zero', () => {
+  const withoutLabels = fixture.text.split('~').filter(block => !/SG÷(Goal kicks|Throw ins)¬/.test(block)).join('~');
+  const parsed = parseFlashscoreTeamStats(withoutLabels);
+  assert.equal(parsed.home.corners, 5);
   for (const side of [parsed.home, parsed.away]) {
-    assert.equal('goalKicks' in side, false);
-    assert.equal('throwIns' in side, false);
+    assert.equal(side.goalKicks, null);
+    assert.equal(side.throwIns, null);
   }
 });
