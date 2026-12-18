@@ -7,6 +7,7 @@ const {loadDotEnv} = require('./env');
 const {ApiClient, DEFAULT_LIMIT} = require('./providers/http');
 const {startImportRun, finishImportRun} = require('./canonical-store');
 const {settlePredictions} = require('./predictions');
+const {settleSelections} = require('./selection-settlement');
 const {reconcileUnresolvedPlayerIdentities, reconcileReviewedPlayerAliases} = require('./identity-review');
 const {validateNbaBatch, promoteNbaBatch} = require('./promote-nba-batch');
 const apiDefault = require('./providers/api-nba-daily');
@@ -153,6 +154,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       // so fresh OUT/questionable statuses take effect immediately.
       const effectiveNow = injuryReport?.status === 'succeeded' ? laterIso(now, injuryReport.observedAt) : now;
       const settledPredictions = settlePredictions(db, {now: effectiveNow});
+      const selectionSettlement = settleSelections(db, {now: effectiveNow, sport: 'basketball', season: normalizedSeason});
       let learning = {status: 'skipped'};
       if (learningCycleRunner) {
         try {
