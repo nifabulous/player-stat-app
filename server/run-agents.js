@@ -21,8 +21,14 @@ const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
 function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
-  return db.prepare("SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND status = 'succeeded' AND generated_at <= ? AND cutoff_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1")
-    .get(sport, season, now, now)?.id || null;
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) throw new Error('now must be a valid timestamp');
+  const rows = db.prepare("SELECT id, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE sport = ? AND season = ? AND status = 'succeeded'")
+    .all(sport, season)
+    .filter(row => Number.isFinite(Date.parse(row.generatedAt)) && Number.isFinite(Date.parse(row.cutoffAt))
+      && Date.parse(row.generatedAt) <= nowMs && Date.parse(row.cutoffAt) <= nowMs)
+    .sort((left, right) => Date.parse(right.generatedAt) - Date.parse(left.generatedAt) || String(right.id).localeCompare(String(left.id)));
+  return rows[0]?.id || null;
 }
 
 function validatePredictionRun(db, {runId, sport, season, now}) {
