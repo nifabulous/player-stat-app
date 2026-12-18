@@ -6,14 +6,20 @@ function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit =
       started_at AS startedAt, completed_at AS completedAt
     FROM agent_runs WHERE sport = ? AND season = ? ORDER BY started_at DESC, id DESC LIMIT ?`).all(sport, season, safeLimit);
   const agents = new Map();
+  const executionCounts = db.prepare(`SELECT agent_name AS agentName, status, COUNT(*) AS count
+    FROM agent_runs WHERE sport = ? AND season = ? GROUP BY agent_name, status`).all(sport, season);
+  for (const row of executionCounts) {
+    if (!agents.has(row.agentName)) agents.set(row.agentName, {agentName: row.agentName, executions: 0, completed: 0, failed: 0, blocked: 0, partial: 0, lastRun: null});
+    const summary = agents.get(row.agentName);
+    summary.executions += Number(row.count || 0);
+    if (row.status === 'completed') summary.completed += Number(row.count || 0);
+    if (row.status === 'failed') summary.failed += Number(row.count || 0);
+    if (row.status === 'blocked') summary.blocked += Number(row.count || 0);
+    if (row.status === 'partial') summary.partial += Number(row.count || 0);
+  }
   for (const run of runs) {
     if (!agents.has(run.agentName)) agents.set(run.agentName, {agentName: run.agentName, executions: 0, completed: 0, failed: 0, blocked: 0, partial: 0, lastRun: null});
     const summary = agents.get(run.agentName);
-    summary.executions++;
-    if (run.status === 'completed') summary.completed++;
-    if (run.status === 'failed') summary.failed++;
-    if (run.status === 'blocked') summary.blocked++;
-    if (run.status === 'partial') summary.partial++;
     if (!summary.lastRun) summary.lastRun = run;
   }
   const findings = db.prepare(`SELECT finding_type AS findingType, severity, f.status AS status, COUNT(*) AS count
@@ -34,11 +40,11 @@ function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit =
     WHERE r.sport = ? AND r.season = ? GROUP BY d.decision ORDER BY d.decision`).all(sport, season)
     .map(row => ({decision: row.decision, total: Number(row.total || 0), wins: Number(row.wins || 0), losses: Number(row.losses || 0), pushes: Number(row.pushes || 0), pending: Number(row.pending || 0)}));
   const totals = {
-    executions: runs.length,
-    completed: runs.filter(run => run.status === 'completed').length,
-    failed: runs.filter(run => run.status === 'failed').length,
-    blocked: runs.filter(run => run.status === 'blocked').length,
-    partial: runs.filter(run => run.status === 'partial').length,
+    executions: executionCounts.reduce((sum, row) => sum + Number(row.count || 0), 0),
+    completed: executionCounts.filter(row => row.status === 'completed').reduce((sum, row) => sum + Number(row.count || 0), 0),
+    failed: executionCounts.filter(row => row.status === 'failed').reduce((sum, row) => sum + Number(row.count || 0), 0),
+    blocked: executionCounts.filter(row => row.status === 'blocked').reduce((sum, row) => sum + Number(row.count || 0), 0),
+    partial: executionCounts.filter(row => row.status === 'partial').reduce((sum, row) => sum + Number(row.count || 0), 0),
     openFindings: findings.filter(row => row.status === 'open').reduce((sum, row) => sum + row.count, 0),
     decisions: decisions.reduce((sum, row) => sum + row.total, 0),
   };
