@@ -52,13 +52,17 @@ const KICKOFF_OR_END_OF_DAY = `CASE WHEN m.kickoff_time GLOB '[0-9][0-9][0-9][0-
 // Timestamps are compared to the millisecond; datetime() would truncate to whole seconds.
 const MS = expression => `strftime('%Y-%m-%d %H:%M:%f', ${expression})`;
 // A player line is available at a cutoff only when the latest successful import of its source, competition and
-// season is at or before it, and any recorded result observation is too. Imports rewrite a source's lines and
-// there is no per-record timestamp, so this fails closed: it can understate old-cutoff history, never leak.
-// Uses aliases l (player line) and m (match) and two cutoff placeholders.
+// season is at or before it, the link from the line's source player id to our player was made by then, and any
+// recorded result observation is too. Imports rewrite a source's lines and there is no per-record timestamp, so
+// this fails closed: it can understate old-cutoff history, never leak.
+// Uses aliases l (player line) and m (match) and three cutoff placeholders: import, identity link, result.
 const LINE_AVAILABLE = `${MS(`(SELECT MAX(r.finished_at) FROM football_import_runs r
         JOIN football_seasons rs ON rs.id = m.season_id
         WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
           AND r.season_label = rs.label)`)} <= ${MS('?')}
+      AND ${MS(`(SELECT MIN(pl.linked_at) FROM football_source_ids pl
+        WHERE pl.kind = 'player' AND pl.source = l.source AND pl.source_id = l.source_player_id
+          AND pl.entity_id = l.player_id)`)} <= ${MS('?')}
       AND (m.result_observed_at IS NULL OR ${MS('m.result_observed_at')} <= ${MS('?')})`;
 
 const SUPPORTED_PROP_MARKETS = Object.freeze(Object.keys(PROP_MARKET_SPECS));
@@ -149,7 +153,7 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
       AND (m.lineups_observed_at IS NULL OR ${MS('m.lineups_observed_at')} <= ${MS('?')})
       AND m.match_date >= ?
       AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
-    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
+    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const lineupRows = matchId
     ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId,
           0 AS teamGames, m.lineups_observed_at AS lastPlayedAt,
@@ -313,7 +317,7 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
       AND m.match_date >= ?
       AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
       AND l.minutes > 0
-    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, floorDate, cutoffAt);
+    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const rowsByAlias = new Map();
   for (const row of rows) {
     if (!rowsByAlias.has(row.playerId)) rowsByAlias.set(row.playerId, []);

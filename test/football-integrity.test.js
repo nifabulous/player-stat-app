@@ -94,6 +94,9 @@ function historyFixture(db) {
   insertAlias.run('fm-hist', 'fbref', 'fb-o', 'fp-other', 9);
   insertAlias.run('fm-norun', 'statsbomb', 'sb-1', 'fp-1', 4);
   insertAlias.run('fm-mix', 'fbref', 'fb-mix', 'fp-mix', 6);
+  // Identity links for every fixture line; INSERT OR IGNORE keeps the explicit link times set above.
+  db.exec(`INSERT OR IGNORE INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at)
+    SELECT DISTINCT source, 'player', source_player_id, player_id, 'exact', '2026-10-01T00:00:00.000Z' FROM football_player_lines`);
 }
 
 test('a match with lines from two sources contributes one appearance', () => {
@@ -166,6 +169,28 @@ test('history orders and selects by UTC instant when a kickoff carries an offset
   const history = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1');
   assert.deepEqual(history.map(r => r.matchId), ['fm-late', 'fm-a', 'fm-hist']);
   assert.equal(history[1].playedAt, '2026-11-08T14:00:00.000Z');
+  db.close();
+});
+
+test('a line is not available before the link from its source player id to our player existed', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_source_ids SET linked_at = '2026-11-05T00:00:00.000Z' WHERE source = 'flashscore' AND source_id = 'fs-1'").run();
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  // fm-a's result was observed and imported by 2026-11-02, but the identity link only exists from 2026-11-05.
+  assert.ok(!ids('2026-11-03T00:00:00.000Z').includes('fm-a'));
+  assert.ok(ids('2026-11-06T00:00:00.000Z').includes('fm-a'));
+  assert.ok(!squadIds(db, '2026-11-03T00:00:00.000Z').includes('fp-1'));
+  db.close();
+});
+
+test('the identity link must point at the line\'s own player', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // The source id's link now belongs to a different player, so it says nothing about fp-1's identity.
+  db.prepare("UPDATE football_source_ids SET entity_id = 'fp-other' WHERE source = 'flashscore' AND source_id = 'fs-1'").run();
+  const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
+  assert.ok(!ids.includes('fm-a'));
   db.close();
 });
 

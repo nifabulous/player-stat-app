@@ -62,6 +62,8 @@ function unifiedEdgesFixture(db) {
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, xg, xa)
     VALUES (?, 'flashscore', 'saka', 'fb-saka', 'st-h', 'fb-h', 'FW', 90, 1, 1, 4, 2, 0.7, 0.4)`);
   for (const id of ['fm-past-1', 'fm-past-2', 'fm-past-3', 'fm-past-4']) insertLine.run(id);
+  db.exec(`INSERT OR IGNORE INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at)
+    SELECT DISTINCT source, 'player', source_player_id, player_id, 'exact', '2026-10-01T00:00:00.000Z' FROM football_player_lines`);
   db.prepare(`INSERT INTO football_market_quotes
     (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
     VALUES ('fm-up', 'sportybet', 'sportybet', 'player_goals', 'pre_close', 'k-goal', null, 'Saka, Bukayo (Arsenal) 1+', 2.8, 'player', '101', 'Saka, Bukayo (Arsenal)', '2026-12-08T11:00:00.000Z')`).run();
