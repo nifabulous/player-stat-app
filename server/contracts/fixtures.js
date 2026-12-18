@@ -24,4 +24,4 @@ function normalizeFixture(input) {
   return fixture;
 }
 
-module.exports = {normalizeFixture, STATUSES};
+module.exports = {normalizeFixture, FIXTURE_STATUSES: STATUSES};
