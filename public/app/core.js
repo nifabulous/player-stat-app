@@ -435,6 +435,7 @@ const state = {
   footballQuery:'', footballDate:'ALL', basketballQuery:'', basketballDate:'ALL',
   health:{data:null, loading:false, error:null},
   aiInsights:{data:null, season:null, loading:false, error:null},
+  aiEffectiveness:{data:null, season:null, loading:false, error:null},
   insightsSection:'overview',
   detailCache:new Map(),
   detailRequestToken:0,
@@ -466,6 +467,8 @@ const state = {
   healthAbortController:null,
   aiInsightsRequestToken:0,
   aiInsightsAbortController:null,
+  aiEffectivenessRequestToken:0,
+  aiEffectivenessAbortController:null,
 };
 
 const URL_STATE_API = window.PlayerStatViewState;

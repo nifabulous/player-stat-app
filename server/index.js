@@ -235,7 +235,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
     }
 
-    if (url.pathname === '/api/agents/insights') {
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness') {
       return handleAgentInsightsRequest({db, url, send: (status, body) => send(res, status, body)});
     }
 
