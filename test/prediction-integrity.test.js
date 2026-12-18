@@ -145,3 +145,14 @@ test('fails closed when a snapshot is JSON null', () => {
   assert.equal(report.malformedSnapshots.count, 1);
   db.close();
 });
+
+test('fails closed when a recommendation entry is malformed', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  db.prepare("UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = 'integrity-prediction'")
+    .run(JSON.stringify({recommendedMarkets: [null], markets: {}}));
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run'});
+  assert.equal(report.publicationAllowed, false);
+  assert.equal(report.malformedSnapshots.count, 1);
+  db.close();
+});
