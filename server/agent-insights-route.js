@@ -1,15 +1,19 @@
 'use strict';
 
 const {getAgentInsights} = require('./agent-insights');
+const {getAgentEffectiveness} = require('./agent-effectiveness');
 
 function handleAgentInsightsRequest({db, url, send}) {
   const sport = url.searchParams.get('sport') || 'basketball';
   if (sport !== 'basketball') return send(400, {error: 'agent insights currently support basketball only'});
   const seasonText = url.searchParams.get('season');
   if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
+  const season = seasonText || '2026/27';
+  if (url.pathname === '/api/agents/effectiveness') {
+    return send(200, getAgentEffectiveness(db, {sport, season}));
+  }
   const limitText = url.searchParams.get('limit') || '100';
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(400, {error: 'limit must be between 1 and 500'});
-  const season = seasonText || '2026/27';
   try { return send(200, getAgentInsights(db, {sport, season, limit: Number(limitText)})); }
   catch (error) {
     if (String(error.message || '').startsWith('agent insight history exceeds ')) return send(400, {error: error.message});

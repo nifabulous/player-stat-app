@@ -218,34 +218,70 @@ function renderPredictionsSection(data){
 }
 
 function renderPerformanceSection(data){
-  const p = data.performance || {};
-  const cohorts = [
-    ['Baseline (all selections)', p.baseline || {}],
-    ['Agent-assisted (accepted)', p.agentAssisted || {}],
-    ['Rejected (unsupported)', p.rejected || {}],
-    ['Downgraded (uncertain or wait)', p.downgraded || {}],
-  ];
-  const rows = cohorts.map(([label, m]) => `<tr>
-    <td class="l"><strong>${esc(label)}</strong></td>
-    <td>${fmtInt(m.totalSelections || 0)}</td>
-    <td>${fmtInt(m.settled || 0)}</td>
-    <td>${fmtInt(m.wins || 0)}</td>
-    <td>${fmtInt(m.losses || 0)}</td>
-    <td>${fmtInt(m.pushes || 0)}</td>
-    <td>${insightPct(m.accuracy)}</td>
-    <td>${insightNum(m.profit, 2)}</td>
-    <td>${insightPct(m.roi)}</td>
-  </tr>`).join('');
+  const effReq = state.aiEffectiveness || {};
+  const eff = effReq.data || data.effectiveness || {};
+  const cohorts = eff.cohorts || {};
+  const base = cohorts.baseline || data.performance?.baseline || {};
+  const analyst = cohorts.analyst || {};
+  const both = cohorts.analystCritic || data.performance?.agentAssisted || {};
+  const metricRows = [
+    ['Total selections', insightInt(base.totalSelections), insightInt(analyst.totalSelections), insightInt(both.totalSelections)],
+    ['Settled selections', insightInt(base.settledSelections ?? base.settled), insightInt(analyst.settledSelections), insightInt(both.settledSelections ?? both.settled)],
+    ['Accuracy', insightPct(base.accuracy), insightPct(analyst.accuracy), insightPct(both.accuracy)],
+    ['Simulated ROI', insightPct(base.simulatedRoi ?? base.roi), insightPct(analyst.simulatedRoi), insightPct(both.simulatedRoi ?? both.roi)],
+    ['Brier score', insightNum(base.brierScore, 4), insightNum(analyst.brierScore, 4), insightNum(both.brierScore, 4)],
+    ['Calibration error', insightNum(base.calibrationError, 4), insightNum(analyst.calibrationError, 4), insightNum(both.calibrationError, 4)],
+    ['Maximum drawdown (u)', insightNum(base.maxDrawdown, 2), insightNum(analyst.maxDrawdown, 2), insightNum(both.maxDrawdown, 2)],
+    ['Selection coverage', insightPct(base.selectionCoverage), insightPct(analyst.selectionCoverage), insightPct(both.selectionCoverage)],
+  ].map(([label, b, a, c]) => `<tr><td class="l"><strong>${esc(label)}</strong></td><td>${esc(b)}</td><td>${esc(a)}</td><td>${esc(c)}</td></tr>`).join('');
+
+  const rej = eff.rejections || {};
+  const down = eff.downgraded || {};
+  const resImpact = eff.researchImpact || {};
+  const pt = eff.playingTime || {};
+  const breakdownTable = (title, items, emptyMsg) => {
+    const rows = (items || []).length
+      ? items.map(item => `<tr>
+          <td class="l"><strong>${esc(item.key)}</strong></td>
+          <td>${insightInt(item.baseline?.settledSelections)} / ${insightInt(item.baseline?.totalSelections)}</td>
+          <td>${insightPct(item.baseline?.accuracy)}</td>
+          <td>${insightPct(item.baseline?.simulatedRoi)}</td>
+          <td>${insightPct(item.analyst?.simulatedRoi)}</td>
+          <td>${insightPct(item.analystCritic?.simulatedRoi)}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="6" class="empty">${esc(emptyMsg)}</td></tr>`;
+    return `<section class="card gap">
+      <div class="cardhead"><h3>${esc(title)}</h3><span class="dataset-meta">Frozen pregame prices</span></div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Segment</th><th>Baseline settled</th><th>Baseline acc</th><th>Baseline ROI</th><th>Analyst ROI</th><th>Analyst + Critic ROI</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>`;
+  };
 
   return `
     <section class="card">
-      <div class="cardhead"><h3>Baseline versus agent-assisted results</h3><span class="dataset-meta">Season ${esc(data.season)}</span></div>
+      <div class="cardhead"><h3>Baseline versus agent effectiveness</h3><span class="dataset-meta">Season ${esc(data.season)}</span></div>
       <div class="tableWrap"><table class="grid-table">
-        <thead><tr><th class="l">Cohort</th><th>Selections</th><th>Settled</th><th>Wins</th><th>Losses</th><th>Pushes</th><th>Accuracy</th><th>Profit (u)</th><th>ROI</th></tr></thead>
-        <tbody>${rows}</tbody>
+        <thead><tr><th class="l">Metric</th><th>Baseline</th><th>Analyst</th><th>Analyst + Critic</th></tr></thead>
+        <tbody>${metricRows}</tbody>
       </table></div>
-      <p class="note">Settled outcomes compare frozen pregame selections using the latest recorded settlement revision. n/a appears when no settled selections exist yet.</p>
-    </section>`;
+      <p class="note">All cohorts evaluate the same pregame selection set (frozen at prediction cutoff) and original recorded prices, using pre-tipoff agent decisions and research. n/a appears when no settled selections exist yet.</p>
+    </section>
+    <section class="card gap">
+      <div class="cardhead"><h3>Rejection, downgrade, research, and minutes impact</h3><span class="dataset-meta">Pregame decisions</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="l">Losses correctly rejected</div><div class="v">${insightInt(rej.losingCorrectlyRejected)}</div></div>
+        <div class="tile"><div class="l">Wins incorrectly rejected</div><div class="v">${insightInt(rej.winningIncorrectlyRejected)}</div></div>
+        <div class="tile"><div class="l">Rejection precision</div><div class="v">${insightPct(rej.rejectionPrecision)}</div></div>
+        <div class="tile"><div class="l">Downgraded ROI</div><div class="v">${insightPct(down.simulatedRoi)}</div></div>
+        <div class="tile"><div class="l">Research-associated ROI</div><div class="v">${insightPct(resImpact.simulatedRoi)}</div></div>
+        <div class="tile"><div class="l">Playing-time MAE delta</div><div class="v">${insightNum(pt.maeImprovement, 3)}</div></div>
+      </div>
+      <p class="note">Downgraded selections: ${insightInt(down.totalSelections)} (${insightInt(down.settledSelections)} settled, ${insightPct(down.accuracy)} accuracy). Selections with pre-tipoff research findings (observational association): ${insightInt(resImpact.totalSelections)}. Playing-time MAE: baseline ${insightNum(pt.baselineMae, 3)} min, revised ${insightNum(pt.revisedMae, 3)} min (${insightInt(pt.settledCount)} settled).</p>
+    </section>
+    ${breakdownTable('Performance by market', eff.byMarket, 'No market breakdown available yet.')}
+    ${breakdownTable('Performance by confidence band', eff.byConfidenceBand, 'No confidence band breakdown available yet.')}`;
 }
 
 function renderAiInsights(){
@@ -265,9 +301,11 @@ function renderAiInsights(){
   const data = req.data;
   if (!data) { el.innerHTML = '<div class="empty">Open this tab to load AI Insights.</div>'; return; }
   const section = state.insightsSection || 'overview';
+  const effReq = section === 'performance' ? state.aiEffectiveness : null;
   let notice = '';
-  if (req.loading) notice = '<p class="note">Refreshing AI Insights…</p>';
+  if (req.loading || effReq?.loading) notice = '<p class="note">Refreshing AI Insights…</p>';
   else if (req.error) notice = `<p class="note">Could not refresh AI Insights: ${esc(req.error)}. Showing last loaded results.</p>`;
+  else if (effReq?.error) notice = `<p class="note">Could not load effectiveness report: ${esc(effReq.error)}.</p>`;
   let body = '';
   if (section === 'activity') body = renderActivitySection(data);
   else if (section === 'research') body = renderResearchSection(data);
@@ -278,7 +316,12 @@ function renderAiInsights(){
 }
 
 async function loadAiInsights({force = false} = {}){
-  if (state.sport !== 'basketball') { renderAiInsights(); return; }
+  if (state.sport !== 'basketball') {
+    state.aiInsightsAbortController?.abort();
+    if (state.aiInsights.loading) state.aiInsights = {...state.aiInsights, loading: false};
+    renderAiInsights();
+    return;
+  }
   const season = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
   const sameSeason = state.aiInsights.season === season;
   if (state.aiInsights.loading && sameSeason && !force) return;
@@ -294,14 +337,61 @@ async function loadAiInsights({force = false} = {}){
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
     const currentSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
-    if (token !== state.aiInsightsRequestToken || state.sport !== 'basketball' || currentSeason !== season) return;
+    if (token !== state.aiInsightsRequestToken) return;
+    if (state.sport !== 'basketball' || currentSeason !== season) {
+      state.aiInsights = {data: previousData, season, loading: false, error: null};
+      return;
+    }
     state.aiInsights = {data: body, season, loading: false, error: null};
     renderAiInsights();
   } catch (error) {
-    if (token !== state.aiInsightsRequestToken || error.name === 'AbortError') return;
+    if (token !== state.aiInsightsRequestToken) return;
     const currentSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
-    if (currentSeason !== season) return;
+    if (error.name === 'AbortError' || state.sport !== 'basketball' || currentSeason !== season) {
+      state.aiInsights = {data: previousData, season, loading: false, error: null};
+      return;
+    }
     state.aiInsights = {data: previousData, season, loading: false, error: error.message};
+    renderAiInsights();
+  }
+}
+
+async function loadAiEffectiveness({force = false} = {}){
+  if (state.sport !== 'basketball') {
+    state.aiEffectivenessAbortController?.abort();
+    if (state.aiEffectiveness.loading) state.aiEffectiveness = {...state.aiEffectiveness, loading: false};
+    return;
+  }
+  const season = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
+  const sameSeason = state.aiEffectiveness.season === season;
+  if (state.aiEffectiveness.loading && sameSeason && !force) return;
+  if (force || !sameSeason) state.aiEffectivenessAbortController?.abort();
+  state.aiEffectivenessRequestToken++;
+  const token = state.aiEffectivenessRequestToken;
+  state.aiEffectivenessAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+  const previousData = sameSeason ? state.aiEffectiveness.data : null;
+  state.aiEffectiveness = {data: previousData, season, loading: true, error: null};
+  renderAiInsights();
+  try {
+    const response = await fetch(`/api/agents/effectiveness?sport=basketball&season=${encodeURIComponent(season)}`, {signal: state.aiEffectivenessAbortController?.signal});
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    const currentSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
+    if (token !== state.aiEffectivenessRequestToken) return;
+    if (state.sport !== 'basketball' || currentSeason !== season) {
+      state.aiEffectiveness = {data: previousData, season, loading: false, error: null};
+      return;
+    }
+    state.aiEffectiveness = {data: body, season, loading: false, error: null};
+    renderAiInsights();
+  } catch (error) {
+    if (token !== state.aiEffectivenessRequestToken) return;
+    const currentSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
+    if (error.name === 'AbortError' || state.sport !== 'basketball' || currentSeason !== season) {
+      state.aiEffectiveness = {data: previousData, season, loading: false, error: null};
+      return;
+    }
+    state.aiEffectiveness = {data: previousData, season, loading: false, error: error.message};
     renderAiInsights();
   }
 }

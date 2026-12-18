@@ -142,6 +142,10 @@ function renderAll({syncUrl = true} = {}){
     const targetSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
     const staleSeason = state.aiInsights.season !== targetSeason;
     if (staleSeason || (!state.aiInsights.loading && !state.aiInsights.data && !state.aiInsights.error)) void loadAiInsights();
+    if (state.insightsSection === 'performance' && typeof loadAiEffectiveness === 'function') {
+      const staleEff = state.aiEffectiveness.season !== targetSeason;
+      if (staleEff || (!state.aiEffectiveness.loading && !state.aiEffectiveness.data && !state.aiEffectiveness.error)) void loadAiEffectiveness();
+    }
   }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
@@ -463,11 +467,13 @@ document.addEventListener('click', e => {
   if (d.insightsSection !== undefined) {
     state.insightsSection = d.insightsSection;
     if (typeof renderAiInsights === 'function') renderAiInsights();
+    if (d.insightsSection === 'performance' && typeof loadAiEffectiveness === 'function') void loadAiEffectiveness();
     syncViewUrl({mode:'push'});
     return;
   }
   if (d.insightsRetry !== undefined) {
     if (typeof loadAiInsights === 'function') void loadAiInsights({force:true});
+    if (state.insightsSection === 'performance' && typeof loadAiEffectiveness === 'function') void loadAiEffectiveness({force:true});
     return;
   }
   if (d.predictionEvaluationRetry !== undefined) { void Promise.all([loadPredictionHealth({force:true}), loadPredictionEvaluation({force:true}), loadPredictionInjuries({force:true})]); return; }
