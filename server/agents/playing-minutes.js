@@ -118,7 +118,7 @@ function assess(row, lines, availabilityRow) {
   const findings = [];
   const evidenceSourceIds = [];
   if (availabilityRow && ['out', 'questionable'].includes(status)) {
-    evidenceSourceIds.push(`availability-${availabilityRow.id}`);
+    evidenceSourceIds.push(`availability-${row.gameId}-${availabilityRow.id}`);
     findings.push({
       findingType: status === 'out' ? 'MINUTES_RESTRICTION_OUT' : 'MINUTES_RESTRICTION_QUESTIONABLE',
       severity: status === 'out' ? 'high' : 'medium',
@@ -171,7 +171,7 @@ function runPlayingMinutesAgent(db, {sport = 'basketball', season = '2026/27', g
           payload: {minutes: entry.minutes, started: entry.started},
         }));
         const availabilityEvidence = item.availability.observedAt ? [{
-          id: `availability-${item.availability.id}`,
+          id: `availability-${item.gameId}-${item.availability.id}`,
           gameId: item.gameId, playerId: item.playerId, sourceType: item.availability.source || 'availability',
           sourceUrl: item.availability.sourceUrl || null, sourceRecordId: `availability-${item.playerId}-${item.availability.observedAt}`,
           observedAt: item.availability.observedAt, payload: item.availability,
