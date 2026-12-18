@@ -1,0 +1,19 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
+const {listCompetitionCatalog, syncCompetitionRegistry, upsertCompetitionHealth} = require('../server/platform/competition-store');
+
+test('competition store syncs registry and carries readiness health', () => {
+  const db = openDb(':memory:');
+  assert.equal(syncCompetitionRegistry(db).competitions > 0, true);
+  const nba = listCompetitionCatalog(db, {sport: 'basketball'}).find(item => item.key === 'nba');
+  assert.equal(nba.active, true);
+  upsertCompetitionHealth(db, {competitionId: nba.id, season: '2026/27', status: 'partial', coverage: {fixtures: 12}});
+  const health = listCompetitionCatalog(db, {sport: 'basketball', season: '2026/27'}).find(item => item.id === nba.id).health;
+  assert.equal(health.status, 'partial');
+  assert.deepEqual(health.coverage, {fixtures: 12});
+  assert.equal(typeof health.checkedAt, 'string');
+  db.close();
+});
