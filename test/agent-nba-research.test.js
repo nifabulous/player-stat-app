@@ -56,6 +56,9 @@ test('NBA research can be scoped to a game and bounds the horizon', () => {
   const db = openDb(':memory:');
   seedResearch(db);
   assert.equal(researchRows(db, {season: '2026/27', gameId: 'missing', now: '2026-12-18T00:00:00.000Z'}).games.length, 0);
+  db.prepare("UPDATE games SET updated_at = '2026-12-18T00:30:00.000Z' WHERE id = 'research-game'").run();
+  assert.equal(researchRows(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'}).games.length, 0);
+  db.prepare("UPDATE games SET updated_at = '2026-12-17T23:00:00.000Z' WHERE id = 'research-game'").run();
   assert.throws(() => researchRows(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z', horizonHours: 73}), /between 1 and 72/);
   const result = runNBAResearchAgent(db, {season: '2026/27', gameId: 'research-game', now: '2026-12-18T00:00:00.000Z', horizonHours: 5});
   assert.equal(result.result.games, 1);

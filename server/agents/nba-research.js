@@ -33,9 +33,9 @@ function researchRows(db, {season = '2026/27', gameId = null, now = new Date().t
   const end = new Date(Date.parse(asOf) + hours * 60 * 60 * 1000).toISOString();
   const gameClauses = [
     "g.sport = 'basketball'", "g.league = 'NBA'", 'g.season = ?', "g.status = 'scheduled'",
-    'g.scheduled_at >= ?', 'g.scheduled_at < ?',
+    'g.scheduled_at >= ?', 'g.scheduled_at < ?', 'g.updated_at <= ?',
   ];
-  const gameArgs = [season, asOf, end];
+  const gameArgs = [season, asOf, end, asOf];
   if (gameId) { gameClauses.push('g.id = ?'); gameArgs.push(gameId); }
   const games = db.prepare(`SELECT g.id AS gameId, g.scheduled_at AS scheduledAt,
       home.name AS homeTeam, away.name AS awayTeam
