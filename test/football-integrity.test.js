@@ -69,6 +69,11 @@ function historyFixture(db) {
       ('fm-hist', 1000001, '2026-10-01', '2026-10-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', NULL),
       ('fm-norun', 1000001, '2026-10-02', '2026-10-02T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'statsbomb', NULL),
       ('fm-mix', 1000001, '2026-10-05', '2026-10-05T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', '2026-10-05T18:00:00.000Z');
+    INSERT INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at) VALUES
+      ('flashscore', 'player', 'fs-1', 'fp-1', 'exact', '2026-10-01T00:00:00.000Z'),
+      ('fbref', 'player', 'fb-2', 'fp-2', 'exact', '2026-11-28T16:30:00.000Z'),
+      ('fbref', 'player', 'fb-o', 'fp-other', 'exact', '2026-11-28T16:30:00.000Z'),
+      ('fbref', 'player', 'fb-mix', 'fp-mix', 'exact', '2026-11-28T16:30:00.000Z');
     INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
       ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded'),
       ('statsbomb', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', NULL, 'failed');
@@ -169,6 +174,16 @@ test('a match with no observation time and no successful import is excluded', ()
   historyFixture(db);
   const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
   assert.ok(!ids.includes('fm-norun'));
+  db.close();
+});
+
+test('an alias is used only once its identity was linked, at or before the cutoff', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_source_ids SET linked_at = '2026-12-03T00:00:00.000Z' WHERE entity_id = 'fp-2'").run();
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  assert.ok(!ids('2026-12-01T00:00:00.000Z').includes('fm-hist'));
+  assert.ok(ids('2026-12-05T00:00:00.000Z').includes('fm-hist'));
   db.close();
 });
 

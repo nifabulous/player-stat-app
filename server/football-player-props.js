@@ -281,11 +281,14 @@ function latestPreCutoffPlayerQuotes(db, {matchId, market, cutoffAt}) {
 // never merge them, so history keyed by one id misses the other provider's matches. Players sharing a name and a
 // birth date are treated as one person for history. Matches stay single-counted because only the match's
 // selected lines source is read.
-function aliasPlayerIds(db, playerIds) {
+function aliasPlayerIds(db, playerIds, cutoffAt) {
   const aliases = new Map(playerIds.map(id => [id, new Set([id])]));
+  // An alias counts only once its identity existed in this system: its earliest source link is at or before the cutoff.
   const rows = db.prepare(`SELECT p.id AS id, q.id AS aliasId FROM football_players p
     JOIN football_players q ON q.birth_date = p.birth_date AND lower(q.display_name) = lower(p.display_name)
-    WHERE p.birth_date IS NOT NULL AND p.id IN (${playerIds.map(() => '?').join(', ')})`).all(...playerIds);
+    WHERE p.birth_date IS NOT NULL AND p.id IN (${playerIds.map(() => '?').join(', ')})
+      AND (q.id = p.id OR ${MS(`(SELECT MIN(si.linked_at) FROM football_source_ids si WHERE si.kind = 'player' AND si.entity_id = q.id)`)} <= ${MS('?')})`)
+    .all(...playerIds, cutoffAt);
   for (const row of rows) aliases.get(row.id).add(row.aliasId);
   return aliases;
 }
@@ -293,7 +296,7 @@ function aliasPlayerIds(db, playerIds) {
 function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const byPlayer = new Map(playerIds.map(id => [id, []]));
   if (!playerIds.length) return byPlayer;
-  const aliases = aliasPlayerIds(db, playerIds);
+  const aliases = aliasPlayerIds(db, playerIds, cutoffAt);
   const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
   const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
