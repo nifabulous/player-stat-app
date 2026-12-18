@@ -3,6 +3,8 @@
 // Pure normalization for football sources: names, team keys, competitions, season labels and birth dates.
 // Nothing here touches the database, so every rule can be tested in isolation.
 
+const {P1_FOOTBALL_TARGETS} = require('./football/competition-targets');
+
 const STOP_TOKENS = new Set([
   'de', 'da', 'do', 'dos', 'das', 'del', 'la', 'le', 'van', 'von', 'der', 'den',
   'al', 'el', 'bin', 'ibn', 'junior', 'jr', 'filho', 'neto',
@@ -11,7 +13,7 @@ const STOP_TOKENS = new Set([
 const TEAM_NOISE = new Set(['fc', 'cf', 'afc', 'sc', 'ac', 'club', 'cd', 'ud', 'sd', 'fk', 'sk', 'bk', 'the']);
 const TEAM_WORDS = new Map([['utd', 'united']]);
 
-const COMPETITIONS = Object.freeze({
+const BASE_COMPETITIONS = {
   'premier-league': {name: 'Premier League', country: 'England', kind: 'league', format: 'split', aliases: []},
   'la-liga': {name: 'La Liga', country: 'Spain', kind: 'league', format: 'split', aliases: ['LaLiga']},
   'bundesliga': {name: 'Bundesliga', country: 'Germany', kind: 'league', format: 'split', aliases: ['1. Bundesliga']},
@@ -40,7 +42,42 @@ const COMPETITIONS = Object.freeze({
   'uefa-euro': {name: 'UEFA Euro', country: null, kind: 'international', format: 'calendar', aliases: []},
   'copa-america': {name: 'Copa America', country: null, kind: 'international', format: 'calendar', aliases: []},
   'africa-cup-of-nations': {name: 'African Cup of Nations', country: null, kind: 'international', format: 'calendar', aliases: ['Africa Cup of Nations', 'AFCON']},
-});
+};
+
+// The P1 targets are the single list of what football should support. A target already covered by the literal above
+// (its name or an alias is a registered name) gives that entry its extra names; any other target is registered from the
+// list. Names are matched exactly after normalization, so a name that two competitions would share is rejected.
+function registryFromTargets(base) {
+  const owner = new Map();
+  for (const [id, meta] of Object.entries(base)) for (const name of [meta.name, ...meta.aliases]) owner.set(normalizeText(name), id);
+  const merged = Object.fromEntries(Object.entries(base).map(([id, meta]) => [id, {...meta, aliases: [...meta.aliases]}]));
+  const added = {};
+  for (const target of P1_FOOTBALL_TARGETS) {
+    const names = [target.name, ...target.aliases];
+    const matches = new Set(names.map(name => owner.get(normalizeText(name))).filter(Boolean));
+    if (matches.size > 1) throw new Error(`football target "${target.key}" matches several registered competitions: ${[...matches].join(', ')}`);
+    const id = matches.size ? [...matches][0] : target.key;
+    if (!matches.size) {
+      if (merged[id] || added[id]) throw new Error(`football competition id "${id}" is already registered`);
+      added[id] = {name: target.name, country: target.country, kind: target.kind, format: target.format, aliases: []};
+    }
+    const entry = merged[id] || added[id];
+    for (const name of names) {
+      const key = normalizeText(name);
+      if (owner.has(key) && owner.get(key) !== id) throw new Error(`football competition name "${name}" is claimed by ${owner.get(key)} and ${id}`);
+      if (owner.get(key) === id || key === normalizeText(entry.name)) continue;
+      entry.aliases.push(name);
+      owner.set(key, id);
+    }
+    owner.set(normalizeText(entry.name), id);
+  }
+  return {...merged, ...added};
+}
+
+const COMPETITIONS = Object.freeze(registryFromTargets(BASE_COMPETITIONS));
+// Competitions registered before the P1 targets were added. Importers that resolve names through the registry use this
+// to keep their scope until each new competition has had a reviewed import.
+const ESTABLISHED_COMPETITION_IDS = Object.freeze(new Set(Object.keys(BASE_COMPETITIONS)));
 
 // A canonical kickoff is a UTC ISO instant or nothing. FBref supplies only a bare local time such as "20:00",
 // which has no date or zone; stored as a timestamp it sorts and compares wrongly against ISO cutoffs. A value
@@ -173,6 +210,7 @@ function shiftDate(date, days) {
 }
 
 module.exports = {
+  ESTABLISHED_COMPETITION_IDS,
   STOP_TOKENS,
   normalizeKickoff,
   COMPETITIONS,

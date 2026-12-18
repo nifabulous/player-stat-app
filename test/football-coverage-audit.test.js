@@ -29,17 +29,17 @@ test('every target declares a valid kind and season format', () => {
   }
 });
 
-test('audit never reports a provider as wired unless that provider config names the competition', () => {
+test('every P1 target is registered and has a Flashscore config, and none is claimed as verified', () => {
   const audit = auditFootballCoverage();
   assert.equal(audit.total, 49);
+  assert.equal(audit.registered, 49);
+  assert.equal(audit.wired, 49);
+  assert.equal(audit.unregistered, 0);
   for (const row of audit.rows) {
-    if (row.status === 'wired-unverified') assert.ok(row.wiredSources.length > 0, row.key);
-    if (row.wiredSources.length === 0) assert.notEqual(row.status, 'wired-unverified', row.key);
-    if (!row.registered) assert.equal(row.status, 'unregistered', row.key);
+    // Wired means a provider config names the competition. Data coverage is a separate, later question.
+    assert.equal(row.status, 'wired-unverified', row.key);
+    assert.ok(row.wiredSources.length > 0, row.key);
   }
-  const copa = audit.rows.find(r => r.key === 'copa-del-rey');
-  assert.equal(copa.status, 'unregistered');
-  assert.deepEqual(copa.wiredSources, []);
 });
 
 test('audit resolves renamed competitions through aliases', () => {
