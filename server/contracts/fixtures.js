@@ -1,6 +1,6 @@
 'use strict';
 
-const {text, timestamp, object} = require('./validation');
+const {finite, text, timestamp, object} = require('./validation');
 
 const STATUSES = new Set(['scheduled', 'live', 'final', 'postponed', 'cancelled']);
 
@@ -15,9 +15,10 @@ function normalizeFixture(input) {
     id: text(value.id, 'fixture.id'), sport, competition: text(value.competition, 'fixture.competition'),
     season: text(value.season, 'fixture.season'), scheduledAt, status,
     homeTeamId: text(value.homeTeamId, 'fixture.homeTeamId'), awayTeamId: text(value.awayTeamId, 'fixture.awayTeamId'),
-    homeScore: value.homeScore ?? null, awayScore: value.awayScore ?? null,
+    homeScore: finite(value.homeScore, 'fixture.homeScore', {min: 0}), awayScore: finite(value.awayScore, 'fixture.awayScore', {min: 0}),
   };
   if (fixture.homeTeamId === fixture.awayTeamId) throw new Error('fixture teams must differ');
+  if (status === 'final' && (fixture.homeScore === null || fixture.awayScore === null)) throw new Error('final fixture requires scores');
   return fixture;
 }
 

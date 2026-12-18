@@ -8,10 +8,11 @@ function normalizeSettlement(input) {
   const value = object(input, 'settlement');
   const status = text(value.status, 'settlement.status');
   if (!STATUSES.has(status)) throw new Error('settlement.status is invalid');
+  const requiresOutcome = ['won', 'lost', 'push'].includes(status);
   return {
     selectionId: text(value.selectionId, 'settlement.selectionId'), revision: finite(value.revision, 'settlement.revision', {required: true, min: 1}),
-    status, actualValue: finite(value.actualValue, 'settlement.actualValue'), payout: finite(value.payout, 'settlement.payout'),
-    profit: finite(value.profit, 'settlement.profit'), gradedAt: timestamp(value.gradedAt, 'settlement.gradedAt'),
+    status, actualValue: finite(value.actualValue, 'settlement.actualValue', {required: requiresOutcome}), payout: finite(value.payout, 'settlement.payout', {required: requiresOutcome}),
+    profit: finite(value.profit, 'settlement.profit', {required: requiresOutcome}), gradedAt: timestamp(value.gradedAt, 'settlement.gradedAt'),
     source: text(value.source, 'settlement.source', {required: false}), notes: text(value.notes, 'settlement.notes', {required: false}), payload: value.payload || {},
   };
 }

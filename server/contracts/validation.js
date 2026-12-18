@@ -11,6 +11,7 @@ function text(value, field, {required = true} = {}) {
 }
 
 function timestamp(value, field) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} must be a valid ISO timestamp`);
   const result = new Date(value);
   if (!Number.isFinite(result.getTime())) throw new Error(`${field} must be a valid ISO timestamp`);
   return result.toISOString();
