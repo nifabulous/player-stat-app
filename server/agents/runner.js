@@ -58,7 +58,7 @@ function runAgent(db, {
     throw error;
   }
   try {
-    const result = execute();
+    const result = execute({db, id, agentName, agentVersion, sport, season, scope, now});
     const status = ['completed', 'partial', 'blocked', 'skipped', 'cancelled'].includes(result?.status) ? result.status : 'completed';
     const completedAt = new Date(clock()).toISOString();
     db.prepare(`UPDATE agent_runs SET status = ?, completed_at = ?, result_json = ? WHERE id = ?`)
