@@ -12,7 +12,7 @@ function text(value, field, {required = true} = {}) {
 
 function timestamp(value, field) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} must be a valid ISO timestamp`);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) throw new Error(`${field} must include an explicit timezone`);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) throw new Error(`${field} must include an explicit timezone and millisecond precision at most`);
   const result = new Date(value);
   if (!Number.isFinite(result.getTime())) throw new Error(`${field} must be a valid ISO timestamp`);
   return result.toISOString();

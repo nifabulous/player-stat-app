@@ -13,10 +13,13 @@ test('shared contracts normalize football and basketball fixtures', () => {
 
 test('shared contracts enforce point-in-time prediction and market ordering', () => {
   assert.throws(() => normalizePrediction({id: 'p', sport: 'basketball', competition: 'NBA', season: '2026/27', gameId: 'g', scheduledAt: '2026-12-18T10:00:00Z', generatedAt: '2026-12-18T09:00:00Z', cutoffAt: '2026-12-18T09:30:00Z'}), /timestamps are not point-in-time ordered/);
-  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T10:01:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /post-kickoff/);
+  assert.throws(() => normalizePrediction({id: 'p', sport: 'basketball', competition: 'NBA', season: '2026/27', gameId: 'g', scheduledAt: '2026-12-18T10:00:00Z', generatedAt: '2026-12-18T09:00:00Z', cutoffAt: '2026-12-18T08:30:00Z', minutes: -1}), /prediction.minutes/);
+  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T10:01:00Z', cutoffAt: '2026-12-18T09:00:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /post-kickoff/);
+  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /cutoff/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:30:00Z', cutoffAt: '2026-12-18T09:00:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /post-cutoff/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: null, scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /valid ISO timestamp/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /explicit timezone/);
+  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00.0009Z', cutoffAt: '2026-12-18T09:00:01Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /millisecond precision/);
 });
 
 test('shared contracts validate settlements and agent decisions', () => {
