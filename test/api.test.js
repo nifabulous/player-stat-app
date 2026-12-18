@@ -375,7 +375,8 @@ test('serves the app-owned select and date-range controls as JavaScript', () => 
 test('serves focused browser modules instead of one application script', () => withServer(seeded, async base => {
   const page = await (await fetch(`${base}/`)).text();
   const eagerModules = ['core', 'views', 'module-loader', 'runtime', 'bootstrap'];
-  const lazyModules = ['history', 'prediction-core', 'prediction-ledger', 'prediction-panels', 'football-predictions', 'profile', 'match'];
+  const {MODULES} = require('../public/app/module-loader');
+  const lazyModules = new Set(Object.values(MODULES).flat().map(src => path.basename(src, '.js')));
   for (const name of eagerModules) {
     assert.match(page, new RegExp(`<script src="/app/${name}\\.js\\?v=[^"]+" defer><\\/script>`));
     const response = await fetch(`${base}/app/${name}.js`);
