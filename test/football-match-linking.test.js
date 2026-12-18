@@ -35,13 +35,13 @@ function stage(db, seasonId, source, overrides = {}) {
 test('the same fixture from three sources, a day apart, becomes one entity match', () => {
   const {db, seasonId} = setup();
   const a = stage(db, seasonId, 'flashscore', {matchDate: '2023-08-12', homeScore: 2, awayScore: 1});
-  const b = stage(db, seasonId, 'fbref', {matchDate: '2023-08-13', homeScore: 2, awayScore: 1, kickoffTime: '15:00'});
+  const b = stage(db, seasonId, 'fbref', {matchDate: '2023-08-13', homeScore: 2, awayScore: 1, kickoffTime: '2023-08-13T15:00:00.000Z'});
   const c = stage(db, seasonId, 'football-data', {matchDate: '2023-08-12'});
   assert.equal(a.held, false);
   assert.equal(b.matchId, a.matchId);
   assert.equal(c.matchId, a.matchId);
   const match = db.prepare('SELECT match_date AS d, kickoff_time AS k, score_source AS s, status FROM football_matches').get();
-  assert.deepEqual({...match}, {d: '2023-08-13', k: '15:00', s: 'fbref', status: 'finished'});
+  assert.deepEqual({...match}, {d: '2023-08-13', k: '2023-08-13T15:00:00.000Z', s: 'fbref', status: 'finished'});
   assert.deepEqual(seasonMatchCounts(db, seasonId).entityMatches, 1);
   db.close();
 });

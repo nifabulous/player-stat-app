@@ -3,7 +3,7 @@
 // Source matches, match dedupe and the one-source-per-match selection that every read relies on.
 
 const crypto = require('node:crypto');
-const {shiftDate} = require('./football-normalize');
+const {shiftDate, normalizeKickoff} = require('./football-normalize');
 const {resolve} = require('./football-entities');
 
 const LINES_PRIORITY = Object.freeze(['fbref', 'flashscore', 'statsbomb', 'transfermarkt']);
@@ -25,9 +25,20 @@ function byPriority(priority, rows) {
   return [...rows].sort((a, b) => rank(priority, a.source) - rank(priority, b.source) || String(a.source).localeCompare(String(b.source)));
 }
 
+// Older Flashscore imports stored the provider prefix in source_match_id. Rename such a row to the bare id so a
+// re-import updates it instead of staging a second source match, which would attach to a second canonical match.
+function healLegacySourceMatchId(db, source, sourceMatchId) {
+  if (source !== 'flashscore') return;
+  const legacy = `flashscore-football-match-${sourceMatchId}`;
+  const hasBare = db.prepare('SELECT 1 AS found FROM football_source_matches WHERE source = ? AND source_match_id = ?').get(source, sourceMatchId);
+  if (hasBare) return;
+  db.prepare('UPDATE football_source_matches SET source_match_id = ? WHERE source = ? AND source_match_id = ?').run(sourceMatchId, source, legacy);
+}
+
 function stageSourceMatch(db, row) {
   if (!STATUSES.has(row.status)) throw new Error(`unknown match status "${row.status}" for ${row.source} ${row.sourceMatchId}`);
   const sourceMatchId = stableSourceMatchId(row.source, row.sourceMatchId);
+  healLegacySourceMatchId(db, row.source, sourceMatchId);
   db.prepare(`INSERT INTO football_source_matches (source, source_match_id, match_id, previous_match_id, season_id, season_label, match_date,
       kickoff_time, home_source_team_id, away_source_team_id, home_source_team_name, away_source_team_name, neutral_venue,
       home_score, away_score, status, source_url)
@@ -76,14 +87,14 @@ function recomputeMatch(db, matchId, {resultObservedAt = null} = {}) {
   if (!sources.length) throw new Error(`football match ${matchId} has no source match`);
   const primary = sources[0];
   const scored = sources.find(row => row.homeScore !== null && row.awayScore !== null);
-  const kickoff = sources.find(row => row.kickoffTime);
+  const kickoff = sources.find(row => normalizeKickoff(row.kickoffTime));
   const withLines = new Set(db.prepare('SELECT DISTINCT source FROM football_player_lines WHERE match_id = ?').all(matchId).map(row => row.source));
   const linesSource = LINES_PRIORITY.find(source => withLines.has(source)) ?? [...withLines].sort()[0] ?? null;
   const status = scored ? (scored.status === 'live' ? 'live' : 'finished') : primary.status;
   const nextResultObservedAt = status === 'finished' ? (match.resultObservedAt || resultObservedAt || null) : null;
   db.prepare(`UPDATE football_matches SET match_date = ?, kickoff_time = ?, status = ?, home_score = ?, away_score = ?,
       score_source = ?, lines_source = ?, lineups_source = ?, result_observed_at = ? WHERE id = ?`)
-    .run(primary.matchDate, kickoff ? kickoff.kickoffTime : null, status,
+    .run(primary.matchDate, kickoff ? normalizeKickoff(kickoff.kickoffTime) : null, status,
       scored ? scored.homeScore : null, scored ? scored.awayScore : null, scored ? scored.source : null,
       linesSource, chooseLineupsSource(db, matchId, match.home, match.away), nextResultObservedAt, matchId);
 }
@@ -196,7 +207,7 @@ function attachSourceMatch(db, {source, sourceMatchId, resultObservedAt = null})
   if (!matchId) {
     matchId = `fm_${crypto.randomUUID()}`;
     db.prepare(`INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, neutral_venue, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(matchId, row.seasonId, row.matchDate, row.kickoffTime, home, away, row.neutral, row.status);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(matchId, row.seasonId, row.matchDate, normalizeKickoff(row.kickoffTime), home, away, row.neutral, row.status);
   }
   updateSourceTeamRows(db, {matchId, source, sourceTeamId: row.homeSource, entityTeamId: home});
   updateSourceTeamRows(db, {matchId, source, sourceTeamId: row.awaySource, entityTeamId: away});
@@ -226,6 +237,7 @@ module.exports = {
   recomputeMatch,
   seasonMatchCounts,
   mergeCanonicalMatches,
+  moveDependentRows,
   dedupeCanonicalMatches,
   stableSourceMatchId,
 };

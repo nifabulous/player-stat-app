@@ -261,27 +261,49 @@ function latestPreCutoffPlayerQuotes(db, {matchId, market, cutoffAt}) {
   return [...latest.values()];
 }
 
+// The same person exists once per provider (an FBref id and a Transfermarkt id, for example) and the importers
+// never merge them, so history keyed by one id misses the other provider's matches. Players sharing a name and a
+// birth date are treated as one person for history. Matches stay single-counted because only the match's
+// selected lines source is read.
+function aliasPlayerIds(db, playerIds) {
+  const aliases = new Map(playerIds.map(id => [id, new Set([id])]));
+  const rows = db.prepare(`SELECT p.id AS id, q.id AS aliasId FROM football_players p
+    JOIN football_players q ON q.birth_date = p.birth_date AND lower(q.display_name) = lower(p.display_name)
+    WHERE p.birth_date IS NOT NULL AND p.id IN (${playerIds.map(() => '?').join(', ')})`).all(...playerIds);
+  for (const row of rows) aliases.get(row.id).add(row.aliasId);
+  return aliases;
+}
+
 function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const byPlayer = new Map(playerIds.map(id => [id, []]));
   if (!playerIds.length) return byPlayer;
+  const aliases = aliasPlayerIds(db, playerIds);
+  const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
+  // result_observed_at is only recorded for live-captured results. NULL means a historical import whose
+  // observation time is unknown, so it stays eligible; a known later observation is excluded.
   const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
       l.shots_on_target, l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
       COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt, m.id AS matchId
     FROM football_player_lines l
     JOIN football_matches m ON m.id = l.match_id
-    WHERE l.player_id IN (${playerIds.map(() => '?').join(', ')})
+    WHERE l.player_id IN (${queryIds.map(() => '?').join(', ')})
       AND m.status = 'finished'
-      AND m.result_observed_at IS NOT NULL
-      AND datetime(m.result_observed_at) <= datetime(?)
+      AND (m.result_observed_at IS NULL OR datetime(m.result_observed_at) <= datetime(?))
       AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
       AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
       AND l.minutes > 0
-    ORDER BY l.player_id, playedAt DESC, m.id DESC`).all(...playerIds, cutoffAt, floorDate, cutoffAt);
+    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, floorDate, cutoffAt);
+  const rowsByAlias = new Map();
   for (const row of rows) {
-    const list = byPlayer.get(row.playerId);
-    if (list && list.length < 20) list.push(row);
+    if (!rowsByAlias.has(row.playerId)) rowsByAlias.set(row.playerId, []);
+    rowsByAlias.get(row.playerId).push(row);
+  }
+  for (const [playerId, ids] of aliases) {
+    const merged = [...ids].flatMap(id => rowsByAlias.get(id) || [])
+      .sort((a, b) => (a.playedAt < b.playedAt ? 1 : a.playedAt > b.playedAt ? -1 : a.matchId < b.matchId ? 1 : -1));
+    byPlayer.set(playerId, merged.slice(0, 20));
   }
   return byPlayer;
 }

@@ -42,6 +42,13 @@ const COMPETITIONS = Object.freeze({
   'africa-cup-of-nations': {name: 'African Cup of Nations', country: null, kind: 'international', format: 'calendar', aliases: ['Africa Cup of Nations', 'AFCON']},
 });
 
+// A canonical kickoff is a full ISO instant or nothing. FBref supplies only a bare local time such as "20:00",
+// which has no date or zone; stored as a timestamp it sorts and compares wrongly against ISO cutoffs.
+function normalizeKickoff(value) {
+  const text = String(value ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text) && Number.isFinite(Date.parse(text)) ? text : null;
+}
+
 function normalizeText(value) {
   return String(value ?? '')
     .normalize('NFD')
@@ -159,6 +166,7 @@ function shiftDate(date, days) {
 
 module.exports = {
   STOP_TOKENS,
+  normalizeKickoff,
   COMPETITIONS,
   normalizeText,
   nameTokens,
