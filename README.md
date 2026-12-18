@@ -483,6 +483,16 @@ npm run agents:integrity -- --season 2026/27
 It records an idempotent execution in `agent_runs` and wraps the integrity report as a blocked or completed agent result.
 External AI providers are not required for this agent.
 
+Run the agent control surface on demand without changing production predictions:
+
+```sh
+npm run agents:run -- --agent all --season 2026/27
+npm run agents:run -- --agent critic --season 2026/27 --hours 24
+npm run stake:agent-job -- --season 2026/27 --capture-window t1
+```
+
+The Stake job refreshes forecasts after player-market capture, runs the shadow workflow, and stores an immutable shortlist snapshot. The daily import and market scheduler also invoke the shadow workflow automatically when enabled.
+
 For point-in-time backtesting, replay a raw historical snapshot into an isolated in-memory canonical database. This
 does not modify the live database and writes schema-v3 settled rows with pre-tip-off features:
 

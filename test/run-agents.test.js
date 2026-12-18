@@ -1,0 +1,23 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {AGENT_NAMES, parseArgs, runAgents} = require('../server/run-agents');
+
+test('agent control command exposes every runnable agent and validates horizons', () => {
+  assert.ok(AGENT_NAMES.includes('head'));
+  assert.ok(AGENT_NAMES.includes('strategy'));
+  assert.throws(() => parseArgs(['--hours', '0.5']), /between 1 and 72/);
+  assert.equal(parseArgs(['--agent', 'market', '--hours', '2']).agent, 'market');
+});
+
+test('agent control command can trigger the full set without throwing on an empty database', () => {
+  const db = openDb(':memory:');
+  const results = runAgents(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(results.length, AGENT_NAMES.length - 1);
+  assert.equal(results.some(result => result.agent === 'head'), true);
+  assert.equal(results.every(result => ['succeeded', 'failed'].includes(result.status)), true);
+  db.close();
+});
