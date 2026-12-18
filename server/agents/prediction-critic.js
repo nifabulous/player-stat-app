@@ -35,10 +35,12 @@ function marketValue(recent, market) {
 }
 
 function critique(row, asOf) {
-  const quoteIsFuture = row.quoteCapturedAt && Number.isFinite(Date.parse(row.quoteCapturedAt)) && Date.parse(row.quoteCapturedAt) > Date.parse(asOf);
-  if (quoteIsFuture) return {
+  const quoteTimestamp = row.quoteCapturedAt ? Date.parse(row.quoteCapturedAt) : NaN;
+  const quoteIsInvalidOrFuture = !Number.isFinite(quoteTimestamp) || quoteTimestamp > Date.parse(asOf);
+  if (quoteIsInvalidOrFuture) return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision: 'wait',
-    reasonCodes: ['POST_CUTOFF_QUOTE'], supportingEvidence: [], opposingEvidence: ['POST_CUTOFF_QUOTE'],
+    reasonCodes: [Number.isFinite(quoteTimestamp) ? 'POST_CUTOFF_QUOTE' : 'MISSING_QUOTE_TIME'],
+    supportingEvidence: [], opposingEvidence: [Number.isFinite(quoteTimestamp) ? 'POST_CUTOFF_QUOTE' : 'MISSING_QUOTE_TIME'],
     sensitivity: {sampleSize: null, hitRate: null, nearMisses: null},
   };
   const recent = Array.isArray(row.featureSnapshot.recent) ? row.featureSnapshot.recent : [];
@@ -71,7 +73,7 @@ function critique(row, asOf) {
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('POST_CUTOFF_QUOTE')) decision = 'wait';
   else if (status === 'available' && line !== null && settledOutcomes.length > 0 && probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
-  else if (reasons.includes('RECENT_HIT_RATE_WEAK')) decision = 'unsupported';
+  else if (reasons.includes('RECENT_HIT_RATE_WEAK')) decision = settledOutcomes.length >= 6 ? 'unsupported' : 'uncertain';
   return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision,
     reasonCodes: [...new Set(reasons)], supportingEvidence: [...new Set(supporting)], opposingEvidence: [...new Set(opposing)],

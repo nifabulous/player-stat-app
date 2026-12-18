@@ -23,8 +23,10 @@ test('prediction critic challenges small and fragile samples independently', () 
   assert.ok(result.reasonCodes.includes('SMALL_HISTORICAL_SAMPLE'));
   assert.ok(result.reasonCodes.includes('FRAGILE_HIT_MARGIN'));
   const weak = critique(row({featureSnapshot: {availability: {status: 'available'}, recent: [{points: 10}, {points: 11}, {points: 12}, {points: 13}, {points: 14}]}}), '2026-12-18T00:00:00.000Z');
-  assert.equal(weak.decision, 'unsupported');
+  assert.equal(weak.decision, 'uncertain');
   assert.ok(weak.reasonCodes.includes('RECENT_HIT_RATE_WEAK'));
+  const largeWeak = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 10}, {points: 11}, {points: 12}, {points: 13}, {points: 14}, {points: 15}]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(largeWeak.decision, 'unsupported');
   const overPushes = critique(row({featureSnapshot: {availability: {status: 'available'}, recent: [{points: 20.5}, {points: 21.5}, {points: 21.5}]}}), '2026-12-18T00:00:00.000Z');
   assert.equal(overPushes.reasonCodes.includes('RECENT_HIT_RATE_WEAK'), false);
   const underPushes = critique(row({side: 'under', featureSnapshot: {availability: {status: 'available'}, recent: [{points: 20.5}, {points: 19}, {points: 18}]}}), '2026-12-18T00:00:00.000Z');
@@ -32,6 +34,9 @@ test('prediction critic challenges small and fragile samples independently', () 
   const futureQuote = critique(row({quoteCapturedAt: '2026-12-18T01:00:00.000Z'}), '2026-12-18T00:00:00.000Z');
   assert.equal(futureQuote.decision, 'wait');
   assert.equal(futureQuote.sensitivity.sampleSize, null);
+  const missingQuote = critique(row({quoteCapturedAt: null}), '2026-12-18T00:00:00.000Z');
+  assert.equal(missingQuote.decision, 'wait');
+  assert.ok(missingQuote.reasonCodes.includes('MISSING_QUOTE_TIME'));
   const questionable = critique(row({featureSnapshot: {availability: {status: 'questionable', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
   assert.notEqual(questionable.decision, 'supported');
   assert.ok(questionable.reasonCodes.includes('AVAILABILITY_UNCONFIRMED'));
