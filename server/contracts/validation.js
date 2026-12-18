@@ -23,6 +23,7 @@ function finite(value, field, {required = false, min = null, max = null} = {}) {
     if (required) throw new Error(`${field} is required`);
     return null;
   }
+  if (typeof value === 'boolean' || (typeof value === 'string' && !value.trim()) || (typeof value !== 'number' && typeof value !== 'string')) throw new Error(`${field} must be a valid number`);
   const result = Number(value);
   if (!Number.isFinite(result) || (min !== null && result < min) || (max !== null && result > max)) throw new Error(`${field} must be a valid number`);
   return result;

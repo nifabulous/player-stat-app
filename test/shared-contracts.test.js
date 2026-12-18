@@ -25,5 +25,6 @@ test('shared contracts enforce point-in-time prediction and market ordering', ()
 test('shared contracts validate settlements and agent decisions', () => {
   assert.equal(normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: 22, payout: 1.9, profit: 0.9, gradedAt: '2026-12-18T12:00:00Z'}).status, 'won');
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', gradedAt: '2026-12-18T12:00:00Z'}), /required/);
+  assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: true, payout: ' ', profit: false, gradedAt: '2026-12-18T12:00:00Z'}), /valid number/);
   assert.equal(normalizeAgentAssessment({agentName: 'critic', agentVersion: '1', sport: 'basketball', competition: 'NBA', season: '2026/27', gameId: 'g', decision: 'uncertain', decidedAt: '2026-12-18T09:00:00Z'}).decision, 'uncertain');
 });
