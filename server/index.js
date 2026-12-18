@@ -235,7 +235,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
     }
 
-    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game') {
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy') {
       return handleAgentInsightsRequest({db, url, send: (status, body) => send(res, status, body)});
     }
 

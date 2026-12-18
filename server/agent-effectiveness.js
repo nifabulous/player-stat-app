@@ -47,15 +47,34 @@ function computeCohortMetrics(rows, baselineTotal) {
   let cumulative = 0;
   let peak = 0;
   let maxDrawdown = 0;
-  for (const row of settledRows) {
+  const pricedItems = [];
+  for (let i = 0; i < settledRows.length; i++) {
+    const row = settledRows[i];
     const p = effectiveProfit(row);
     if (p === null) continue;
     pricedSettled++;
+    const clusterKey = row.gameId || row.playerId || row.selectionId || `row:${i}`;
+    pricedItems.push({p, clusterKey});
     totalProfit += p;
     cumulative += p;
     if (cumulative > peak) peak = cumulative;
     const dd = peak - cumulative;
     if (dd > maxDrawdown) maxDrawdown = dd;
+  }
+  const meanRoi = pricedSettled > 0 ? totalProfit / pricedSettled : null;
+  const clusterResiduals = new Map();
+  if (meanRoi !== null) {
+    for (const item of pricedItems) {
+      clusterResiduals.set(item.clusterKey, (clusterResiduals.get(item.clusterKey) || 0) + (item.p - meanRoi));
+    }
+  }
+  const roiClusters = clusterResiduals.size;
+  let roiStdErr = null;
+  if (pricedSettled > 1 && meanRoi !== null && roiClusters > 1) {
+    let sumSqClusterResiduals = 0;
+    for (const s of clusterResiduals.values()) sumSqClusterResiduals += s * s;
+    const clusterVar = (roiClusters / (roiClusters - 1)) * (sumSqClusterResiduals / (pricedSettled * pricedSettled));
+    roiStdErr = Math.sqrt(clusterVar);
   }
 
   const brierRows = settledRows.filter(r => (r.resultStatus === 'won' || r.resultStatus === 'lost') && r.modelProbability !== null);
@@ -93,10 +112,15 @@ function computeCohortMetrics(rows, baselineTotal) {
     losses,
     pushes,
     accuracy: roundOrNull(accuracy),
-    simulatedRoi: pricedSettled > 0 ? roundOrNull(totalProfit / pricedSettled) : null,
+    simulatedRoi: meanRoi !== null ? roundOrNull(meanRoi) : null,
+    simulatedRoiRaw: meanRoi,
+    roiStdErr: roundOrNull(roiStdErr),
+    roiStdErrRaw: roiStdErr,
+    roiClusters,
     profit: pricedSettled > 0 ? roundOrNull(totalProfit) : null,
     brierScore: roundOrNull(brierScore),
     calibrationError: roundOrNull(calibrationError),
+    calibrationErrorRaw: calibrationError,
     maxDrawdown: pricedSettled > 0 ? roundOrNull(maxDrawdown) : null,
     selectionCoverage: baselineTotal > 0 ? roundOrNull(totalSelections / baselineTotal) : null,
   };
@@ -168,6 +192,8 @@ function loadPregameSelections(db, sport, season) {
     .all(sport, season, sport, season, sport, season)
     .map(row => ({
       selectionId: row.selectionId,
+      gameId: row.gameId || null,
+      playerId: row.playerId || null,
       market: row.market,
       odds: finiteOrNull(row.odds),
       modelProbability: finiteOrNull(row.modelProbability),
@@ -289,4 +315,4 @@ function getAgentEffectiveness(db, {sport = 'basketball', season = '2026/27'} = 
   };
 }
 
-module.exports = {getAgentEffectiveness};
+module.exports = {getAgentEffectiveness, computeCohortMetrics};

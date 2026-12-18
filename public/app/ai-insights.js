@@ -375,6 +375,12 @@ function renderAiInsights(){
     el.innerHTML = pgNotice + (typeof renderPostGameSection === 'function' ? renderPostGameSection() : '<div class="empty">Post-game module not loaded.</div>');
     return;
   }
+  if (section === 'strategy') {
+    const stReq = state.aiStrategy || {};
+    const stNotice = stReq.loading && stReq.data ? '<p class="note">Refreshing strategy research…</p>' : stReq.error && stReq.data ? `<p class="note">Could not refresh strategy research: ${esc(stReq.error)}.</p>` : '';
+    el.innerHTML = stNotice + (typeof renderStrategySection === 'function' ? renderStrategySection() : '<div class="empty">Strategy module not loaded.</div>');
+    return;
+  }
   const req = state.aiInsights;
   if (req.loading && !req.data) { el.innerHTML = '<div class="empty">Loading AI Insights…</div>'; return; }
   if (req.error && !req.data) {
@@ -516,12 +522,17 @@ function handleAiInsightsAction(d){
     renderAiInsights();
     if (d.insightsSection === 'performance') void loadAiEffectiveness();
     if (d.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') void loadAiPostGame();
+    if (d.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') void loadAiStrategy();
     syncViewUrl({mode:'push'});
     return true;
   }
   if (d.insightsRetry !== undefined) {
     if (state.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') {
       void loadAiPostGame({force:true});
+      return true;
+    }
+    if (state.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') {
+      void loadAiStrategy({force:true});
       return true;
     }
     void loadAiInsights({force:true});
