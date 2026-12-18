@@ -21,7 +21,7 @@ const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
 function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
-  return db.prepare('SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND generated_at <= ? AND cutoff_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1')
+  return db.prepare("SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND status = 'succeeded' AND generated_at <= ? AND cutoff_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1")
     .get(sport, season, now, now)?.id || null;
 }
 
@@ -48,6 +48,7 @@ function runOne(db, name, options) {
 
 function runAgents(db, {agent = 'all', sport = 'basketball', season = '2026/27', now = new Date().toISOString(), gameId = null, runId = null,
   horizonHours = 24, minSample = 15, question = null} = {}) {
+  if (!Number.isFinite(Number(minSample)) || Number(minSample) < 1) throw new Error('minSample must be a positive number');
   const names = agent === 'all' ? AGENT_NAMES.filter(name => name !== 'conversational') : [agent];
   if (agent !== 'all' && !AGENT_NAMES.includes(agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
   return names.map(name => {
@@ -74,6 +75,7 @@ function parseArgs(argv = []) {
   }
   if (args.agent !== 'all' && !AGENT_NAMES.includes(args.agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
   if (!Number.isFinite(args.horizonHours) || args.horizonHours < 1 || args.horizonHours > 72) throw new Error('--hours must be between 1 and 72');
+  if (!Number.isFinite(args.minSample) || args.minSample < 1) throw new Error('--min-sample must be a positive number');
   return args;
 }
 
