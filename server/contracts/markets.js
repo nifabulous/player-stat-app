@@ -9,7 +9,7 @@ function normalizeMarketQuote(input) {
   if (capturedAt > scheduledAt) throw new Error('market quote is post-kickoff');
   const cutoffAt = timestamp(value.cutoffAt, 'market.cutoffAt');
   if (capturedAt > cutoffAt) throw new Error('market quote is post-cutoff');
-  const odds = finite(value.odds, 'market.odds', {min: 1.0000001});
+  const odds = finite(value.odds, 'market.odds', {required: true, min: 1.0000001});
   return {
     id: text(value.id, 'market.id', {required: false}), provider: text(value.provider, 'market.provider'),
     gameId: text(value.gameId, 'market.gameId'), playerId: text(value.playerId, 'market.playerId', {required: false}),
