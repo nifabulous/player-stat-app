@@ -611,7 +611,6 @@ function createHandler({db, env = process.env}) {
       }
       return send(res, 200, {datasets: listHistoricalDatasets(db, sport || undefined)}, 'application/json; charset=utf-8', {cacheControl: STABLE_READ_CACHE});
     }
-
       return send(res, 404, {error: 'not found'});
     } catch {
       if (res.headersSent) return res.destroy();
