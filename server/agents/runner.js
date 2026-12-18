@@ -1,0 +1,63 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+function parseJson(value, fallback = {}) {
+  try { return JSON.parse(value || ''); } catch { return fallback; }
+}
+
+function inputHash({agentName, agentVersion, sport, season, scope}) {
+  return crypto.createHash('sha256').update(JSON.stringify({agentName, agentVersion, sport, season, scope})).digest('hex');
+}
+
+function mapRun(row, {idempotent = false} = {}) {
+  return {...row, scope: parseJson(row.scopeJson, {}), result: parseJson(row.resultJson, null), idempotent};
+}
+
+function runAgent(db, {
+  agentName, agentVersion = '1', workflowId = null, sport = 'basketball', season = '2026/27', scope = {},
+  provider = 'deterministic', model = 'rules', execute, now = new Date().toISOString(),
+} = {}) {
+  if (!agentName || typeof execute !== 'function') throw new Error('agent name and execute function are required');
+  const hash = inputHash({agentName, agentVersion, sport, season, scope});
+  const existing = db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, workflow_id AS workflowId,
+      sport, season, scope_json AS scopeJson, input_hash AS inputHash, status, provider, model,
+      input_tokens AS inputTokens, output_tokens AS outputTokens, cost_usd AS costUsd,
+      started_at AS startedAt, completed_at AS completedAt, error_message AS errorMessage, result_json AS resultJson
+    FROM agent_runs WHERE agent_name = ? AND agent_version = ? AND input_hash = ?`).get(agentName, agentVersion, hash);
+  if (existing && ['completed', 'partial', 'blocked', 'skipped', 'cancelled'].includes(existing.status)) return mapRun(existing, {idempotent: true});
+  const id = existing?.id || crypto.randomUUID();
+  const startedAt = new Date(now).toISOString();
+  if (existing) {
+    db.prepare(`UPDATE agent_runs SET workflow_id = ?, sport = ?, season = ?, scope_json = ?, status = 'running',
+      provider = ?, model = ?, started_at = ?, completed_at = NULL, error_message = NULL, result_json = NULL WHERE id = ?`)
+      .run(workflowId, sport, season, JSON.stringify(scope), provider, model, startedAt, id);
+  } else {
+    db.prepare(`INSERT INTO agent_runs
+      (id, agent_name, agent_version, workflow_id, sport, season, scope_json, input_hash, status, provider, model, started_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`)
+      .run(id, agentName, agentVersion, workflowId, sport, season, JSON.stringify(scope), hash, provider, model, startedAt);
+  }
+  try {
+    const result = execute();
+    const status = ['completed', 'partial', 'blocked', 'skipped', 'cancelled'].includes(result?.status) ? result.status : 'completed';
+    const completedAt = new Date(now).toISOString();
+    db.prepare(`UPDATE agent_runs SET status = ?, completed_at = ?, result_json = ? WHERE id = ?`)
+      .run(status, completedAt, JSON.stringify(result ?? {}), id);
+    return mapRun(db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, workflow_id AS workflowId,
+      sport, season, scope_json AS scopeJson, input_hash AS inputHash, status, provider, model,
+      input_tokens AS inputTokens, output_tokens AS outputTokens, cost_usd AS costUsd,
+      started_at AS startedAt, completed_at AS completedAt, error_message AS errorMessage, result_json AS resultJson
+      FROM agent_runs WHERE id = ?`).get(id));
+  } catch (error) {
+    db.prepare('UPDATE agent_runs SET status = \'failed\', completed_at = ?, error_message = ? WHERE id = ?')
+      .run(new Date(now).toISOString(), error.message, id);
+    return mapRun(db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, workflow_id AS workflowId,
+      sport, season, scope_json AS scopeJson, input_hash AS inputHash, status, provider, model,
+      input_tokens AS inputTokens, output_tokens AS outputTokens, cost_usd AS costUsd,
+      started_at AS startedAt, completed_at AS completedAt, error_message AS errorMessage, result_json AS resultJson
+      FROM agent_runs WHERE id = ?`).get(id));
+  }
+}
+
+module.exports = {inputHash, runAgent};

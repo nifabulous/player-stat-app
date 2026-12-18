@@ -474,6 +474,15 @@ selection-ledger identities, flags post-cutoff quotes, duplicate keys, unresolve
 exits nonzero when the latest run is not safe to publish. The same report is available at
 `GET /api/predictions/integrity`.
 
+The first agent slice is deliberately deterministic and read-only:
+
+```sh
+npm run agents:integrity -- --season 2026/27
+```
+
+It records an idempotent execution in `agent_runs` and wraps the integrity report as a blocked or completed agent result.
+External AI providers are not required for this agent.
+
 For point-in-time backtesting, replay a raw historical snapshot into an isolated in-memory canonical database. This
 does not modify the live database and writes schema-v3 settled rows with pre-tip-off features:
 

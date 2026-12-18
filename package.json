@@ -11,6 +11,7 @@
     "benchmark:catboost": "python3 ml/benchmark_catboost.py",
     "audit:replay": "node server/audit-nba-replay.js",
     "audit:prediction-integrity": "node --disable-warning=ExperimentalWarning server/audit-prediction-integrity.js",
+    "agents:integrity": "node --disable-warning=ExperimentalWarning server/agents/data-integrity.js",
     "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
