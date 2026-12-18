@@ -10,6 +10,9 @@ test('competition store syncs registry and carries readiness health', () => {
   assert.equal(syncCompetitionRegistry(db).competitions > 0, true);
   const nba = listCompetitionCatalog(db, {sport: 'basketball'}).find(item => item.key === 'nba');
   assert.equal(nba.active, true);
+  db.prepare("UPDATE competition_sources SET config_json = '{\"apiKeyEnv\":\"PSL_TEST_KEY\"}' WHERE competition_id = ? AND provider = 'stake-sportsbook'").run(nba.id);
+  syncCompetitionRegistry(db);
+  assert.equal(db.prepare("SELECT config_json AS config FROM competition_sources WHERE competition_id = ? AND provider = 'stake-sportsbook'").get(nba.id).config, '{"apiKeyEnv":"PSL_TEST_KEY"}');
   upsertCompetitionHealth(db, {competitionId: nba.id, season: '2026/27', status: 'partial', coverage: {fixtures: 12}});
   const health = listCompetitionCatalog(db, {sport: 'basketball', season: '2026/27'}).find(item => item.id === nba.id).health;
   assert.equal(health.status, 'partial');

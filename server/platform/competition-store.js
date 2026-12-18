@@ -20,7 +20,7 @@ function syncCompetitionRegistry(db, {now = new Date().toISOString()} = {}) {
     ON CONFLICT(competition_id) DO UPDATE SET rules_json = excluded.rules_json, updated_at = excluded.updated_at`);
   const insertSource = db.prepare(`INSERT INTO competition_sources (competition_id, provider, external_key, active, config_json, updated_at)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(competition_id, provider) DO UPDATE SET external_key = excluded.external_key,
-      active = excluded.active, config_json = excluded.config_json, updated_at = excluded.updated_at`);
+      active = excluded.active, updated_at = excluded.updated_at`);
   const insertCapability = db.prepare(`INSERT INTO competition_capabilities (competition_id, capability, status, details_json, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(competition_id, capability) DO UPDATE SET status = excluded.status,
       details_json = excluded.details_json, updated_at = excluded.updated_at`);
