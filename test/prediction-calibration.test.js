@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {buildResidualCalibrationFromRows, buildVersionedResidualCalibrationFromRows} = require('../server/prediction-calibration');
 const {metricForecast} = require('../server/prediction-generation');
 const {rangeBasesFor} = require('../server/prediction-core');
+const {marketCalibrationForPredictions} = require('../server/prediction-evaluation');
 
 function settledRow(index, {recordedAt = '2026-11-10T12:00:00.000Z', actual = 20, status = 'played'} = {}) {
   return {
@@ -118,4 +119,29 @@ test('residual calibration selects one compatible model version instead of mixin
   assert.equal(calibration.sourceModelVersion, '3');
   assert.equal(calibration.metrics.points.samples, 2);
   assert.equal(calibration.versionsConsidered[0].version, '4');
+});
+
+test('marketCalibrationForPredictions ignores null modelProbability instead of coercing to zero', () => {
+  const result = marketCalibrationForPredictions([
+    {
+      actual: {availabilityStatus: 'played', points: 22, rebounds: null},
+      snapshot: {
+        markets: {
+          points: {
+            line: 19.5,
+            over: {modelProbability: 0.7},
+            under: {modelProbability: null},
+          },
+          rebounds: {
+            line: 5.5,
+            over: {modelProbability: 0.6},
+            under: {modelProbability: 0.4},
+          },
+        },
+      },
+    },
+  ]);
+  assert.equal(result.count, 1);
+  assert.equal(result.buckets.length, 1);
+  assert.equal(result.buckets[0].bucket, 7);
 });

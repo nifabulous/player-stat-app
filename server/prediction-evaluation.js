@@ -106,12 +106,12 @@ function marketCalibrationForPredictions(rows) {
     for (const [market, comparison] of Object.entries(row.snapshot?.markets || {})) {
       const options = [comparison, ...(Array.isArray(comparison?.alternatives) ? comparison.alternatives : [])];
       for (const option of options) {
-        const actual = Number(row.actual?.[market]);
-        const line = Number(option.line);
-        if (!Number.isFinite(actual) || !Number.isFinite(line) || actual === line) continue;
+        const actual = finite(row.actual?.[market]);
+        const line = finite(option.line);
+        if (actual === null || line === null || actual === line) continue;
         for (const side of ['over', 'under']) {
-          const probability = Number(option[side]?.modelProbability);
-          if (!Number.isFinite(probability)) continue;
+          const probability = finite(option[side]?.modelProbability);
+          if (probability === null) continue;
           observations.push({probability, outcome: side === 'over' ? (actual > line ? 1 : 0) : (actual < line ? 1 : 0)});
         }
       }
