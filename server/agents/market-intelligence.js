@@ -44,7 +44,7 @@ function analyzeMovement(rows) {
   };
   const groups = new Map();
   for (const row of rows) {
-    const key = [row.provider, row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
+    const key = [row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
@@ -77,8 +77,10 @@ function analyzeMovement(rows) {
     const providers = [...snapshots.values()];
     if (providers.length < 2) continue;
     const first = providers[0];
-    findings.push({findingType: 'PROVIDER_SWITCH', severity: 'low', gameId: first.gameId, playerId: first.playerId,
-      summary: `market source changed providers for ${first.market} ${first.selection || ''}`.trim(),
+    const providerTimes = providers.map(row => row.capturedAt).sort();
+    const providerHandover = new Set(providerTimes).size > 1;
+    findings.push({findingType: providerHandover ? 'PROVIDER_SWITCH' : 'PROVIDER_COVERAGE', severity: 'low', gameId: first.gameId, playerId: first.playerId,
+      summary: `${providerHandover ? 'market source changed providers' : 'market covered by multiple providers'} for ${first.market} ${first.selection || ''}`.trim(),
       recommendation: 'compare_provider_prices', evidenceIds: [], movement: {providers: providers.map(row => row.provider)}});
     const lines = new Set(providers.filter(row => row.line !== null && row.line !== undefined).map(row => Number(row.line)));
     const odds = providers.map(sideOdds).filter(value => value !== null);
