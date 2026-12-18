@@ -105,3 +105,62 @@ test('playing minutes finding references follow namespaced evidence IDs across r
   assert.equal(secondEvidence.includes(referenced[0]), true);
   db.close();
 });
+
+test('playing minutes challenger adjusts for blowout risk, back-to-back, and starter role shifts', () => {
+  const {assess} = require('../server/agents/playing-minutes');
+  const lines = [
+    {gameId: 'g-1', minutes: 34, started: 1, updatedAt: '2026-12-10T00:00:00.000Z'},
+    {gameId: 'g-2', minutes: 32, started: 1, updatedAt: '2026-12-12T00:00:00.000Z'},
+    {gameId: 'g-3', minutes: 22, started: 0, updatedAt: '2026-12-14T00:00:00.000Z'},
+    {gameId: 'g-4', minutes: 33, started: 1, updatedAt: '2026-12-16T00:00:00.000Z'},
+  ];
+  const row = {
+    predictionId: 'pp-1', gameId: 'g-next', playerId: 'p-1', playerName: 'Guard One',
+    minutes: {estimate: 32},
+    snapshot: {blowoutRisk: 'elevated', schedule: {backToBack: true}},
+  };
+  const demoted = assess(row, lines, {status: 'available', starterStatus: 'not_expected', observedAt: '2026-12-18T00:00:00.000Z'});
+  assert.equal(demoted.baselineMinutes, 32);
+  assert.equal(demoted.adjustments.blowoutMinutes, -1.5);
+  assert.equal(demoted.adjustments.backToBackMinutes, -1);
+  assert.equal(demoted.adjustments.roleMinutes, -4);
+  assert.equal(demoted.revisedMinutes, 25.5);
+  assert.ok(demoted.findings.some(f => f.findingType === 'ROLE_DEMOTION_BENCH'));
+  assert.ok(demoted.findings.some(f => f.findingType === 'BLOWOUT_MINUTES_RISK'));
+  assert.ok(demoted.findings.some(f => f.findingType === 'BACK_TO_BACK_FATIGUE'));
+
+  const benchLines = [
+    {gameId: 'g-1', minutes: 28, started: 1, updatedAt: '2026-12-10T00:00:00.000Z'},
+    {gameId: 'g-2', minutes: 18, started: 0, updatedAt: '2026-12-12T00:00:00.000Z'},
+    {gameId: 'g-3', minutes: 20, started: 0, updatedAt: '2026-12-14T00:00:00.000Z'},
+  ];
+  const promoted = assess(
+    {predictionId: 'pp-2', gameId: 'g-next', playerId: 'p-2', playerName: 'Sixth Man', minutes: {estimate: 22}, snapshot: {}},
+    benchLines,
+    {status: 'available', starterStatus: 'confirmed', observedAt: '2026-12-18T00:00:00.000Z'},
+  );
+  assert.equal(promoted.adjustments.roleMinutes, 3);
+  assert.equal(promoted.revisedMinutes, 25);
+  assert.ok(promoted.findings.some(f => f.findingType === 'ROLE_PROMOTION_STARTER'));
+
+  const questionableAdjusted = assess(
+    {
+      predictionId: 'pp-3', gameId: 'g-next', playerId: 'p-3', playerName: 'Questionable Star',
+      minutes: {estimate: 32},
+      snapshot: {
+        minutesSemantics: 'conditional-on-playing',
+        playProbability: 0.75,
+        availability: {status: 'questionable'},
+        blowoutRisk: 'elevated',
+        schedule: {backToBack: true},
+      },
+    },
+    [{gameId: 'g-1', minutes: 32, started: 1, updatedAt: '2026-12-10T00:00:00.000Z'}],
+    {id: 9, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-18T00:00:00.000Z', confidence: 0.9, starterStatus: 'confirmed'},
+  );
+  assert.equal(questionableAdjusted.baselineMinutes, 32);
+  assert.equal(questionableAdjusted.conditionalMinutes, 29.5);
+  assert.equal(questionableAdjusted.revisedMinutes, 22.13);
+  assert.equal(questionableAdjusted.lowerMinutes, 0);
+  assert.equal(questionableAdjusted.upperMinutes, 33.25);
+});
