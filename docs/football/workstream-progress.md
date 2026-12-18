@@ -62,7 +62,7 @@ node scripts/repair-football-integrity.js --apply
 | Player lines, lineups, predictions, quotes | unchanged | unchanged |
 | Matches left without a source, orphaned lines | 0 | 0 |
 
-The repair ran with nothing skipped. It has not been run on the live database.
+The repair ran with nothing skipped. It was applied to the live database on 2026-12-18 at 21:39 WAT after a full backup (`data/backups/app.db-2026-12-18T20-39-26-090Z.db`) and the dry run now reports zero work. Live result: matches 49,881 to 49,776, near-duplicate pairs 105 to 0, prefixed ids 38,832 to 0, bare kickoffs 12,469 to 0, with lines, lineups and predictions unchanged and no orphans. Market quotes rose by 1,504 because the running server kept capturing them.
 
 ## F02 coverage assessment
 

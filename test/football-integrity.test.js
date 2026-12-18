@@ -158,6 +158,17 @@ test('the kickoff cutoff compares instants, so equal times and offset cutoffs be
   db.close();
 });
 
+test('history orders and selects by UTC instant when a kickoff carries an offset', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // 16:00+02:00 is 14:00Z, which is before fm-late (15:00Z) although it sorts after it as text.
+  db.prepare("UPDATE football_matches SET kickoff_time = '2026-11-08T16:00:00+02:00' WHERE id = 'fm-a'").run();
+  const history = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1');
+  assert.deepEqual(history.map(r => r.matchId), ['fm-late', 'fm-a', 'fm-hist']);
+  assert.equal(history[1].playedAt, '2026-11-08T14:00:00.000Z');
+  db.close();
+});
+
 test('availability is compared to the millisecond, not the second', () => {
   const db = openDb(':memory:');
   historyFixture(db);
