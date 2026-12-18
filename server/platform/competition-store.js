@@ -50,7 +50,7 @@ function listCompetitionCatalog(db, {sport = null, activeOnly = false, season = 
       c.season_format AS seasonFormat, c.league, c.priority, c.active, c.created_at AS createdAt, c.updated_at AS updatedAt,
       r.rules_json AS rulesJson, h.status AS healthStatus, h.coverage_json AS coverageJson, h.checked_at AS healthCheckedAt
     FROM competitions c LEFT JOIN competition_rules r ON r.competition_id = c.id
-      ${season ? 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.season = ?' : 'LEFT JOIN competition_data_health h ON h.competition_id = c.id'}
+      ${season ? 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.season = ?' : 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.checked_at = (SELECT MAX(h2.checked_at) FROM competition_data_health h2 WHERE h2.competition_id = c.id)'}
     ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''} ORDER BY c.priority ASC, c.label ASC`).all(...(season ? [season, ...params] : params));
   return rows.map(row => ({...row, active: Boolean(row.active), aliases: parseJson(row.aliasesJson, []), rules: parseJson(row.rulesJson, {}),
     health: row.healthStatus ? {status: row.healthStatus, coverage: parseJson(row.coverageJson, {}), checkedAt: row.healthCheckedAt} : null}));

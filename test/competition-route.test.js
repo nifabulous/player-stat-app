@@ -18,5 +18,7 @@ test('competition store syncs registry and carries readiness health', () => {
   assert.equal(health.status, 'partial');
   assert.deepEqual(health.coverage, {fixtures: 12});
   assert.equal(typeof health.checkedAt, 'string');
+  upsertCompetitionHealth(db, {competitionId: nba.id, season: '2025/26', status: 'ready', coverage: {fixtures: 40}, checkedAt: '2026-12-19T00:00:00Z'});
+  assert.equal(listCompetitionCatalog(db, {sport: 'basketball'}).filter(item => item.id === nba.id).length, 1);
   db.close();
 });
