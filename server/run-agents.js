@@ -20,13 +20,20 @@ const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
+function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
+  const generatedMs = Date.parse(generatedAt);
+  const cutoffMs = Date.parse(cutoffAt);
+  const nowMs = Date.parse(now);
+  return Number.isFinite(generatedMs) && Number.isFinite(cutoffMs) && Number.isFinite(nowMs)
+    && cutoffMs <= generatedMs && generatedMs <= nowMs && cutoffMs <= nowMs;
+}
+
 function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
   const nowMs = Date.parse(now);
   if (!Number.isFinite(nowMs)) throw new Error('now must be a valid timestamp');
   const rows = db.prepare("SELECT id, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE sport = ? AND season = ? AND status = 'succeeded'")
     .all(sport, season)
-    .filter(row => Number.isFinite(Date.parse(row.generatedAt)) && Number.isFinite(Date.parse(row.cutoffAt))
-      && Date.parse(row.generatedAt) <= nowMs && Date.parse(row.cutoffAt) <= nowMs)
+    .filter(row => validPredictionTimestamps({generatedAt: row.generatedAt, cutoffAt: row.cutoffAt, now}))
     .sort((left, right) => Date.parse(right.generatedAt) - Date.parse(left.generatedAt) || String(right.id).localeCompare(String(left.id)));
   return rows[0]?.id || null;
 }
@@ -36,11 +43,9 @@ function validatePredictionRun(db, {runId, sport, season, now}) {
   if (!row) throw new Error('prediction run does not exist');
   if (row.sport !== sport || row.season !== season) throw new Error('prediction run is outside the requested sport or season');
   if (row.status !== 'succeeded') throw new Error('prediction run is not successful');
-  const nowMs = Date.parse(now);
-  const generatedMs = Date.parse(row.generatedAt);
-  const cutoffMs = Date.parse(row.cutoffAt);
-  if (![nowMs, generatedMs, cutoffMs].every(Number.isFinite)) throw new Error('prediction run timestamps are invalid');
-  if (generatedMs > nowMs || cutoffMs > nowMs) throw new Error('prediction run is after the invocation cutoff');
+  if (![row.generatedAt, row.cutoffAt, now].every(value => Number.isFinite(Date.parse(value)))) throw new Error('prediction run timestamps are invalid');
+  if (Date.parse(row.cutoffAt) > Date.parse(row.generatedAt)) throw new Error('prediction run cutoff is after generation');
+  if (!validPredictionTimestamps({generatedAt: row.generatedAt, cutoffAt: row.cutoffAt, now})) throw new Error('prediction run is after the invocation cutoff');
   return runId;
 }
 
@@ -114,4 +119,4 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) { loadDotEnv(path.join(__dirname, '..', '.env')); try { process.exitCode = main(); } catch (error) { process.stderr.write(`Agent run failed: ${error.message}\n`); process.exitCode = 2; } }
 
-module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne, validatePredictionRun};
+module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne, validPredictionTimestamps, validatePredictionRun};
