@@ -81,8 +81,8 @@ The football registry (`football-normalize.js`) now registers every target, and 
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
 cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-only the EFL Championship). Each should get a reviewed first import, with team linking checked, before it is added
-to that list. `server/import-transfermarkt.js` also keeps its previous scope.
+the EFL Championship and 2. Bundesliga). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship and 2. Bundesliga today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -174,7 +174,7 @@ current.
 
 ### 2. Bundesliga first import review (2026-12-19)
 
-Run against a fresh copy of the live database (`--competition 2-bundesliga --no-migrate`). **Not yet imported live.**
+Run against a fresh copy of the live database (`--competition 2-bundesliga --no-migrate`), then imported live (below).
 
 | Check | Result |
 |---|---|
@@ -184,6 +184,11 @@ Run against a fresh copy of the live database (`--competition 2-bundesliga --no-
 | Team statistics | All 137 finished matches have corners and xG for both teams |
 | Results against ESPN | League table rebuilt from the imported matches matches ESPN's 2. Bundesliga standings for 18 of 18 teams on played, goals for, goals against and points. An aggregate check, not match by match |
 | Overrides needed | None |
+
+**Live import (2026-12-19, 00:56 WAT).** Backed up first (3.4 GB, verified), then run with `--no-migrate`. Result matches
+the review exactly: matches 50,328 to 50,634 (+306), teams 970 to 979 (+9), players +394, lines +4,262; all 306 source
+matches attached, none held; matches per competition unchanged except the added `2-bundesliga`; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean. `2-bundesliga` is now in `SCHEDULED_OPT_IN_KEYS`.
 
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
@@ -361,6 +366,6 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 ## Next
 
 1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) is not repaired.
-2. F01 finding 15: review and merge the clubs stored twice (above). F02: EFL Championship is live. 2. Bundesliga is reviewed and ready for the live import. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
+2. F01 finding 15: review and merge the clubs stored twice (above). F02: EFL Championship and 2. Bundesliga are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
