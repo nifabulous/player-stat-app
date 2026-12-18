@@ -14,7 +14,11 @@ function resolveAgentAdapter({sport = 'basketball', competition = null} = {}) {
   if (competition === null || competition === undefined || ['','global'].includes(String(competition).trim().toLowerCase())) {
     return {sport: sportKey, competition: 'global', competitionKey: null, competitionLabel: null, capabilities};
   }
-  const resolved = resolveCompetition(sportKey, competition);
+  const rawCompetition = String(competition).trim();
+  const prefix = `${sportKey}:`;
+  const resolved = rawCompetition.toLowerCase().startsWith(prefix)
+    ? getCompetition(sportKey, rawCompetition.slice(prefix.length))
+    : resolveCompetition(sportKey, rawCompetition);
   if (!resolved) throw new Error(`unknown ${sportKey} competition: ${competition}`);
   return {
     sport: sportKey,
