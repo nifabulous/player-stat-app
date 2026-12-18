@@ -62,7 +62,9 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
         sourceType, sourceUrl: text(item.sourceUrl ?? item.source_url, 'sourceUrl'),
         sourceRecordId: text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'), payload,
       });
-      const id = text(item.id, 'id') || `evidence-${hash({agentRunId, gameId, playerId, contentHash})}`;
+      const requestedId = text(item.id, 'id') || `evidence-${hash({agentRunId, gameId, playerId, contentHash})}`;
+      const owner = db.prepare('SELECT agent_run_id AS agentRunId FROM agent_evidence WHERE id = ?').get(requestedId);
+      const id = owner && owner.agentRunId !== agentRunId ? `${requestedId}-${agentRunId}` : requestedId;
       const result = insert.run(id, agentRunId, gameId, playerId, sourceType,
         text(item.sourceUrl ?? item.source_url, 'sourceUrl'), text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'),
         timestamp(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,

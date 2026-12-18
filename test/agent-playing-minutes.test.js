@@ -89,3 +89,19 @@ test('playing minutes agent persists rotation evidence and findings without rewr
   assert.equal(db.prepare('SELECT source_url AS sourceUrl FROM agent_evidence WHERE agent_run_id = ? AND source_url IS NOT NULL LIMIT 1').get(result.id).sourceUrl, 'https://nba.test/injuries');
   db.close();
 });
+
+test('playing minutes finding references follow namespaced evidence IDs across runs', () => {
+  const db = openDb(':memory:');
+  seedMinutes(db);
+  const first = runPlayingMinutesAgent(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  const second = runPlayingMinutesAgent(db, {season: '2026/27', now: '2026-12-18T00:05:00.000Z'});
+  assert.notEqual(first.id, second.id);
+  const firstEvidence = db.prepare('SELECT id FROM agent_evidence WHERE agent_run_id = ?').all(first.id).map(row => row.id);
+  const secondEvidence = db.prepare('SELECT id FROM agent_evidence WHERE agent_run_id = ?').all(second.id).map(row => row.id);
+  const secondFinding = db.prepare('SELECT evidence_ids_json AS evidenceIds FROM agent_findings WHERE agent_run_id = ? AND finding_type LIKE \'MINUTES_RESTRICTION_%\'').get(second.id);
+  const referenced = JSON.parse(secondFinding.evidenceIds);
+  assert.equal(referenced.length, 1);
+  assert.equal(firstEvidence.includes(referenced[0]), false);
+  assert.equal(secondEvidence.includes(referenced[0]), true);
+  db.close();
+});
