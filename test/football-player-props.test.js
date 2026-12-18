@@ -87,6 +87,33 @@ test('projects live football props pre-cutoff and suppresses unused confirmed su
   db.close();
 });
 
+test('a player represented by two provider ids produces one set of props', () => {
+  const db = openDb(':memory:');
+  footballPropsFixture(db);
+  db.exec(`
+    INSERT INTO football_players (id, display_name, birth_date) VALUES ('fp-saka-fb', 'Bukayo Saka', '2001-09-05');
+    INSERT INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at) VALUES
+      ('fbref', 'player', 'fb-saka', 'fp-saka-fb', 'exact', '2026-11-28T16:30:00.000Z');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded');
+    INSERT INTO football_player_lines (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots)
+    VALUES ('fm-1', 'fbref', 'fb-saka', 'fp-saka-fb', 'st-h', 'ft-home', 'FW', 90, 1, 0, 3),
+           ('fm-2', 'fbref', 'fb-saka', 'fp-saka-fb', 'st-h', 'ft-home', 'FW', 90, 0, 0, 2);
+  `);
+  const insertQuote = db.prepare(`INSERT INTO football_market_quotes
+    (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
+    VALUES ('fm-up', 'sportybet', 'sportybet', ?, 'pre_close', ?, ?, ?, ?, 'player', '101', 'Saka, Bukayo (Arsenal)', '2026-12-08T19:00:00.000Z')`);
+  insertQuote.run('player_goals', 'k1', null, 'Saka, Bukayo (Arsenal) 1+', 3.2);
+  insertQuote.run('player_shots_on_goal', 'k2', 2, 'Saka, Bukayo (Arsenal) 2+', 2.8);
+  const report = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T19:30:00.000Z'});
+  assert.equal(report.matchedProps, 2);
+  assert.equal(report.props.length, 2);
+  assert.deepEqual(report.props.map(p => p.market).sort(), ['player_goals', 'player_shots_on_goal']);
+  // Both quotes resolve to the same single player id, not one prop per provider id.
+  assert.equal(new Set(report.props.map(p => p.playerId)).size, 1);
+  db.close();
+});
+
 test('serves GET /api/football/player-props and rejects invalid query params', () => {
   const db = openDb(':memory:');
   footballPropsFixture(db);
