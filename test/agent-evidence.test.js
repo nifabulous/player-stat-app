@@ -23,6 +23,7 @@ test('agent evidence is validated, deduplicated, and queryable', () => {
     }],
   });
   assert.equal(first.inserted, 1);
+  const evidenceId = first.ids[0];
   const second = recordAgentEvidence(db, {
     agentRunId: 'evidence-run', now: '2026-12-18T02:00:00.000Z', evidence: [{
       sourceType: 'official-injury-report', sourceUrl: 'https://nba.test/report', sourceRecordId: 'report-1',
@@ -30,9 +31,11 @@ test('agent evidence is validated, deduplicated, and queryable', () => {
     }],
   });
   assert.equal(second.inserted, 0);
-  const rows = listAgentEvidence(db, {agentRunId: 'evidence-run'});
+  const rows = listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:45:00Z'});
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].evidence, {status: 'questionable'});
+  assert.equal(listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:15:00Z'}).length, 0);
+  assert.throws(() => recordAgentEvidence(db, {agentRunId: 'evidence-run', evidence: [{sourceType: 'news', observedAt: 'not-a-time'}]}), /valid timestamp/);
   assert.throws(() => recordAgentEvidence(db, {agentRunId: 'missing', evidence: []}), /agent run does not exist/);
   assert.throws(() => recordAgentEvidence(db, {agentRunId: 'evidence-run', evidence: [{sourceType: '', observedAt: 'x'}]}), /sourceType is required/);
   db.close();
@@ -43,14 +46,20 @@ test('agent findings are validated, deduplicated, and filterable', () => {
   seedRun(db);
   const finding = {
     findingType: 'ROTATION_CHANGE', severity: 'medium', summary: 'Projected minutes need review',
-    evidenceIds: ['evidence-1'], recommendation: 'recalculate',
+    evidenceIds: [], recommendation: 'recalculate',
   };
+  const evidence = recordAgentEvidence(db, {agentRunId: 'evidence-run', evidence: [{
+    sourceType: 'rotation-report', observedAt: '2026-12-18T00:30:00Z', payload: {rotation: 'changed'},
+  }]});
+  finding.evidenceIds = [evidence.ids[0]];
   assert.equal(recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [finding]}).inserted, 1);
   assert.equal(recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [finding]}).inserted, 0);
   const rows = listAgentFindings(db, {agentRunId: 'evidence-run', status: 'open'});
   assert.equal(rows.length, 1);
-  assert.deepEqual(rows[0].evidenceIds, ['evidence-1']);
+  assert.deepEqual(rows[0].evidenceIds, [evidence.ids[0]]);
   assert.equal(rows[0].recommendation, 'recalculate');
+  assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{...finding, evidenceIds: ['missing']}]}), /another run or a missing record/);
+  assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{...finding, evidenceIds: 'bad'}]}), /must be an array/);
   assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{findingType: 'x', severity: 'urgent', summary: 'bad'}]}), /severity is invalid/);
   db.close();
 });

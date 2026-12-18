@@ -16,6 +16,14 @@ function text(value, field, {required = false} = {}) {
   return result || null;
 }
 
+function timestamp(value, field, {required = false} = {}) {
+  const result = text(value, field, {required});
+  if (result === null) return null;
+  const parsed = new Date(result);
+  if (!Number.isFinite(parsed.getTime())) throw new Error(`${field} must be a valid timestamp`);
+  return parsed.toISOString();
+}
+
 function json(value, field) {
   try {
     const serialized = JSON.stringify(value ?? {});
@@ -33,6 +41,7 @@ function requireAgentRun(db, agentRunId) {
 function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().toISOString()} = {}) {
   requireAgentRun(db, agentRunId);
   if (!Array.isArray(evidence)) throw new Error('evidence must be an array');
+  const createdAt = timestamp(now, 'now', {required: true});
   const insert = db.prepare(`INSERT OR IGNORE INTO agent_evidence
     (id, agent_run_id, game_id, player_id, source_type, source_url, source_record_id, published_at,
       observed_at, expires_at, content_hash, evidence_json, created_at)
@@ -44,7 +53,7 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
     for (const item of evidence) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('each evidence item must be an object');
       const sourceType = text(item.sourceType ?? item.source_type, 'sourceType', {required: true});
-      const observedAt = text(item.observedAt ?? item.observed_at, 'observedAt', {required: true});
+      const observedAt = timestamp(item.observedAt ?? item.observed_at, 'observedAt', {required: true});
       const payload = item.evidence ?? item.payload ?? {};
       const contentHash = text(item.contentHash ?? item.content_hash, 'contentHash') || hash({
         sourceType, sourceUrl: text(item.sourceUrl ?? item.source_url, 'sourceUrl'),
@@ -54,8 +63,8 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
       const result = insert.run(id, agentRunId, text(item.gameId ?? item.game_id, 'gameId'),
         text(item.playerId ?? item.player_id, 'playerId'), sourceType,
         text(item.sourceUrl ?? item.source_url, 'sourceUrl'), text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'),
-        text(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,
-        text(item.expiresAt ?? item.expires_at, 'expiresAt'), contentHash, json(payload, 'evidence'), now);
+        timestamp(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,
+        timestamp(item.expiresAt ?? item.expires_at, 'expiresAt'), contentHash, json(payload, 'evidence'), createdAt);
       if (result.changes) inserted++;
       ids.push(id);
     }
@@ -70,6 +79,7 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
 function recordAgentFindings(db, {agentRunId, findings = [], now = new Date().toISOString()} = {}) {
   requireAgentRun(db, agentRunId);
   if (!Array.isArray(findings)) throw new Error('findings must be an array');
+  const createdAt = timestamp(now, 'now', {required: true});
   const insert = db.prepare(`INSERT OR IGNORE INTO agent_findings
     (id, agent_run_id, game_id, player_id, finding_type, severity, summary, evidence_ids_json,
       recommendation, status, fingerprint, created_at, updated_at)
@@ -84,7 +94,18 @@ function recordAgentFindings(db, {agentRunId, findings = [], now = new Date().to
       const severity = text(item.severity || 'informational', 'severity', {required: true});
       if (!['informational', 'low', 'medium', 'high', 'critical'].includes(severity)) throw new Error('finding severity is invalid');
       const summary = text(item.summary, 'summary', {required: true});
-      const evidenceIds = Array.isArray(item.evidenceIds ?? item.evidence_ids) ? (item.evidenceIds ?? item.evidence_ids) : [];
+      const rawEvidenceIds = item.evidenceIds ?? item.evidence_ids;
+      if (rawEvidenceIds !== undefined && !Array.isArray(rawEvidenceIds)) throw new Error('evidenceIds must be an array');
+      const evidenceIds = rawEvidenceIds || [];
+      if (evidenceIds.some(id => typeof id !== 'string' || !id.trim()) || new Set(evidenceIds).size !== evidenceIds.length) {
+        throw new Error('evidenceIds must contain unique non-empty strings');
+      }
+      if (evidenceIds.length) {
+        const placeholders = evidenceIds.map(() => '?').join(', ');
+        const owned = db.prepare(`SELECT COUNT(*) AS count FROM agent_evidence
+          WHERE agent_run_id = ? AND id IN (${placeholders})`).get(agentRunId, ...evidenceIds).count;
+        if (Number(owned) !== evidenceIds.length) throw new Error('finding references evidence from another run or a missing record');
+      }
       const status = text(item.status || 'open', 'status', {required: true});
       if (!['open', 'resolved', 'dismissed'].includes(status)) throw new Error('finding status is invalid');
       const fingerprint = text(item.fingerprint, 'fingerprint') || hash({
@@ -94,7 +115,7 @@ function recordAgentFindings(db, {agentRunId, findings = [], now = new Date().to
       const id = text(item.id, 'id') || `finding-${hash({agentRunId, fingerprint})}`;
       const result = insert.run(id, agentRunId, text(item.gameId ?? item.game_id, 'gameId'),
         text(item.playerId ?? item.player_id, 'playerId'), findingType, severity, summary, JSON.stringify(evidenceIds),
-        text(item.recommendation, 'recommendation'), status, fingerprint, now, now);
+        text(item.recommendation, 'recommendation'), status, fingerprint, createdAt, createdAt);
       if (result.changes) inserted++;
       ids.push(id);
     }
@@ -106,11 +127,12 @@ function recordAgentFindings(db, {agentRunId, findings = [], now = new Date().to
   return {inserted, skipped: findings.length - inserted, ids};
 }
 
-function listAgentEvidence(db, {agentRunId, gameId = null, playerId = null} = {}) {
+function listAgentEvidence(db, {agentRunId, gameId = null, playerId = null, asOf = null} = {}) {
   const clauses = ['agent_run_id = ?'];
   const params = [agentRunId];
   if (gameId) { clauses.push('game_id = ?'); params.push(gameId); }
   if (playerId) { clauses.push('player_id = ?'); params.push(playerId); }
+  if (asOf !== null && asOf !== undefined) { clauses.push('observed_at <= ?'); params.push(timestamp(asOf, 'asOf', {required: true})); }
   return db.prepare(`SELECT id, agent_run_id AS agentRunId, game_id AS gameId, player_id AS playerId,
       source_type AS sourceType, source_url AS sourceUrl, source_record_id AS sourceRecordId,
       published_at AS publishedAt, observed_at AS observedAt, expires_at AS expiresAt,
