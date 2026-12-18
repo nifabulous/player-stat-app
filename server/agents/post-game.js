@@ -11,18 +11,19 @@ function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
 }
 
-function settledRows(db, {runId, gameId = null} = {}) {
+function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameId = null} = {}) {
   const clauses = [];
   const args = [];
+  clauses.push('pr.sport = ?', 'pr.season = ?', 'g.sport = ?', 'g.season = ?');
+  args.push(sport, season, sport, season);
   if (runId) { clauses.push('s.run_id = ?'); args.push(runId); }
   if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
-  if (!clauses.length) return [];
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
       p.minutes_json AS minutesJson, p.production_json AS productionJson, p.actual_json AS actualJson,
       p.feature_snapshot_json AS snapshotJson, g.home_score AS homeScore, g.away_score AS awayScore,
       g.scheduled_at AS scheduledAt
-    FROM prediction_selections s
+    FROM prediction_selections s JOIN prediction_runs pr ON pr.id = s.run_id
     JOIN player_predictions p ON p.id = s.prediction_id
     JOIN games g ON g.id = s.game_id
     JOIN prediction_selection_results r ON r.selection_id = s.id
@@ -74,7 +75,7 @@ function classify(row) {
 
 function runPostGameAnalyst(db, {sport = 'basketball', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
   if (sport !== 'basketball') throw new Error('post-game analyst currently supports basketball only');
-  const rows = runId || gameId ? settledRows(db, {runId, gameId}) : [];
+  const rows = runId || gameId ? settledRows(db, {sport, season, runId, gameId}) : [];
   const revision = crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
   return runAgent(db, {
     agentName: 'post-game', agentVersion: '1', sport, season,

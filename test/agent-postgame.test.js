@@ -92,3 +92,11 @@ test('post-game analyst does not infer blowout from missing scores', () => {
   assert.equal(result.result.findings[0].facts.gameMargin, null);
   db.close();
 });
+
+test('post-game analyst does not cross sport or season boundaries', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2025/26', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.analyzed, 0);
+  db.close();
+});
