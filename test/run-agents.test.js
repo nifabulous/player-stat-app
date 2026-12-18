@@ -36,5 +36,7 @@ test('postgame run selection respects sport and cutoff', () => {
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('failed-newer', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:30:00Z', '2026-12-18T00:30:00Z', 'failed', '{}');
   assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
   assert.throws(() => validatePredictionRun(db, {runId: 'late-cutoff', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /after the invocation cutoff/);
+  db.prepare("UPDATE prediction_runs SET cutoff_at = 'not-a-timestamp' WHERE id = 'old-basketball'").run();
+  assert.throws(() => validatePredictionRun(db, {runId: 'old-basketball', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /timestamps are invalid/);
   db.close();
 });

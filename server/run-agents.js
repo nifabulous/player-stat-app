@@ -30,7 +30,11 @@ function validatePredictionRun(db, {runId, sport, season, now}) {
   if (!row) throw new Error('prediction run does not exist');
   if (row.sport !== sport || row.season !== season) throw new Error('prediction run is outside the requested sport or season');
   if (row.status !== 'succeeded') throw new Error('prediction run is not successful');
-  if (Date.parse(row.generatedAt) > Date.parse(now) || Date.parse(row.cutoffAt) > Date.parse(now)) throw new Error('prediction run is after the invocation cutoff');
+  const nowMs = Date.parse(now);
+  const generatedMs = Date.parse(row.generatedAt);
+  const cutoffMs = Date.parse(row.cutoffAt);
+  if (![nowMs, generatedMs, cutoffMs].every(Number.isFinite)) throw new Error('prediction run timestamps are invalid');
+  if (generatedMs > nowMs || cutoffMs > nowMs) throw new Error('prediction run is after the invocation cutoff');
   return runId;
 }
 
