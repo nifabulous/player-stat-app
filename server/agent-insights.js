@@ -3,7 +3,7 @@
 function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit = 100} = {}) {
   const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
   const runs = db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, status, provider, model,
-      started_at AS startedAt, completed_at AS completedAt, error_message AS errorMessage
+      started_at AS startedAt, completed_at AS completedAt
     FROM agent_runs WHERE sport = ? AND season = ? ORDER BY started_at DESC, id DESC LIMIT ?`).all(sport, season, safeLimit);
   const agents = new Map();
   for (const run of runs) {
