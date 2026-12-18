@@ -79,7 +79,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
     const season = args.season || readSport(db, 'basketball').meta.season || '2026/27';
     const result = runHeadAnalyst(db, {season, horizonHours: args.horizonHours});
     process.stdout.write(`${JSON.stringify(result)}\n`);
-    return ['failed'].includes(result.status) ? 1 : 0;
+    return ['failed', 'blocked', 'partial'].includes(result.status) ? 1 : 0;
   } finally { db.close(); }
 }
 
