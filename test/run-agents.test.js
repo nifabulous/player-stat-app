@@ -1,0 +1,52 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {AGENT_NAMES, latestRunId, parseArgs, runAgents, validatePredictionRun} = require('../server/run-agents');
+
+test('agent control command exposes every runnable agent and validates horizons', () => {
+  assert.ok(AGENT_NAMES.includes('head'));
+  assert.ok(AGENT_NAMES.includes('strategy'));
+  assert.throws(() => parseArgs(['--hours', '0.5']), /between 1 and 72/);
+  assert.throws(() => parseArgs(['--min-sample', '-1']), /positive number/);
+  assert.throws(() => parseArgs(['--min-sample', 'nope']), /positive number/);
+  assert.equal(parseArgs(['--agent', 'market', '--hours', '2']).agent, 'market');
+});
+
+test('agent control command can trigger the full set without throwing on an empty database', () => {
+  const db = openDb(':memory:');
+  const results = runAgents(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(results.length, AGENT_NAMES.length - 1);
+  const byAgent = new Map(results.map(result => [result.agent, result]));
+  assert.equal(byAgent.get('integrity').status, 'blocked');
+  assert.equal(byAgent.get('research').status, 'succeeded');
+  assert.equal(byAgent.get('research').result.status, 'skipped');
+  assert.equal(byAgent.get('minutes').status, 'succeeded');
+  assert.equal(byAgent.get('minutes').result.status, 'skipped');
+  assert.equal(byAgent.get('head').status, 'blocked');
+  db.close();
+});
+
+test('postgame run selection respects sport and cutoff', () => {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('old-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('future-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-19T00:00:00Z', '2026-12-19T00:00:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('late-cutoff', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T23:00:00Z', '2026-12-18T01:00:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('failed-newer', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:30:00Z', '2026-12-18T00:30:00Z', 'failed', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('inverted-run', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T23:00:00Z', '2026-12-17T23:30:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('offset-future', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:00:00-01:00', '2026-12-18T00:00:00-01:00', 'succeeded', '{}');
+  assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
+  assert.throws(() => validatePredictionRun(db, {runId: 'late-cutoff', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /cutoff is after generation|after the invocation cutoff/);
+  db.prepare("UPDATE prediction_runs SET cutoff_at = 'not-a-timestamp' WHERE id = 'old-basketball'").run();
+  assert.throws(() => validatePredictionRun(db, {runId: 'old-basketball', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /timestamps are invalid/);
+  assert.throws(() => validatePredictionRun(db, {runId: 'inverted-run', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /cutoff is after generation/);
+  db.close();
+});
