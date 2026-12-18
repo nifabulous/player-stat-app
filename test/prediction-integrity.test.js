@@ -121,3 +121,27 @@ test('flags a recorded quote that is after the prediction cutoff', () => {
   assert.ok(report.findings.some(finding => finding.code === 'POST_CUTOFF_QUOTE'));
   db.close();
 });
+
+test('reports exact issue counts while capping detail rows', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  recordPredictionSelections(db, {selections: [
+    {...selection(), line: 21.5, odds: 2, quoteCapturedAt: '2026-12-17T22:00:00.000Z'},
+    {...selection(), line: 22.5, odds: 2.1, quoteCapturedAt: '2026-12-17T22:01:00.000Z'},
+    {...selection(), line: 23.5, odds: 2.2, quoteCapturedAt: '2026-12-17T22:02:00.000Z'},
+  ], createdAt: '2026-12-17T22:02:00.000Z'});
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run', detailLimit: 1});
+  assert.equal(report.staleQuotes.count, 3);
+  assert.equal(report.staleQuotes.rows.length, 1);
+  db.close();
+});
+
+test('fails closed when a snapshot is JSON null', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  db.prepare("UPDATE player_predictions SET feature_snapshot_json = 'null' WHERE id = 'integrity-prediction'").run();
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run'});
+  assert.equal(report.publicationAllowed, false);
+  assert.equal(report.malformedSnapshots.count, 1);
+  db.close();
+});

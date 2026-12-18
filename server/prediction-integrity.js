@@ -17,7 +17,8 @@ function expectedSelections(db, runId, malformedSnapshots = null) {
     let snapshot;
     try { snapshot = JSON.parse(row.snapshotJson || ''); }
     catch { malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId}); continue; }
-    if (!Object.prototype.hasOwnProperty.call(snapshot, 'recommendedMarkets') || !Array.isArray(snapshot.recommendedMarkets)) {
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)
+      || !Object.prototype.hasOwnProperty.call(snapshot, 'recommendedMarkets') || !Array.isArray(snapshot.recommendedMarkets)) {
       malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId, reason: 'recommendedMarkets is missing or invalid'});
       continue;
     }
@@ -59,16 +60,27 @@ function runRow(db, row, {detailLimit = 100} = {}) {
   const missing = expected.filter(item => !recordedKeys.has(item.selectionKey));
   const missingSelections = missing.slice(0, detailLimit)
     .map(item => ({predictionId: item.predictionId, gameId: item.gameId, playerId: item.playerId, market: item.market, side: item.side, line: item.line, odds: item.odds, selectionKey: item.selectionKey}));
+  const staleCount = db.prepare(`SELECT COUNT(*) AS n FROM prediction_selections s
+    JOIN prediction_runs r ON r.id = s.run_id JOIN games g ON g.id = s.game_id
+    WHERE s.run_id = ? AND (s.quote_captured_at > r.cutoff_at OR s.quote_captured_at >= g.scheduled_at)`).get(row.id).n;
   const staleRows = db.prepare(`SELECT s.id AS selectionId, s.quote_captured_at AS quoteCapturedAt,
       r.cutoff_at AS cutoffAt, g.scheduled_at AS scheduledAt
     FROM prediction_selections s JOIN prediction_runs r ON r.id = s.run_id JOIN games g ON g.id = s.game_id
     WHERE s.run_id = ? AND (s.quote_captured_at > r.cutoff_at OR s.quote_captured_at >= g.scheduled_at)
     ORDER BY s.id LIMIT ?`).all(row.id, detailLimit);
+  const duplicateCount = db.prepare(`SELECT COUNT(*) AS n FROM (SELECT selection_key
+    FROM prediction_selections WHERE run_id = ? GROUP BY selection_key HAVING COUNT(*) > 1)`).get(row.id).n;
   const duplicateRows = db.prepare(`SELECT selection_key AS selectionKey, COUNT(*) AS count
     FROM prediction_selections WHERE run_id = ? GROUP BY selection_key HAVING COUNT(*) > 1 ORDER BY selectionKey LIMIT ?`).all(row.id, detailLimit);
+  const unresolvedCount = db.prepare(`SELECT COUNT(*) AS n FROM prediction_selections s
+    LEFT JOIN canonical_players p ON p.id = s.player_id
+    WHERE s.run_id = ? AND s.player_id IS NOT NULL AND p.id IS NULL`).get(row.id).n;
   const unresolvedRows = db.prepare(`SELECT s.id AS selectionId, s.player_id AS playerId
     FROM prediction_selections s LEFT JOIN canonical_players p ON p.id = s.player_id
     WHERE s.run_id = ? AND s.player_id IS NOT NULL AND p.id IS NULL ORDER BY s.id LIMIT ?`).all(row.id, detailLimit);
+  const pendingCount = db.prepare(`SELECT COUNT(*) AS n FROM prediction_selections s JOIN games g ON g.id = s.game_id
+    WHERE s.run_id = ? AND g.status = 'final'
+      AND NOT EXISTS (SELECT 1 FROM prediction_selection_results r WHERE r.selection_id = s.id)`).get(row.id).n;
   const pendingRows = db.prepare(`SELECT s.id AS selectionId, s.game_id AS gameId
     FROM prediction_selections s JOIN games g ON g.id = s.game_id
     WHERE s.run_id = ? AND g.status = 'final'
@@ -82,10 +94,10 @@ function runRow(db, row, {detailLimit = 100} = {}) {
     malformedSnapshots: {count: malformedSnapshots.length, rows: malformedSnapshots.slice(0, detailLimit)},
     missingSelectionCount: missing.length,
     missingSelections,
-    staleQuotes: {count: staleRows.length, rows: staleRows},
-    duplicateSelectionKeys: {count: duplicateRows.length, rows: duplicateRows},
-    unresolvedPlayers: {count: unresolvedRows.length, rows: unresolvedRows},
-    pendingSettlements: {count: pendingRows.length, rows: pendingRows},
+    staleQuotes: {count: Number(staleCount || 0), rows: staleRows},
+    duplicateSelectionKeys: {count: Number(duplicateCount || 0), rows: duplicateRows},
+    unresolvedPlayers: {count: Number(unresolvedCount || 0), rows: unresolvedRows},
+    pendingSettlements: {count: Number(pendingCount || 0), rows: pendingRows},
   };
   report.findings = integrityFindings(report);
   report.publicationAllowed = report.findings.length === 0;
