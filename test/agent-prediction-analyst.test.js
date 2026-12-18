@@ -36,6 +36,11 @@ test('prediction analyst applies an explicit decision matrix without changing th
   assert.equal(stale.decision, 'wait');
   const out = analyze({...supported, featureSnapshot: {availability: {status: 'out'}}}, '2026-12-18T00:00:00.000Z');
   assert.equal(out.decision, 'unsupported');
+  const futureOut = analyze({selectionId: 's', gameId: 'g', playerId: 'p', playerName: 'Player', market: 'points', side: 'over', line: 20.5, odds: 1.9,
+    modelProbability: 0.72, edge: 0.08, expectedValue: 0.12, quoteCapturedAt: '2026-12-17T23:30:00.000Z',
+    featureSnapshot: {availability: {status: 'out', observedAt: '2026-12-18T01:00:00.000Z'}}}, '2026-12-18T00:00:00.000Z');
+  assert.equal(futureOut.decision, 'supported');
+  assert.ok(futureOut.reasonCodes.includes('POST_CUTOFF_AVAILABILITY'));
 });
 
 test('prediction analyst persists idempotent decisions for pending selections', () => {

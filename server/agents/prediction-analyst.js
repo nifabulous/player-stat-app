@@ -62,7 +62,9 @@ function pendingSelections(db, {season = '2026/27', gameId = null, now = new Dat
 
 function analyze(row, asOf) {
   const availability = row.featureSnapshot?.availability || {};
-  const status = availability.effectiveStatus || availability.status || 'unknown';
+  const availabilityObservedAt = availability.observedAt ? new Date(availability.observedAt) : null;
+  const futureAvailability = availabilityObservedAt && Number.isFinite(availabilityObservedAt.getTime()) && availabilityObservedAt > new Date(asOf);
+  const status = futureAvailability ? 'unknown' : availability.effectiveStatus || availability.status || 'unknown';
   const probability = number(row.modelProbability);
   const edge = number(row.edge);
   const expectedValue = number(row.expectedValue);
@@ -76,7 +78,7 @@ function analyze(row, asOf) {
   if (expectedValue !== null && expectedValue > 0) supporting.push('POSITIVE_EXPECTED_VALUE');
   if (status === 'out') { opposing.push('PLAYER_OUT'); reasons.push('AVAILABILITY_BLOCKS_SELECTION'); }
   else if (status === 'questionable') { opposing.push('PLAYER_QUESTIONABLE'); reasons.push('AVAILABILITY_REQUIRES_REVIEW'); }
-  if (availability.observedAt && new Date(availability.observedAt) > new Date(asOf)) reasons.push('POST_CUTOFF_AVAILABILITY');
+  if (futureAvailability) reasons.push('POST_CUTOFF_AVAILABILITY');
   const quoteAgeHours = Math.max(0, (Date.parse(asOf) - Date.parse(row.quoteCapturedAt)) / 3600000);
   if (!Number.isFinite(quoteAgeHours) || quoteAgeHours > 36) { reasons.push('STALE_QUOTE'); opposing.push('STALE_QUOTE'); }
   let decision = 'uncertain';
