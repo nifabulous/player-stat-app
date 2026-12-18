@@ -8,6 +8,7 @@ const {loadDotEnv} = require('../env');
 const {recordAgentDecisions} = require('./decisions');
 const {runAgent} = require('./runner');
 const {pendingSelections, diagnosePendingSelections} = require('./prediction-analyst');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
@@ -81,16 +82,17 @@ function critique(row, asOf) {
   };
 }
 
-function runPredictionCritic(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runPredictionCritic(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('prediction critic currently supports basketball only');
+  assertGlobalCompetition(competition, 'prediction critic');
   const asOf = timestamp(now, 'now');
   const rows = pendingSelections(db, {season, gameId, now: asOf, horizonHours});
   const critiques = rows.map(row => critique(row, asOf));
   const skipDiag = critiques.length ? null : diagnosePendingSelections(db, {season, gameId, now: asOf, horizonHours});
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify({critiques, skipDiag})).digest('hex');
   return runAgent(db, {
-    agentName: 'prediction-critic', agentVersion: '1', sport, season,
-    scope: {gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
+    agentName: 'prediction-critic', agentVersion: '1', sport, competition, season,
+    scope: {competition, gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
     execute: ({id}) => {
       const stored = recordAgentDecisions(db, {agentRunId: id, decisions: critiques.map(item => ({
         selectionId: item.selectionId, decision: item.decision, reasonCodes: item.reasonCodes,

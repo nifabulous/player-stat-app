@@ -14,6 +14,7 @@ const {getModelImprovementReport} = require('./model-improvement');
 const {getTicketAnalysisReport} = require('./ticket-analysis');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_SAMPLE = 15;
 const DEFAULT_MIN_EDGE = 0.03;
@@ -361,11 +362,13 @@ function briefingRevision(briefing) {
 
 function runDailyBriefingAgent(db, {
   sport = 'basketball',
+  competition = 'global',
   season = '2026/27',
   now = new Date().toISOString(),
   minSample = DEFAULT_MIN_SAMPLE,
   minEdge = DEFAULT_MIN_EDGE,
 } = {}) {
+  assertGlobalCompetition(competition, 'daily briefing');
   const briefing = buildDailyBriefing(db, {sport, season, now, minSample, minEdge, enforceCutoff: true});
   const revision = briefingRevision(briefing);
 
@@ -373,8 +376,9 @@ function runDailyBriefingAgent(db, {
     agentName: 'daily-briefing',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {date: briefing.date, minSample: briefing.minSample, minEdge: briefing.minEdge, revision},
+    scope: {competition, date: briefing.date, minSample: briefing.minSample, minEdge: briefing.minEdge, revision},
     now: briefing.asOf,
     execute: ({id: agentRunId}) => {
       const highFindings = briefing.actionItems

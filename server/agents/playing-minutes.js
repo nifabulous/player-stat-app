@@ -7,6 +7,7 @@ const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {recordAgentEvidence, recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
@@ -208,15 +209,16 @@ function assess(row, lines, availabilityRow) {
   };
 }
 
-function runPlayingMinutesAgent(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runPlayingMinutesAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('playing minutes agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'playing minutes agent');
   const asOf = timestamp(now, 'now');
   const forecasts = upcomingForecasts(db, {season, gameId, now: asOf, horizonHours});
   const assessments = forecasts.map(row => assess(row, history(db, {playerId: row.playerId, season, before: row.scheduledAt, asOf, teamId: row.snapshot.teamId || null}), availability(db, {gameId: row.gameId, playerId: row.playerId, asOf})));
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify(assessments)).digest('hex');
   return runAgent(db, {
-    agentName: 'playing-minutes', agentVersion: '1', sport, season,
-    scope: {gameId, horizonHours: hours(horizonHours), asOf, inputRevision}, now,
+    agentName: 'playing-minutes', agentVersion: '1', sport, competition, season,
+    scope: {competition, gameId, horizonHours: hours(horizonHours), asOf, inputRevision}, now,
     execute: ({id}) => {
       const evidence = assessments.flatMap(item => {
         const historyEvidence = item.history.map(entry => ({

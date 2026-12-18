@@ -9,6 +9,7 @@ const {listUnifiedEdges} = require('../edges-workbench');
 const {buildTicketPlan} = require('../ticket-plan');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_EDGE = 0.03;
 
@@ -456,6 +457,7 @@ function ticketRevision(analysis) {
 
 function runTicketAnalysisAgent(db, {
   sport = 'basketball',
+  competition = 'global',
   season = '2026/27',
   legs = null,
   minEdge = DEFAULT_MIN_EDGE,
@@ -465,6 +467,7 @@ function runTicketAnalysisAgent(db, {
   now = new Date().toISOString(),
 } = {}) {
   if (sport !== 'basketball') throw new Error('ticket analysis agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'ticket analysis agent');
   const analysis = analyzeTicket(db, {sport, season, legs, minEdge, maxLegs, maxSameGameLegs, maxPerPlayer, now});
   const revision = ticketRevision(analysis);
 
@@ -472,8 +475,9 @@ function runTicketAnalysisAgent(db, {
     agentName: 'ticket-analysis',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {minEdge: analysis.minEdge, maxLegs, revision},
+    scope: {competition, minEdge: analysis.minEdge, maxLegs, revision},
     now: analysis.asOf,
     execute: ({id: agentRunId}) => {
       if (analysis.findings.length) {

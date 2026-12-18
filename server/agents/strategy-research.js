@@ -9,6 +9,7 @@ const {getAgentEffectiveness} = require('../agent-effectiveness');
 const {getPostGameIntelligence} = require('../agent-postgame-report');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_SAMPLE = 15;
 const STRATEGY_ALPHA = 0.05;
@@ -258,8 +259,9 @@ function strategyRevision(effectiveness, postgame, minSample) {
   })).digest('hex');
 }
 
-function runStrategyResearch(db, {sport = 'basketball', season = '2026/27', minSample = DEFAULT_MIN_SAMPLE, now = new Date().toISOString()} = {}) {
+function runStrategyResearch(db, {sport = 'basketball', competition = 'global', season = '2026/27', minSample = DEFAULT_MIN_SAMPLE, now = new Date().toISOString()} = {}) {
   if (sport !== 'basketball') throw new Error('strategy research currently supports basketball only');
+  assertGlobalCompetition(competition, 'strategy research');
   const safeMinSample = Math.max(1, Math.min(100, Number(minSample) || DEFAULT_MIN_SAMPLE));
   const asOf = new Date(now).toISOString();
   const effectiveness = getAgentEffectiveness(db, {sport, season});
@@ -271,8 +273,9 @@ function runStrategyResearch(db, {sport = 'basketball', season = '2026/27', minS
     agentName: 'strategy-research',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {minSample: safeMinSample, revision},
+    scope: {competition, minSample: safeMinSample, revision},
     now: asOf,
     execute: ({id: agentRunId}) => {
       if (analysis.findings.length) {

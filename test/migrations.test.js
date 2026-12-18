@@ -28,6 +28,7 @@ test('applies canonical migrations once and preserves legacy rows', () => {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
   }
   assert.equal(db.prepare('SELECT name FROM players WHERE id = ?').get('legacy-player').name, 'Legacy Player');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('agent_runs') WHERE name = 'competition'").get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, MIGRATIONS.length);
   for (const index of ['player_game_lines_player_idx', 'games_team_schedule_idx', 'games_away_schedule_idx']) {
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name = ?").get(index).n, 1, index);

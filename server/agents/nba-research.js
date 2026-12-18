@@ -7,6 +7,7 @@ const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {recordAgentEvidence, recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
@@ -112,14 +113,15 @@ function buildFindings(research) {
   return findings;
 }
 
-function runNBAResearchAgent(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runNBAResearchAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('NBA research agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'NBA research agent');
   const research = researchRows(db, {season, gameId, now, horizonHours});
   const findings = buildFindings(research);
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify(research)).digest('hex');
   return runAgent(db, {
-    agentName: 'nba-research', agentVersion: '1', sport, season,
-    scope: {gameId, horizonHours: boundedHours(horizonHours), asOf: research.asOf, inputRevision}, now,
+    agentName: 'nba-research', agentVersion: '1', sport, competition, season,
+    scope: {competition, gameId, horizonHours: boundedHours(horizonHours), asOf: research.asOf, inputRevision}, now,
     execute: ({id}) => {
       const evidence = research.evidence.map(row => ({
         id: `availability-${row.sourceId}`, gameId: row.gameId, playerId: row.playerId,
