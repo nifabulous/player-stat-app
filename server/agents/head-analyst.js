@@ -32,6 +32,11 @@ function latestPredictionRevision(db, {sport = 'basketball', season = '2026/27',
   return crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 }
 
+function aggregateStatus(agents) {
+  const failedAgents = Object.entries(agents).filter(([, value]) => ['failed', 'blocked'].includes(value.status)).map(([name]) => name);
+  return {status: failedAgents.length ? 'partial' : 'completed', failedAgents};
+}
+
 function runHeadAnalyst(db, {sport = 'basketball', season = '2026/27', now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('head analyst currently supports basketball only');
   const asOf = timestamp(now);
@@ -51,11 +56,13 @@ function runHeadAnalyst(db, {sport = 'basketball', season = '2026/27', now = new
       const minutes = runPlayingMinutesAgent(db, {sport, season, now: asOf, horizonHours: hours});
       const analyst = runPredictionAnalyst(db, {sport, season, now: asOf, horizonHours: hours});
       const critic = runPredictionCritic(db, {sport, season, now: asOf, horizonHours: hours});
-      return {status: 'completed', asOf, horizonHours: hours, agents: {
+      const agents = {
         integrity: {status: integrity.status, runId: integrity.id}, research: {status: research.status, runId: research.id},
         minutes: {status: minutes.status, runId: minutes.id}, analyst: {status: analyst.status, runId: analyst.id},
         critic: {status: critic.status, runId: critic.id},
-      }};
+      };
+      const aggregate = aggregateStatus(agents);
+      return {status: aggregate.status, asOf, horizonHours: hours, failedAgents: aggregate.failedAgents, agents};
     },
   });
 }
@@ -81,4 +88,4 @@ if (require.main === module) {
   try { process.exitCode = main(); } catch (error) { process.stderr.write(`Head analyst failed: ${error.message}\n`); process.exitCode = 2; }
 }
 
-module.exports = {latestPredictionRevision, main, runHeadAnalyst};
+module.exports = {aggregateStatus, latestPredictionRevision, main, runHeadAnalyst};

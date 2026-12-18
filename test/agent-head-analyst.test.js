@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {runHeadAnalyst} = require('../server/agents/head-analyst');
+const {aggregateStatus, runHeadAnalyst} = require('../server/agents/head-analyst');
 
 test('head analyst blocks downstream work when data integrity is not publishable', () => {
   const db = openDb(':memory:');
@@ -24,4 +24,9 @@ test('head analyst rejects unsupported sports and horizons', () => {
   assert.throws(() => runHeadAnalyst(db, {sport: 'football', now: '2026-12-18T00:00:00.000Z'}), /supports basketball/);
   assert.throws(() => runHeadAnalyst(db, {season: '2026/27', horizonHours: 0.5, now: '2026-12-18T00:00:00.000Z'}), /between 1 and 72/);
   db.close();
+});
+
+test('head analyst aggregates failed child statuses as partial', () => {
+  assert.deepEqual(aggregateStatus({research: {status: 'completed'}, critic: {status: 'failed'}}), {status: 'partial', failedAgents: ['critic']});
+  assert.deepEqual(aggregateStatus({research: {status: 'skipped'}, critic: {status: 'completed'}}), {status: 'completed', failedAgents: []});
 });
