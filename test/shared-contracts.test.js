@@ -8,6 +8,7 @@ test('shared contracts normalize football and basketball fixtures', () => {
   assert.equal(normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'scheduled', homeTeamId: 'h', awayTeamId: 'a'}).sport, 'football');
   assert.throws(() => normalizeFixture({id: 'g', sport: 'basketball', competition: 'NBA', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'scheduled', homeTeamId: 'h', awayTeamId: 'h'}), /teams must differ/);
   assert.throws(() => normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'final', homeTeamId: 'h', awayTeamId: 'a', homeScore: 'bad', awayScore: 1}), /homeScore/);
+  assert.throws(() => normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'final', homeTeamId: 'h', awayTeamId: 'a', homeScore: 1.5, awayScore: 1}), /scores must be integers/);
 });
 
 test('shared contracts enforce point-in-time prediction and market ordering', () => {
@@ -15,6 +16,7 @@ test('shared contracts enforce point-in-time prediction and market ordering', ()
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T10:01:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /post-kickoff/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:30:00Z', cutoffAt: '2026-12-18T09:00:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /post-cutoff/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: null, scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /valid ISO timestamp/);
+  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /explicit timezone/);
 });
 
 test('shared contracts validate settlements and agent decisions', () => {

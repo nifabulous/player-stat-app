@@ -18,6 +18,7 @@ function normalizeFixture(input) {
     homeScore: finite(value.homeScore, 'fixture.homeScore', {min: 0}), awayScore: finite(value.awayScore, 'fixture.awayScore', {min: 0}),
   };
   if (fixture.homeTeamId === fixture.awayTeamId) throw new Error('fixture teams must differ');
+  if ((fixture.homeScore !== null && !Number.isInteger(fixture.homeScore)) || (fixture.awayScore !== null && !Number.isInteger(fixture.awayScore))) throw new Error('fixture scores must be integers');
   if (status === 'final' && (fixture.homeScore === null || fixture.awayScore === null)) throw new Error('final fixture requires scores');
   return fixture;
 }
