@@ -5,6 +5,7 @@ const {getAgentEffectiveness} = require('../agent-effectiveness');
 const {getPostGameIntelligence} = require('../agent-postgame-report');
 const {getSelectionDecisionHistory} = require('../agent-selection-history');
 const {getStrategyReport} = require('./strategy-research');
+const {getModelImprovementReport} = require('./model-improvement');
 const {listInjuryReports} = require('../injury-reports');
 const {listUnifiedEdges} = require('../edges-workbench');
 
@@ -29,6 +30,7 @@ function classifyQuestion(question) {
   if (/\b(edges?|winning path|props?|sgm|best plays?|picks?|ev)\b/.test(q)) return 'edges';
   if (/\b(injur\w*|questionable|out|doubtful|rotation|lineup)\b/.test(q)) return 'injuries';
   if (/\b(post-?game|miss|missed|error code|minutes miss)\b/.test(q)) return 'postgame';
+  if (/\b(model\w*|improv\w*|bias|mae|rmse|interval coverage|challenger|retrain|drift)\b/.test(q)) return 'model-improvement';
   if (/\b(strateg\w*|opportunit\w*|risks?|calibrat\w*|holm|market breakdown|confidence band)\b/.test(q)) return 'strategy';
   if (/\b(roi|accuracy|brier|drawdown|baseline|critic|rejection precision|effectiv\w*|perform\w*)\b/.test(q)) return 'effectiveness';
   if (/\b(readiness|health|stale|unresolved|skipped|failed|activity|status)\b/.test(q)) return 'readiness';
@@ -172,6 +174,22 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
         lines.push(`* ${item.playerName || item.fixture || 'Selection'} (${item.market}): ${item.classificationCode}, ${item.explanation || item.summary || 'settled'}.`);
       }
     }
+    return {sport, season, question: cleanQuestion, intent, answer: lines.join('\n'), citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+  }
+
+  if (intent === 'model-improvement') {
+    if (sport !== 'basketball') {
+      return {sport, season, question: cleanQuestion, intent, answer: 'Model improvement analysis currently supports basketball only.', citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+    }
+    const mi = getModelImprovementReport(db, {sport, season, minSample: 15});
+    citations.push({type: 'report', label: 'Model improvement', id: mi.runId || 'live-preview', detail: mi.source});
+    const lines = [
+      `Model improvement (${mi.source}, ${mi.totals?.settled ?? 0} settled predictions, ECE ${num(mi.weightedCalibrationError, 4)}, Brier ${num(mi.brierScore, 4)}): ${mi.proposals.length} improvement proposals.`,
+    ];
+    for (const p of mi.proposals.slice(0, 4)) {
+      lines.push(`* [${p.severity}] ${p.type} (${p.target}): ${p.summary}`);
+    }
+    if (!mi.proposals.length) lines.push('* No model drift or calibration proposals triggered at the current minimum sample.');
     return {sport, season, question: cleanQuestion, intent, answer: lines.join('\n'), citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
   }
 
