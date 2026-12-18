@@ -41,8 +41,13 @@ test('playing minutes agent preserves baseline and produces a bounded challenger
   assert.equal(result.lowerMinutes, 0);
   assert.equal(result.upperMinutes >= result.revisedMinutes, true);
   assert.equal(result.playProbability, 0.8);
-  assert.equal(result.minutesBasis, 'questionable-mixture-heuristic');
+  assert.equal(result.minutesBasis, 'questionable-status-prior-mixture');
   assert.equal(result.findings[0].findingType, 'MINUTES_RESTRICTION_QUESTIONABLE');
+  const out = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+    [{gameId: 'h1', minutes: 28, started: 1}],
+    {id: 4, status: 'out', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
+  assert.equal(out.revisedMinutes, 0);
+  assert.equal(out.upperMinutes, 0);
   db.close();
 });
 
