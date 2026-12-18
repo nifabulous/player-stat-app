@@ -43,6 +43,7 @@ test('NBA research is point-in-time, persists evidence, and produces reviewable 
   assert.equal(findings.some(row => row.findingType === 'PLAYER_OUT' && row.severity === 'high'), true);
   assert.equal(findings.some(row => row.findingType === 'PLAYER_QUESTIONABLE'), true);
   assert.equal(findings.some(row => row.findingType === 'CONFLICTING_AVAILABILITY' && row.evidenceIds.length === 2), true);
+  assert.equal(findings.some(row => ['PLAYER_OUT', 'PLAYER_QUESTIONABLE'].includes(row.findingType) && row.playerId === 'research-conflict'), false);
   assert.equal(listAgentEvidence(db, {agentRunId: result.id, asOf: '2026-12-18T00:00:00.000Z'}).length, 4);
   const again = runNBAResearchAgent(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
   assert.equal(again.id, result.id);

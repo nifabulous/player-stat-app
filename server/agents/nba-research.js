@@ -78,9 +78,11 @@ function researchRows(db, {season = '2026/27', gameId = null, now = new Date().t
 
 function buildFindings(research) {
   const gameById = new Map(research.games.map(game => [game.gameId, game]));
+  const conflicted = new Set(research.conflicts.map(conflict => `${conflict.gameId}:${conflict.playerId}`));
   const findings = [];
   for (const row of research.latestEvidence) {
     if (!['out', 'questionable'].includes(row.status)) continue;
+    if (conflicted.has(`${row.gameId}:${row.playerId}`)) continue;
     const game = gameById.get(row.gameId);
     const severity = row.status === 'out' ? 'high' : 'medium';
     findings.push({
