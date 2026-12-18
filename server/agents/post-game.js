@@ -53,6 +53,7 @@ function classify(row) {
   const margin = homeScore !== null && awayScore !== null ? Math.abs(homeScore - awayScore) : null;
   const codes = [];
   if (!Number.isFinite(actualValue)) codes.push('UNKNOWN');
+  if (Number.isFinite(actualValue) && !Number.isFinite(projectedValue)) codes.push('UNKNOWN');
   if (Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('MINUTES_ERROR');
   if (margin !== null && margin >= 20 && Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('BLOWOUT');
   if (Number.isFinite(projectedValue) && Number.isFinite(actualValue)) {

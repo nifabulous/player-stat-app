@@ -80,6 +80,7 @@ test('post-game analyst preserves nullable minutes and projections as unknown', 
   assert.equal(result.result.findings[0].facts.actualMinutes, null);
   assert.equal(result.result.findings[0].facts.projectedMinutes, null);
   assert.equal(result.result.findings[0].codes.includes('MINUTES_ERROR'), false);
+  assert.equal(result.result.findings[0].codes.includes('UNKNOWN'), true);
   db.close();
 });
 
