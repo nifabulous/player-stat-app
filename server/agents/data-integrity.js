@@ -2,6 +2,7 @@
 'use strict';
 
 const path = require('node:path');
+const crypto = require('node:crypto');
 const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {auditPredictionIntegrity} = require('../prediction-integrity');
@@ -9,17 +10,24 @@ const {runAgent} = require('./runner');
 
 function integrityInputRevision(db, {runId = null} = {}) {
   if (!runId) return 'no-run';
-  const row = db.prepare(`SELECT
-      (SELECT COALESCE(status, 'missing') FROM prediction_runs WHERE id = ?) AS runStatus,
-      (SELECT COALESCE(generated_at, '') FROM prediction_runs WHERE id = ?) AS runGeneratedAt,
-      (SELECT COUNT(*) FROM player_predictions WHERE run_id = ?) AS forecasts,
-      (SELECT COALESCE(SUM(length(feature_snapshot_json)), 0) FROM player_predictions WHERE run_id = ?) AS snapshotBytes,
-      (SELECT COUNT(*) FROM prediction_selections WHERE run_id = ?) AS selections,
-      (SELECT COALESCE(MAX(created_at), '') FROM prediction_selections WHERE run_id = ?) AS selectionLatest,
-      (SELECT COUNT(*) FROM prediction_selection_results WHERE selection_id IN (SELECT id FROM prediction_selections WHERE run_id = ?)) AS results,
-      (SELECT COALESCE(MAX(revision), 0) FROM prediction_selection_results WHERE selection_id IN (SELECT id FROM prediction_selections WHERE run_id = ?)) AS maxRevision`)
-    .get(runId, runId, runId, runId, runId, runId, runId, runId);
-  return JSON.stringify(row);
+  const run = db.prepare(`SELECT id, status, season, generated_at AS generatedAt, cutoff_at AS cutoffAt, config_json AS configJson
+    FROM prediction_runs WHERE id = ?`).get(runId);
+  const forecasts = db.prepare(`SELECT id, game_id AS gameId, player_id AS playerId, generated_at AS generatedAt,
+      cutoff_at AS cutoffAt, feature_snapshot_json AS snapshotJson, minutes_json AS minutesJson,
+      production_json AS productionJson, probabilities_json AS probabilitiesJson, actual_json AS actualJson,
+      actual_recorded_at AS actualRecordedAt, excluded_reason AS excludedReason
+    FROM player_predictions WHERE run_id = ? ORDER BY id`).all(runId);
+  const selections = db.prepare(`SELECT id, selection_key AS selectionKey, prediction_id AS predictionId, game_id AS gameId,
+      player_id AS playerId, provider, quote_captured_at AS quoteCapturedAt, market, side, line, odds,
+      model_probability AS modelProbability, edge, expected_value AS expectedValue, snapshot_json AS snapshotJson,
+      created_at AS createdAt FROM prediction_selections WHERE run_id = ? ORDER BY id`).all(runId);
+  const selectionIds = selections.map(row => row.id);
+  const results = selectionIds.length
+    ? db.prepare(`SELECT selection_id AS selectionId, revision, status, actual_value AS actualValue, payout, profit,
+        graded_at AS gradedAt, source, notes, payload_json AS payloadJson
+      FROM prediction_selection_results WHERE selection_id IN (${selectionIds.map(() => '?').join(',')}) ORDER BY selection_id, revision`).all(...selectionIds)
+    : [];
+  return crypto.createHash('sha256').update(JSON.stringify({run, forecasts, selections, results})).digest('hex');
 }
 
 function runDataIntegrityAgent(db, {sport = 'basketball', season = '2026/27', runId = null, now = new Date().toISOString()} = {}) {

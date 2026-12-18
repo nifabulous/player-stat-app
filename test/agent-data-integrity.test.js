@@ -6,6 +6,23 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {runDataIntegrityAgent} = require('../server/agents/data-integrity');
 
+function seedAuditedRun(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active)
+      VALUES ('agent-home', 'basketball', 'NBA', 'Agent Home', 1), ('agent-away', 'basketball', 'NBA', 'Agent Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('agent-player', 'basketball', 'Agent Player', '2026-12-01T00:00:00.000Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('agent-game', 'basketball', 'NBA', '2026/27', '2026-12-18T00:00:00.000Z', 'scheduled', 'agent-home', 'agent-away', 'fixture', '2026-12-17T00:00:00.000Z');
+    INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+      VALUES ('agent-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, '2026-12-17T21:39:22.000Z', '2026-12-17T21:39:22.000Z', 'succeeded', '{}');
+  `);
+  db.prepare(`INSERT INTO player_predictions
+    (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+    VALUES ('agent-prediction', 'agent-run', 'agent-game', 'agent-player', ?, ?, ?, '{}', '{}', '{}')`).run(
+    '2026-12-17T21:39:22.000Z', '2026-12-17T21:39:22.000Z', JSON.stringify({recommendedMarkets: [{market: 'points', side: 'over', line: 20.5, odds: 1.9}], markets: {}}));
+}
+
 test('runs the deterministic data integrity agent and stores an idempotent execution', () => {
   const db = openDb(':memory:');
   const first = runDataIntegrityAgent(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
@@ -57,6 +74,16 @@ test('integrity executions change identity when the audited run data changes', (
     (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
     VALUES ('run-1', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, ?, ?, 'succeeded', '{}')`).run('2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z');
   const second = runDataIntegrityAgent(db, {sport: 'basketball', season: '2026/27', runId: 'run-1', now: '2026-12-18T00:01:00.000Z'});
+  assert.notEqual(second.id, first.id);
+  db.close();
+});
+
+test('integrity executions change identity when snapshot content changes in place', () => {
+  const db = openDb(':memory:');
+  seedAuditedRun(db);
+  const first = runDataIntegrityAgent(db, {sport: 'basketball', season: '2026/27', runId: 'agent-run', now: '2026-12-18T00:00:00.000Z'});
+  db.prepare("UPDATE player_predictions SET feature_snapshot_json = replace(feature_snapshot_json, '1.9', '1.8') WHERE id = 'agent-prediction'").run();
+  const second = runDataIntegrityAgent(db, {sport: 'basketball', season: '2026/27', runId: 'agent-run', now: '2026-12-18T00:01:00.000Z'});
   assert.notEqual(second.id, first.id);
   db.close();
 });
