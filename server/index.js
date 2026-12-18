@@ -37,6 +37,7 @@ const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
 const {handleFootballRequest} = require('./football-route');
+const {getAgentInsights} = require('./agent-insights');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js');
@@ -232,6 +233,17 @@ function createHandler({db, env = process.env}) {
         return send(res, 400, {error: 'limit must be between 1 and 100'});
       }
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
+    }
+
+    if (url.pathname === '/api/agents/insights') {
+      const sport = url.searchParams.get('sport') || 'basketball';
+      if (sport !== 'basketball') return send(res, 400, {error: 'agent insights currently support basketball only'});
+      const seasonText = url.searchParams.get('season');
+      if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(res, 400, {error: 'season must be YYYY/YY'});
+      const limitText = url.searchParams.get('limit') || '100';
+      if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(res, 400, {error: 'limit must be between 1 and 500'});
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
+      return send(res, 200, getAgentInsights(db, {sport, season, limit: Number(limitText)}));
     }
 
     if (url.pathname === '/api/identity-review') {
