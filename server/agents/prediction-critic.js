@@ -43,8 +43,9 @@ function critique(row, asOf) {
   const reasons = [];
   const supporting = [];
   const opposing = [];
-  const hits = line === null ? [] : values.map(value => row.side === 'over' ? value > line : value < line);
-  const hitRate = hits.length ? hits.filter(Boolean).length / hits.length : null;
+  const outcomes = line === null ? [] : values.map(value => value === line ? 'push' : (row.side === 'over' ? value > line : value < line) ? 'win' : 'loss');
+  const settledOutcomes = outcomes.filter(outcome => outcome !== 'push');
+  const hitRate = settledOutcomes.length ? settledOutcomes.filter(outcome => outcome === 'win').length / settledOutcomes.length : null;
   const nearMisses = line === null ? 0 : values.filter(value => Math.abs(value - line) <= 1).length;
   if (values.length < 5) { reasons.push('SMALL_HISTORICAL_SAMPLE'); opposing.push('SMALL_HISTORICAL_SAMPLE'); }
   if (nearMisses >= 2 && nearMisses >= values.length * 0.4) { reasons.push('FRAGILE_HIT_MARGIN'); opposing.push('FRAGILE_HIT_MARGIN'); }

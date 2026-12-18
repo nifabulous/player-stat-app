@@ -25,6 +25,10 @@ test('prediction critic challenges small and fragile samples independently', () 
   const weak = critique(row({featureSnapshot: {availability: {status: 'available'}, recent: [{points: 10}, {points: 11}, {points: 12}, {points: 13}, {points: 14}]}}), '2026-12-18T00:00:00.000Z');
   assert.equal(weak.decision, 'unsupported');
   assert.ok(weak.reasonCodes.includes('RECENT_HIT_RATE_WEAK'));
+  const overPushes = critique(row({featureSnapshot: {availability: {status: 'available'}, recent: [{points: 20.5}, {points: 21.5}, {points: 21.5}]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(overPushes.reasonCodes.includes('RECENT_HIT_RATE_WEAK'), false);
+  const underPushes = critique(row({side: 'under', featureSnapshot: {availability: {status: 'available'}, recent: [{points: 20.5}, {points: 19}, {points: 18}]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(underPushes.reasonCodes.includes('RECENT_HIT_RATE_WEAK'), false);
 });
 
 test('prediction critic records a separate decision run without changing selection results', () => {
