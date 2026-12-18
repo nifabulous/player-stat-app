@@ -66,7 +66,10 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
         timestamp(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,
         timestamp(item.expiresAt ?? item.expires_at, 'expiresAt'), contentHash, json(payload, 'evidence'), createdAt);
       if (result.changes) inserted++;
-      ids.push(id);
+      const persistedId = result.changes ? id : db.prepare('SELECT id FROM agent_evidence WHERE agent_run_id = ? AND content_hash = ?')
+        .get(agentRunId, contentHash)?.id;
+      if (!persistedId) throw new Error('agent evidence deduplication did not return a stored record');
+      ids.push(persistedId);
     }
     db.exec('COMMIT');
   } catch (error) {

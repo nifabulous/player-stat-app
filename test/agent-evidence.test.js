@@ -26,11 +26,13 @@ test('agent evidence is validated, deduplicated, and queryable', () => {
   const evidenceId = first.ids[0];
   const second = recordAgentEvidence(db, {
     agentRunId: 'evidence-run', now: '2026-12-18T02:00:00.000Z', evidence: [{
+      id: 'not-the-persisted-id',
       sourceType: 'official-injury-report', sourceUrl: 'https://nba.test/report', sourceRecordId: 'report-1',
       observedAt: '2026-12-18T00:30:00.000Z', payload: {status: 'questionable'},
     }],
   });
   assert.equal(second.inserted, 0);
+  assert.equal(second.ids[0], evidenceId);
   assert.equal(listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:45:00Z'}).length, 0);
   const rows = listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T01:15:00Z'});
   assert.equal(rows.length, 1);
