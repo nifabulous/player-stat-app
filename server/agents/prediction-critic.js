@@ -58,12 +58,12 @@ function critique(row, asOf) {
   if (hitRate !== null && hitRate >= 0.7) supporting.push('RECENT_HIT_RATE_SUPPORT');
   if (hitRate !== null && hitRate < 0.5) { reasons.push('RECENT_HIT_RATE_WEAK'); opposing.push('RECENT_HIT_RATE_WEAK'); }
   const status = row.featureSnapshot.availability?.status || 'unknown';
-  if (status === 'unknown') { reasons.push('MISSING_AVAILABILITY'); opposing.push('MISSING_AVAILABILITY'); }
   if (status === 'out') { reasons.push('PLAYER_OUT'); opposing.push('PLAYER_OUT'); }
+  else if (status !== 'available') { reasons.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); opposing.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); }
   let decision = 'uncertain';
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('POST_CUTOFF_QUOTE')) decision = 'wait';
-  else if (probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
+  else if (status === 'available' && probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
   else if (reasons.includes('RECENT_HIT_RATE_WEAK')) decision = 'unsupported';
   return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision,

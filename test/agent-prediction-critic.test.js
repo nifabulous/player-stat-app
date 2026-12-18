@@ -32,6 +32,9 @@ test('prediction critic challenges small and fragile samples independently', () 
   const futureQuote = critique(row({quoteCapturedAt: '2026-12-18T01:00:00.000Z'}), '2026-12-18T00:00:00.000Z');
   assert.equal(futureQuote.decision, 'wait');
   assert.equal(futureQuote.sensitivity.sampleSize, null);
+  const questionable = critique(row({featureSnapshot: {availability: {status: 'questionable'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
+  assert.notEqual(questionable.decision, 'supported');
+  assert.ok(questionable.reasonCodes.includes('AVAILABILITY_UNCONFIRMED'));
 });
 
 test('prediction critic records a separate decision run without changing selection results', () => {
