@@ -3,6 +3,7 @@
 const {getAgentInsights} = require('./agent-insights');
 const {getAgentEffectiveness} = require('./agent-effectiveness');
 const {getSelectionDecisionHistory} = require('./agent-selection-history');
+const {ALLOWED_CODES, getPostGameIntelligence} = require('./agent-postgame-report');
 
 function handleAgentInsightsRequest({db, url, send}) {
   const sport = url.searchParams.get('sport') || 'basketball';
@@ -18,6 +19,14 @@ function handleAgentInsightsRequest({db, url, send}) {
   const season = seasonText || '2026/27';
   if (url.pathname === '/api/agents/effectiveness') {
     return send(200, getAgentEffectiveness(db, {sport, season}));
+  }
+  if (url.pathname === '/api/agents/post-game') {
+    if (sport !== 'basketball') return send(400, {error: 'post-game intelligence currently supports basketball only'});
+    const limitText = url.searchParams.get('limit') || '100';
+    if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(400, {error: 'limit must be between 1 and 500'});
+    const code = (url.searchParams.get('code') || 'ALL').toUpperCase();
+    if (!ALLOWED_CODES.has(code)) return send(400, {error: 'invalid post-game classification code'});
+    return send(200, getPostGameIntelligence(db, {sport, season, limit: Number(limitText), code}));
   }
   const limitText = url.searchParams.get('limit') || '100';
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(400, {error: 'limit must be between 1 and 500'});
