@@ -22,7 +22,9 @@ function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameI
   args.push(asOf, asOf, asOf, asOf, asOf, asOf);
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
-      p.minutes_json AS minutesJson, p.production_json AS productionJson, p.actual_json AS actualJson,
+      p.minutes_json AS minutesJson, p.production_json AS productionJson,
+      CASE WHEN p.actual_recorded_at IS NOT NULL THEN p.actual_json ELSE NULL END AS actualJson,
+      p.actual_recorded_at AS actualRecordedAt,
       p.feature_snapshot_json AS snapshotJson, g.home_score AS homeScore, g.away_score AS awayScore,
       g.scheduled_at AS scheduledAt
     FROM prediction_selections s JOIN prediction_runs pr ON pr.id = s.run_id
@@ -62,7 +64,7 @@ function classify(row) {
   if (margin !== null && margin >= 20 && Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('BLOWOUT');
   if (Number.isFinite(projectedValue) && Number.isFinite(actualValue)) {
     const threshold = Math.max(5, Number.isFinite(deviation) && deviation > 0 ? deviation * 1.5 : 5);
-    if (Math.abs(projectedValue - actualValue) >= threshold) codes.push('NORMAL_VARIANCE');
+    codes.push(Math.abs(projectedValue - actualValue) <= threshold ? 'NORMAL_VARIANCE' : 'LARGE_VARIANCE');
   }
   if (!codes.length) codes.push('NORMAL_VARIANCE');
   return {

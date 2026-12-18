@@ -85,6 +85,34 @@ test('post-game analyst preserves nullable minutes and projections as unknown', 
   db.close();
 });
 
+test('post-game analyst treats actual facts without a recorded timestamp as unknown', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE player_predictions SET actual_recorded_at = NULL WHERE id = 'post-prediction'").run();
+  const result = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z',
+  });
+  const finding = result.result.findings[0];
+  assert.equal(finding.facts.actualMinutes, null);
+  assert.equal(finding.codes.includes('MINUTES_ERROR'), false);
+  assert.equal(finding.codes.includes('BLOWOUT'), false);
+  assert.ok(finding.codes.includes('LARGE_VARIANCE'));
+  db.close();
+});
+
+test('post-game analyst distinguishes normal and large residuals', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const exact = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.ok(exact.result.findings[0].codes.includes('LARGE_VARIANCE'));
+  db.prepare("UPDATE player_predictions SET production_json = ?, actual_json = ? WHERE id = 'post-prediction'")
+    .run(JSON.stringify({points: {estimate: 4, deviation: 4}}), JSON.stringify({played: true, status: 'played', minutes: 19, points: 3}));
+  const normal = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.ok(normal.result.findings[0].codes.includes('NORMAL_VARIANCE'));
+  assert.equal(normal.result.findings[0].codes.includes('LARGE_VARIANCE'), false);
+  db.close();
+});
+
 test('post-game analyst does not infer blowout from missing scores', () => {
   const db = openDb(':memory:');
   seedPostGame(db);
