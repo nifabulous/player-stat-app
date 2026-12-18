@@ -235,7 +235,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
     }
 
-    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/chat') {
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/chat') {
       return await handleAgentInsightsRequest({db, url, req, readJsonBody, send: (status, body) => send(res, status, body)});
     }
 
