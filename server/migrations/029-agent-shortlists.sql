@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS agent_shortlists (
   selection_count INTEGER NOT NULL CHECK (selection_count >= 0),
   selection_ids_json TEXT NOT NULL,
   snapshot_json TEXT NOT NULL,
-  content_hash TEXT NOT NULL UNIQUE
+  content_hash TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS agent_shortlists_lookup_idx

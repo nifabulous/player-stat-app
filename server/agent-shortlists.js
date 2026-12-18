@@ -15,7 +15,7 @@ function saveShortlist(db, {agentRunId, predictionRunId = null, capturedAt = new
   }));
   const serialized = JSON.stringify(snapshot);
   const contentHash = crypto.createHash('sha256').update(serialized).digest('hex');
-  const id = `shortlist-${contentHash}`;
+  const id = `shortlist-${agentRunId}-${captured.toISOString()}`;
   db.prepare(`INSERT OR IGNORE INTO agent_shortlists
     (id, agent_run_id, prediction_run_id, captured_at, selection_count, selection_ids_json, snapshot_json, content_hash)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, agentRunId, predictionRunId, captured.toISOString(), snapshot.length,
