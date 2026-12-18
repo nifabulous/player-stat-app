@@ -145,6 +145,48 @@ stay NULL. Per-half figures are in the feed but are not captured yet; first-half
 the backfill once with `--goal-kicks --all-matches`, which covers every finished 2026 and later season match. That is a
 large number of requests, so use `--limit` in steps and respect provider rate limits.
 
+### F05 goal kick markets: built
+
+SportyBet quotes goal kicks at match and team level only. A probe of one upcoming Premier League event found these
+market ids (specifier `total=<line>`, outcomes `Over x` and `Under x`); there is no player goal-kick market, which
+matches what the data providers can verify.
+
+| SportyBet id | Market | Our market name | Modelled |
+|---|---|---|---|
+| 900622 | Goal Kicks Over/Under | `goal_kicks_total` | yes |
+| 900623 | Home Team Goal Kicks Over/Under | `home_goal_kicks_total` | yes |
+| 900624 | Away Team Goal Kicks Over/Under | `away_goal_kicks_total` | yes |
+| 900629 | Goal Kicks 1X2 (most goal kicks) | not captured | no |
+| 900661, 900663, 900638 | First-half goal kicks | not captured | no, per-half data is not captured |
+
+Throw-in markets exist (ids 900769, 900778, 900779, 900780) and are left for F07.
+
+| Piece | Where |
+|---|---|
+| Quote capture: the three ids are in `EXTRA_MARKET_IDS`, team markets are stored as team quotes | `server/providers/sportybet-football.js` |
+| Forecast: competition home and away mean, scaled by each team's own goal kicks and by the goal kicks its opponents take against it, shrunk toward the mean (5 matches of prior). Dispersion is estimated from the data. Refuses to run, with a reason, below 40 matches in the competition or 3 for a team, and without the migration | `server/football-goal-kicks.js` |
+| Probabilities: negative binomial over the forecast, push probability on whole lines, minimum edge 0.08 like cards | `server/football-quote-model.js` |
+| Settlement: against the stored team counts, push on equality, skipped when a count is missing | `server/football-market-evaluation.js` |
+| Shared SQL time helpers | `server/football-sql-time.js` |
+| Migration draft: adds `goal_kicks_captured_at` | `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` |
+
+**Point in time.** The forecast uses a match only if both teams' goal kicks were stored at or before the cutoff,
+using `goal_kicks_captured_at`, which is set when a value is first stored or changes. A backfilled value therefore
+cannot reach a forecast made before the backfill, and a value with no capture time is excluded. Backtests of this
+market are forward only: quotes exist only from when capture starts, and history only from when goal kicks were
+captured.
+
+**Not yet claimed as supported.** The market has no quotes, no stored goal kicks and no evaluation results in the
+live database today, because the migration is not applied. Nothing here is calibrated. The model is a baseline whose
+dispersion and shrinkage were set from reasoning, not fitted, and with under four months of provider history its
+first real test is the forward evaluation. Treat any edge it reports as untested until that has run.
+
+**Competition scope.** Goal kick markets are forecast and settled only for league competitions, from one shared rule
+(`goalKickCompetitionSupported`), because the provider's match figures may include extra time and SportyBet's
+regular-time rule for this market is not verified. A missing count is never read as zero. Cups, and UEFA group
+stage matches, get no forecast and no settlement until the rule is confirmed. The forecast also never uses the
+fixture being forecast or any match that kicked off after it.
+
 ## Changed files
 
 - `server/football-player-props.js` (null-safe rates, history source and cutoff filters, alias identities, two new exports)
@@ -182,5 +224,5 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 1. Run the data repair on the live database, after a backup, outside the import window.
 2. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
-3. F05: market mapping for team and total goal kicks, projection, historical hit rates, settlement. Needs the migration applied first.
+3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.

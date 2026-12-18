@@ -1,11 +1,15 @@
 'use strict';
 
+const {optionalColumns} = require('./football-team-stats');
+const {goalKickCompetitionSupported} = require('./football-goal-kicks');
+
 const FAMILY_ALIASES = Object.freeze({
   '1x2': 'result', result: 'result', btts: 'btts',
   total_goals: 'total_goals', total25: 'total_goals', ou25: 'total_goals',
   home_goals_total: 'home_goals_total', away_goals_total: 'away_goals_total',
   corners_total: 'corners_total', home_corners_total: 'home_corners_total', away_corners_total: 'away_corners_total',
   cards_total: 'cards_total', home_cards_total: 'home_cards_total', away_cards_total: 'away_cards_total',
+  goal_kicks_total: 'goal_kicks_total', home_goal_kicks_total: 'home_goal_kicks_total', away_goal_kicks_total: 'away_goal_kicks_total',
 });
 const SUPPORTED_FAMILIES = Object.freeze([...new Set(Object.values(FAMILY_ALIASES))]);
 
@@ -45,8 +49,10 @@ function emptyFamily() {
 }
 
 function statsForMatch(db, matchId) {
+  // goal_kicks exists only after the platform workstream applies the football migration draft.
+  const goalKicks = optionalColumns(db).includes('goal_kicks') ? ', goal_kicks AS goalKicks' : '';
   const rows = db.prepare(`SELECT team_id AS teamId, source, shots, shots_on_target AS shotsOnTarget,
-      corners, fouls, yellow_cards AS yellowCards, red_cards AS redCards, xg
+      corners, fouls, yellow_cards AS yellowCards, red_cards AS redCards, xg${goalKicks}
     FROM football_match_team_stats
     WHERE match_id = ?
     ORDER BY CASE source
@@ -57,8 +63,8 @@ function statsForMatch(db, matchId) {
     END, source, team_id`).all(matchId);
   const byTeam = new Map();
   for (const row of rows) {
-    const existing = byTeam.get(row.teamId) || {teamId: row.teamId, shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null};
-    for (const key of ['shots', 'shotsOnTarget', 'corners', 'fouls', 'yellowCards', 'redCards', 'xg']) {
+    const existing = byTeam.get(row.teamId) || {teamId: row.teamId, shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null, goalKicks: null};
+    for (const key of ['shots', 'shotsOnTarget', 'corners', 'fouls', 'yellowCards', 'redCards', 'xg', 'goalKicks']) {
       if (existing[key] === null && row[key] !== null && row[key] !== undefined) existing[key] = row[key];
     }
     byTeam.set(row.teamId, existing);
@@ -101,6 +107,13 @@ function actualOutcome({family, selection, line, match, stats}) {
       actualValue = home + away;
     } else if (family === 'home_cards_total') actualValue = cards(homeStats);
     else if (family === 'away_cards_total') actualValue = cards(awayStats);
+    else if (family.endsWith('goal_kicks_total')) {
+      // A missing count is never read as zero. See goalKickCompetitionSupported for which competitions are settled.
+      if (!goalKickCompetitionSupported(match.competitionKind)) return {skip: 'regulation-time-unverified'};
+      const home = finite(homeStats.goalKicks); const away = finite(awayStats.goalKicks);
+      if (family === 'goal_kicks_total') actualValue = home === null || away === null ? null : home + away;
+      else actualValue = family === 'home_goal_kicks_total' ? home : away;
+    }
     if (actualValue === null) return {skip: 'missing-team-stats'};
   }
   if (selection !== 'over' && selection !== 'under') return {skip: 'unsupported-selection'};
@@ -117,7 +130,7 @@ function listEvaluationQuotes(db, {competition = null, season = null, from = nul
   if (to) { where.push('m.kickoff_time < ?'); params.push(to); }
   return db.prepare(`SELECT q.id, q.match_id AS matchId, q.market, q.line, q.selection, q.odds, q.bookmaker,
       q.captured_at AS capturedAt, m.kickoff_time AS kickoffTime, m.home_score AS homeScore, m.away_score AS awayScore,
-      m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.status, s.label AS season, c.name AS competition
+      m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId, m.status, s.label AS season, c.name AS competition, c.kind AS competitionKind
     FROM football_market_quotes q JOIN football_matches m ON m.id = q.match_id
       JOIN football_seasons s ON s.id = m.season_id JOIN football_competitions c ON c.id = s.competition_id
     WHERE ${where.join(' AND ')} ORDER BY q.match_id, q.market, q.line, q.selection, q.captured_at, q.id`).all(...params);

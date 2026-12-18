@@ -14,7 +14,7 @@ const DEFAULT_MARKET_IDS = ['1', '18', '10', '29'];
 const EXTRA_MARKET_IDS = Object.freeze([
   '1', '10', '14', '16', '18', '19', '20', '29', '41', '45', '1191', '136', '139', '162', '165', '166',
   '770', '775', '776', '777', '778', '780', '800063', '800064', '800065', '800289', '800291', '800296',
-  '900300', '900301', '900304', '900305',
+  '900300', '900301', '900304', '900305', '900622', '900623', '900624',
 ]);
 
 function positiveInteger(value, fallback) {
@@ -228,6 +228,8 @@ const EXTRA_MARKET_NAMES = Object.freeze({
   '800063': 'cards_total', '800064': 'cards_first_half', '800065': 'cards_second_half', '800289': 'player_score_or_assist',
   '800291': 'player_fouls', '800296': 'player_carded', '900300': 'home_corners_total', '900301': 'away_corners_total',
   '900304': 'home_cards_total', '900305': 'away_cards_total',
+  // Goal kicks over/under, quoted by SportyBet at match and team level only (no player market exists).
+  '900622': 'goal_kicks_total', '900623': 'home_goal_kicks_total', '900624': 'away_goal_kicks_total',
 });
 
 function playerKey(outcome, market) {
@@ -240,8 +242,8 @@ function quoteEntity(market, outcome, event) {
   const marketId = String(market?.id || '');
   const isPlayer = EXTRA_MARKET_NAMES[marketId]?.startsWith('player_');
   if (isPlayer) return {entityType: 'player', entityKey: playerKey(outcome, market), entityName: outcome?.playerName || null};
-  if (marketId === '900300' || marketId === '900304') return {entityType: 'team', entityKey: 'home', entityName: event?.homeTeamName || null};
-  if (marketId === '900301' || marketId === '900305') return {entityType: 'team', entityKey: 'away', entityName: event?.awayTeamName || null};
+  if (marketId === '900300' || marketId === '900304' || marketId === '900623') return {entityType: 'team', entityKey: 'home', entityName: event?.homeTeamName || null};
+  if (marketId === '900301' || marketId === '900305' || marketId === '900624') return {entityType: 'team', entityKey: 'away', entityName: event?.awayTeamName || null};
   return {entityType: 'match', entityKey: '', entityName: null};
 }
 
