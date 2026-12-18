@@ -44,6 +44,11 @@ test('playing minutes agent preserves baseline and produces a bounded challenger
   assert.equal(result.upperMinutes >= result.revisedMinutes, true);
   assert.equal(result.playProbability, 0.8);
   assert.equal(result.minutesBasis, 'forecast-participation-mixture');
+  const lowProbability = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}, snapshot: {
+    minutesSemantics: 'conditional-on-playing', playProbability: 0.1, availability: {status: 'questionable'},
+  }}, [{gameId: 'h1', minutes: 28, started: 1}],
+  {id: 6, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
+  assert.equal(lowProbability.revisedMinutes, 3);
   assert.equal(result.findings[0].findingType, 'MINUTES_RESTRICTION_QUESTIONABLE');
   const unverified = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
     [{gameId: 'h1', minutes: 28, started: 1}],

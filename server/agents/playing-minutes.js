@@ -54,10 +54,6 @@ function round(value, digits = 2) {
   return value === null || value === undefined ? null : Math.round(value * (10 ** digits)) / (10 ** digits);
 }
 
-function clamp(value, lower, upper) {
-  return Math.max(lower, Math.min(upper, value));
-}
-
 function upcomingForecasts(db, {season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   const asOf = timestamp(now, 'now');
   const end = new Date(Date.parse(asOf) + hours(horizonHours) * 60 * 60 * 1000).toISOString();
@@ -109,10 +105,11 @@ function assess(row, lines, availabilityRow) {
   const forecastAvailability = row.snapshot?.availability?.status || null;
   const forecastPlayProbability = number(row.snapshot?.playProbability);
   const forecastSemantics = row.snapshot?.minutesSemantics || null;
+  const validForecastProbability = forecastPlayProbability !== null && forecastPlayProbability >= 0 && forecastPlayProbability <= 1;
   const usesForecastProbability = status === 'questionable' && forecastSemantics === 'conditional-on-playing'
-    && forecastAvailability === 'questionable' && forecastPlayProbability !== null;
+    && forecastAvailability === 'questionable' && validForecastProbability;
   const hasVerifiedMixture = status === 'questionable' && usesForecastProbability;
-  const playProbability = status === 'out' ? 0 : hasVerifiedMixture ? clamp(forecastPlayProbability, 0.25, 0.95) : status === 'questionable' ? null : 1;
+  const playProbability = status === 'out' ? 0 : hasVerifiedMixture ? forecastPlayProbability : status === 'questionable' ? null : 1;
   const applyMixture = status === 'out' || hasVerifiedMixture;
   const revised = baseline === null ? null : Math.max(0, Math.min(48,
     status === 'questionable' && !applyMixture ? baseline : baseline * playProbability));
