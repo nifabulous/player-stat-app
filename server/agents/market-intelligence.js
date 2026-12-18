@@ -38,7 +38,7 @@ function marketSnapshots(db, {season = '2026/27', gameId = null, now = new Date(
 function analyzeMovement(rows) {
   const groups = new Map();
   for (const row of rows) {
-    const key = [row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
+    const key = [row.provider, row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
@@ -47,8 +47,9 @@ function analyzeMovement(rows) {
     const first = snapshots[0];
     const latest = snapshots[snapshots.length - 1];
     const lineMoved = first.line !== null && latest.line !== null && Number(first.line) !== Number(latest.line);
-    const firstOdds = Number(first.odds || first.overOdds || first.underOdds);
-    const latestOdds = Number(latest.odds || latest.overOdds || latest.underOdds);
+    const sideOdds = row => Number(row.odds ?? (row.selection === 'under' ? row.underOdds : row.overOdds));
+    const firstOdds = sideOdds(first);
+    const latestOdds = sideOdds(latest);
     const priceMoved = Number.isFinite(firstOdds) && Number.isFinite(latestOdds) && Math.abs(firstOdds - latestOdds) >= 0.1;
     if (!lineMoved && !priceMoved) continue;
     const subject = first.playerId ? `player ${first.playerId}` : first.teamId ? `team ${first.teamId}` : 'game market';
