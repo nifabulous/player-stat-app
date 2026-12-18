@@ -7,7 +7,7 @@ const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {recordAgentDecisions} = require('./decisions');
 const {runAgent} = require('./runner');
-const {pendingSelections} = require('./prediction-analyst');
+const {pendingSelections, diagnosePendingSelections} = require('./prediction-analyst');
 
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
@@ -86,7 +86,8 @@ function runPredictionCritic(db, {sport = 'basketball', season = '2026/27', game
   const asOf = timestamp(now, 'now');
   const rows = pendingSelections(db, {season, gameId, now: asOf, horizonHours});
   const critiques = rows.map(row => critique(row, asOf));
-  const inputRevision = crypto.createHash('sha256').update(JSON.stringify(critiques)).digest('hex');
+  const skipDiag = critiques.length ? null : diagnosePendingSelections(db, {season, gameId, now: asOf, horizonHours});
+  const inputRevision = crypto.createHash('sha256').update(JSON.stringify({critiques, skipDiag})).digest('hex');
   return runAgent(db, {
     agentName: 'prediction-critic', agentVersion: '1', sport, season,
     scope: {gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
@@ -96,7 +97,7 @@ function runPredictionCritic(db, {sport = 'basketball', season = '2026/27', game
         supportingEvidence: item.supportingEvidence, opposingEvidence: item.opposingEvidence,
       })), now: asOf, decisionVersion: 'critic-1'});
       return {status: critiques.length ? 'completed' : 'skipped', asOf, horizonHours: horizon(horizonHours), analyzed: critiques.length,
-        decisions: stored.inserted, critiques};
+        decisions: stored.inserted, critiques, ...(skipDiag || {})};
     },
   });
 }
