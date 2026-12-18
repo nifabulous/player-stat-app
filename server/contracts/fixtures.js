@@ -24,4 +24,4 @@ function normalizeFixture(input) {
   return fixture;
 }
 
-module.exports = {normalizeFixture, FIXTURE_STATUSES: STATUSES};
+module.exports = {normalizeFixture, FIXTURE_STATUSES: Object.freeze([...STATUSES])};

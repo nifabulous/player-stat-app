@@ -24,4 +24,4 @@ function normalizeSettlement(input) {
   };
 }
 
-module.exports = {normalizeSettlement, SETTLEMENT_STATUSES: STATUSES};
+module.exports = {normalizeSettlement, SETTLEMENT_STATUSES: Object.freeze([...STATUSES])};
