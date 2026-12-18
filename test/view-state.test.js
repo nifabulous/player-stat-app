@@ -51,6 +51,15 @@ test('writes the predictions section to the URL, leaving out the default Today s
   assert.equal(serializeViewState({...base, view: 'players', predictionSection: 'health'}), 'sport=basketball&view=players&dataset=live');
 });
 
+test('restores and writes the AI Insights section, leaving out the default overview section', () => {
+  assert.equal(parseViewState('?view=insights&isec=activity').view, 'insights');
+  assert.equal(parseViewState('?view=insights&isec=performance').insightsSection, 'performance');
+  assert.equal(parseViewState('?view=insights&isec=unknown').insightsSection, undefined);
+  const base = {sport: 'basketball', view: 'insights', dataset: {basketball: 'live'}};
+  assert.equal(serializeViewState({...base, insightsSection: 'research'}), 'sport=basketball&view=insights&dataset=live&isec=research');
+  assert.equal(serializeViewState({...base, insightsSection: 'overview'}), 'sport=basketball&view=insights&dataset=live');
+});
+
 test('restores and writes prediction streak filters without changing prediction table filters', () => {
   const parsed = parseViewState('?view=predictions&psec=streaks&sdate=2026-11-28&stscope=team&stmetric=pra&stmode=all&date=2026-11-27');
   assert.equal(parsed.predictionSection, 'streaks');
