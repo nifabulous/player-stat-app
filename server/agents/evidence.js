@@ -62,9 +62,16 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
         sourceType, sourceUrl: text(item.sourceUrl ?? item.source_url, 'sourceUrl'),
         sourceRecordId: text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'), payload,
       });
+      const existing = db.prepare(`SELECT id FROM agent_evidence
+        WHERE agent_run_id = ? AND game_id IS ? AND player_id IS ? AND content_hash = ?`)
+        .get(agentRunId, gameId, playerId, contentHash);
+      if (existing?.id) {
+        ids.push(existing.id);
+        continue;
+      }
       const requestedId = text(item.id, 'id') || `evidence-${hash({agentRunId, gameId, playerId, contentHash})}`;
-      const owner = db.prepare('SELECT agent_run_id AS agentRunId FROM agent_evidence WHERE id = ?').get(requestedId);
-      const id = owner && owner.agentRunId !== agentRunId ? `${requestedId}-${agentRunId}` : requestedId;
+      const owner = db.prepare('SELECT id FROM agent_evidence WHERE id = ?').get(requestedId);
+      const id = owner ? `${requestedId}-${hash({agentRunId, gameId, playerId, contentHash}).slice(0, 12)}` : requestedId;
       const result = insert.run(id, agentRunId, gameId, playerId, sourceType,
         text(item.sourceUrl ?? item.source_url, 'sourceUrl'), text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'),
         timestamp(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,
@@ -73,7 +80,7 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
       const persistedId = result.changes ? id : db.prepare(`SELECT id FROM agent_evidence
         WHERE agent_run_id = ? AND game_id IS ? AND player_id IS ? AND content_hash = ?`)
         .get(agentRunId, gameId, playerId, contentHash)?.id;
-      if (!persistedId) throw new Error('agent evidence deduplication did not return a stored record');
+      if (!persistedId) throw new Error(`agent evidence insert failed (gameId=${gameId || 'null'}, playerId=${playerId || 'null'})`);
       ids.push(persistedId);
     }
     db.exec('COMMIT');

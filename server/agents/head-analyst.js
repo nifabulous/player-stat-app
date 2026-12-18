@@ -37,6 +37,23 @@ function aggregateStatus(agents) {
   return {status: failedAgents.length ? 'partial' : 'completed', failedAgents};
 }
 
+function isRecoverableAgentFailure(run) {
+  if (!run || run.status !== 'failed') return false;
+  const msg = String(run.errorMessage || run.error || '').toLowerCase();
+  return /busy|lock|timeout|deduplication|stale|eagain/.test(msg);
+}
+
+function runWithRecovery(fn, {maxAttempts = 2} = {}) {
+  let attempts = 0;
+  let last = null;
+  while (attempts < maxAttempts) {
+    attempts++;
+    last = fn();
+    if (last?.status !== 'failed' || !isRecoverableAgentFailure(last)) break;
+  }
+  return {run: last, attempts, recovered: attempts > 1 && last?.status === 'completed'};
+}
+
 function runHeadAnalyst(db, {sport = 'basketball', season = '2026/27', now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('head analyst currently supports basketball only');
   const asOf = timestamp(now);
@@ -52,14 +69,18 @@ function runHeadAnalyst(db, {sport = 'basketball', season = '2026/27', now = new
           status: integrity.status, runId: integrity.id, publicationAllowed: integrity.result?.publicationAllowed ?? false,
         }};
       }
-      const research = runNBAResearchAgent(db, {sport, season, now: asOf, horizonHours: hours});
-      const minutes = runPlayingMinutesAgent(db, {sport, season, now: asOf, horizonHours: hours});
+      const researchRec = runWithRecovery(() => runNBAResearchAgent(db, {sport, season, now: asOf, horizonHours: hours}));
+      const minutesRec = runWithRecovery(() => runPlayingMinutesAgent(db, {sport, season, now: asOf, horizonHours: hours}));
+      const research = researchRec.run;
+      const minutes = minutesRec.run;
       const analyst = runPredictionAnalyst(db, {sport, season, now: asOf, horizonHours: hours});
       const critic = runPredictionCritic(db, {sport, season, now: asOf, horizonHours: hours});
       const agents = {
-        integrity: {status: integrity.status, runId: integrity.id}, research: {status: research.status, runId: research.id},
-        minutes: {status: minutes.status, runId: minutes.id}, analyst: {status: analyst.status, runId: analyst.id},
-        critic: {status: critic.status, runId: critic.id},
+        integrity: {status: integrity.status, runId: integrity.id},
+        research: {status: research.status, runId: research.id, attempts: researchRec.attempts, recovered: researchRec.recovered},
+        minutes: {status: minutes.status, runId: minutes.id, attempts: minutesRec.attempts, recovered: minutesRec.recovered},
+        analyst: {status: analyst.status, runId: analyst.id, skipReason: analyst.result?.skipReason || null, reason: analyst.result?.reason || null},
+        critic: {status: critic.status, runId: critic.id, skipReason: critic.result?.skipReason || null, reason: critic.result?.reason || null},
       };
       const aggregate = aggregateStatus(agents);
       return {status: aggregate.status, asOf, horizonHours: hours, failedAgents: aggregate.failedAgents, agents};
@@ -88,4 +109,4 @@ if (require.main === module) {
   try { process.exitCode = main(); } catch (error) { process.stderr.write(`Head analyst failed: ${error.message}\n`); process.exitCode = 2; }
 }
 
-module.exports = {aggregateStatus, latestPredictionRevision, main, runHeadAnalyst};
+module.exports = {aggregateStatus, isRecoverableAgentFailure, latestPredictionRevision, main, runHeadAnalyst, runWithRecovery};
