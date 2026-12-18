@@ -1,0 +1,62 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {putAvailabilityEvidence} = require('../server/prediction-queries');
+const {listAgentFindings} = require('../server/agents/evidence');
+const {assess, runPlayingMinutesAgent} = require('../server/agents/playing-minutes');
+
+function seedMinutes(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active)
+      VALUES ('minutes-home', 'basketball', 'NBA', 'Minutes Home', 1), ('minutes-away', 'basketball', 'NBA', 'Minutes Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('minutes-player', 'basketball', 'Minutes Player', '2026-12-01T00:00:00.000Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('minutes-game', 'basketball', 'NBA', '2026/27', '2026-12-18T04:00:00.000Z', 'scheduled', 'minutes-home', 'minutes-away', 'fixture', '2026-12-17T23:00:00.000Z'),
+        ('minutes-history-1', 'basketball', 'NBA', '2026/27', '2026-12-15T04:00:00.000Z', 'final', 'minutes-home', 'minutes-away', 'fixture', '2026-12-15T07:00:00.000Z'),
+        ('minutes-history-2', 'basketball', 'NBA', '2026/27', '2026-12-16T04:00:00.000Z', 'final', 'minutes-home', 'minutes-away', 'fixture', '2026-12-16T07:00:00.000Z'),
+        ('minutes-history-3', 'basketball', 'NBA', '2026/27', '2026-12-17T04:00:00.000Z', 'final', 'minutes-home', 'minutes-away', 'fixture', '2026-12-17T07:00:00.000Z');
+    INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+      VALUES ('minutes-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, '2026-12-17T22:00:00.000Z', '2026-12-17T22:00:00.000Z', 'succeeded', '{}');
+    INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+      VALUES ('minutes-prediction', 'minutes-run', 'minutes-game', 'minutes-player', '2026-12-17T22:00:00.000Z', '2026-12-17T22:00:00.000Z', '{"teamId":"minutes-home"}', '{"estimate":30,"lower":25,"upper":35}', '{}', '{}');
+  `);
+  const insertLine = db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, started, position, minutes, points, counts_json, updated_at)
+    VALUES (?, ?, ?, 'fixture', ?, 'PG', ?, 10, '{}', ?)`);
+  [['minutes-history-1', 1, 28, '2026-12-15T07:00:00.000Z'], ['minutes-history-2', 0, 31, '2026-12-16T07:00:00.000Z'], ['minutes-history-3', 1, 24, '2026-12-17T07:00:00.000Z']]
+    .forEach(([gameId, started, minutes, updatedAt]) => insertLine.run(gameId, 'minutes-player', 'minutes-home', started, minutes, updatedAt));
+  putAvailabilityEvidence(db, {gameId: 'minutes-game', playerId: 'minutes-player', status: 'questionable', source: 'espn-injuries', sourceUrl: 'https://nba.test/injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, payload: {detail: 'restriction'}});
+}
+
+test('playing minutes agent preserves baseline and produces a bounded challenger', () => {
+  const db = openDb(':memory:');
+  const result = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+    [{gameId: 'h1', minutes: 28, started: 1}, {gameId: 'h2', minutes: 31, started: 0}, {gameId: 'h3', minutes: 24, started: 1}],
+    {id: 3, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
+  assert.equal(result.baselineMinutes, 30);
+  assert.equal(result.revisedMinutes, 24);
+  assert.equal(result.lowerMinutes <= result.revisedMinutes, true);
+  assert.equal(result.upperMinutes >= result.revisedMinutes, true);
+  assert.equal(result.findings[0].findingType, 'MINUTES_RESTRICTION_QUESTIONABLE');
+  db.close();
+});
+
+test('playing minutes agent persists rotation evidence and findings without rewriting forecasts', () => {
+  const db = openDb(':memory:');
+  seedMinutes(db);
+  const forecast = JSON.stringify({estimate: 30, lower: 25, upper: 35});
+  db.prepare("UPDATE player_predictions SET feature_snapshot_json = ?, minutes_json = ? WHERE id = 'minutes-prediction'")
+    .run(JSON.stringify({teamId: 'minutes-home'}), forecast);
+  const result = runPlayingMinutesAgent(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.status, 'completed');
+  assert.equal(result.result.analyzed, 1);
+  assert.equal(result.result.assessments[0].baselineMinutes, 30);
+  assert.equal(result.result.assessments[0].revisedMinutes, 24);
+  assert.equal(db.prepare('SELECT minutes_json AS value FROM player_predictions WHERE id = ?').get('minutes-prediction').value, forecast);
+  const findings = listAgentFindings(db, {agentRunId: result.id});
+  assert.equal(findings.some(finding => finding.findingType === 'MINUTES_RESTRICTION_QUESTIONABLE' && finding.evidenceIds.length === 1), true);
+  db.close();
+});
