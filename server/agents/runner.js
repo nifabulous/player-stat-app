@@ -16,7 +16,7 @@ function mapRun(row, {idempotent = false} = {}) {
 
 function runAgent(db, {
   agentName, agentVersion = '1', workflowId = null, sport = 'basketball', season = '2026/27', scope = {},
-  provider = 'deterministic', model = 'rules', execute, now = new Date().toISOString(), clock = () => new Date().toISOString(),
+  provider = 'deterministic', model = 'rules', execute, now = new Date().toISOString(), clock = () => new Date().toISOString(), staleAfterMs = 30 * 60 * 1000,
 } = {}) {
   if (!agentName || typeof execute !== 'function') throw new Error('agent name and execute function are required');
   const hash = inputHash({agentName, agentVersion, sport, season, scope});
@@ -30,7 +30,12 @@ function runAgent(db, {
   try {
     db.exec('BEGIN IMMEDIATE');
     const existing = load();
-    if (existing && ['completed', 'partial', 'blocked', 'skipped', 'cancelled', 'running'].includes(existing.status)) {
+    const runningAge = existing?.status === 'running' ? Date.parse(startedAt) - Date.parse(existing.startedAt) : null;
+    if (existing && ['completed', 'partial', 'blocked', 'skipped', 'cancelled'].includes(existing.status)) {
+      db.exec('COMMIT');
+      return mapRun(existing, {idempotent: true});
+    }
+    if (existing?.status === 'running' && Number.isFinite(runningAge) && runningAge < Number(staleAfterMs)) {
       db.exec('COMMIT');
       return mapRun(existing, {idempotent: true});
     }
