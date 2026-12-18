@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS agent_evidence (
   content_hash TEXT NOT NULL,
   evidence_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  UNIQUE (agent_run_id, content_hash)
+  UNIQUE (agent_run_id, game_id, player_id, content_hash)
 );
 
 CREATE INDEX IF NOT EXISTS agent_evidence_run_idx
@@ -20,6 +20,9 @@ CREATE INDEX IF NOT EXISTS agent_evidence_run_idx
 
 CREATE INDEX IF NOT EXISTS agent_evidence_entity_idx
   ON agent_evidence (game_id, player_id, observed_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_evidence_dedup_idx
+  ON agent_evidence (agent_run_id, COALESCE(game_id, ''), COALESCE(player_id, ''), content_hash);
 
 CREATE TABLE IF NOT EXISTS agent_findings (
   id TEXT PRIMARY KEY,

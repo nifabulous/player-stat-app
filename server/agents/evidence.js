@@ -55,19 +55,22 @@ function recordAgentEvidence(db, {agentRunId, evidence = [], now = new Date().to
       const sourceType = text(item.sourceType ?? item.source_type, 'sourceType', {required: true});
       const observedAt = timestamp(item.observedAt ?? item.observed_at, 'observedAt', {required: true});
       const payload = item.evidence ?? item.payload ?? {};
+      const gameId = text(item.gameId ?? item.game_id, 'gameId');
+      const playerId = text(item.playerId ?? item.player_id, 'playerId');
       const contentHash = text(item.contentHash ?? item.content_hash, 'contentHash') || hash({
+        gameId, playerId,
         sourceType, sourceUrl: text(item.sourceUrl ?? item.source_url, 'sourceUrl'),
         sourceRecordId: text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'), payload,
       });
-      const id = text(item.id, 'id') || `evidence-${hash({agentRunId, contentHash})}`;
-      const result = insert.run(id, agentRunId, text(item.gameId ?? item.game_id, 'gameId'),
-        text(item.playerId ?? item.player_id, 'playerId'), sourceType,
+      const id = text(item.id, 'id') || `evidence-${hash({agentRunId, gameId, playerId, contentHash})}`;
+      const result = insert.run(id, agentRunId, gameId, playerId, sourceType,
         text(item.sourceUrl ?? item.source_url, 'sourceUrl'), text(item.sourceRecordId ?? item.source_record_id, 'sourceRecordId'),
         timestamp(item.publishedAt ?? item.published_at, 'publishedAt'), observedAt,
         timestamp(item.expiresAt ?? item.expires_at, 'expiresAt'), contentHash, json(payload, 'evidence'), createdAt);
       if (result.changes) inserted++;
-      const persistedId = result.changes ? id : db.prepare('SELECT id FROM agent_evidence WHERE agent_run_id = ? AND content_hash = ?')
-        .get(agentRunId, contentHash)?.id;
+      const persistedId = result.changes ? id : db.prepare(`SELECT id FROM agent_evidence
+        WHERE agent_run_id = ? AND game_id IS ? AND player_id IS ? AND content_hash = ?`)
+        .get(agentRunId, gameId, playerId, contentHash)?.id;
       if (!persistedId) throw new Error('agent evidence deduplication did not return a stored record');
       ids.push(persistedId);
     }

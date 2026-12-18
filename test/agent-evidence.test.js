@@ -13,6 +13,12 @@ function seedRun(db) {
     'evidence-run', 'research', '1', 'basketball', '2026/27', '{}', 'evidence-hash', 'running', '2026-12-18T00:00:00.000Z');
 }
 
+function seedPlayers(db) {
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)`)
+    .run('evidence-player-1', 'basketball', 'Evidence Player 1', '2026-12-01T00:00:00.000Z',
+      'evidence-player-2', 'basketball', 'Evidence Player 2', '2026-12-01T00:00:00.000Z');
+}
+
 test('agent evidence is validated, deduplicated, and queryable', () => {
   const db = openDb(':memory:');
   seedRun(db);
@@ -67,5 +73,21 @@ test('agent findings are validated, deduplicated, and filterable', () => {
   assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{...finding, evidenceIds: ['missing']}]}), /another run or a missing record/);
   assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{...finding, evidenceIds: 'bad'}]}), /must be an array/);
   assert.throws(() => recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{findingType: 'x', severity: 'urgent', summary: 'bad'}]}), /severity is invalid/);
+  db.close();
+});
+
+test('identical evidence is retained for different players in one run', () => {
+  const db = openDb(':memory:');
+  seedRun(db);
+  seedPlayers(db);
+  const result = recordAgentEvidence(db, {
+    agentRunId: 'evidence-run', evidence: [
+      {playerId: 'evidence-player-1', sourceType: 'team-report', observedAt: '2026-12-18T00:30:00Z', payload: {role: 'starter'}},
+      {playerId: 'evidence-player-2', sourceType: 'team-report', observedAt: '2026-12-18T00:30:00Z', payload: {role: 'starter'}},
+    ],
+  });
+  assert.equal(result.inserted, 2);
+  assert.equal(new Set(result.ids).size, 2);
+  assert.equal(listAgentEvidence(db, {agentRunId: 'evidence-run'}).length, 2);
   db.close();
 });
