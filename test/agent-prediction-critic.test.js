@@ -12,7 +12,7 @@ function row(overrides = {}) {
     selectionId: 'critic-selection', gameId: 'critic-game', playerId: 'critic-player', playerName: 'Critic Player',
     market: 'points', side: 'over', line: 20.5, odds: 1.9, modelProbability: 0.72, edge: 0.08,
     quoteCapturedAt: '2026-12-17T23:30:00.000Z', featureSnapshot: {
-      availability: {status: 'available'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 20}, {points: 19}],
+      availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 20}, {points: 19}],
     }, ...overrides,
   };
 }
@@ -32,9 +32,15 @@ test('prediction critic challenges small and fragile samples independently', () 
   const futureQuote = critique(row({quoteCapturedAt: '2026-12-18T01:00:00.000Z'}), '2026-12-18T00:00:00.000Z');
   assert.equal(futureQuote.decision, 'wait');
   assert.equal(futureQuote.sensitivity.sampleSize, null);
-  const questionable = critique(row({featureSnapshot: {availability: {status: 'questionable'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
+  const questionable = critique(row({featureSnapshot: {availability: {status: 'questionable', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
   assert.notEqual(questionable.decision, 'supported');
   assert.ok(questionable.reasonCodes.includes('AVAILABILITY_UNCONFIRMED'));
+  const staleAvailability = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-16T00:00:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
+  assert.notEqual(staleAvailability.decision, 'supported');
+  assert.ok(staleAvailability.reasonCodes.includes('STALE_OR_MISSING_AVAILABILITY'));
+  const missingLine = critique(row({line: null, featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
+  assert.notEqual(missingLine.decision, 'supported');
+  assert.ok(missingLine.reasonCodes.includes('MISSING_MARKET_LINE'));
 });
 
 test('prediction critic records a separate decision run without changing selection results', () => {

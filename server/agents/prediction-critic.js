@@ -57,13 +57,19 @@ function critique(row, asOf) {
   if (nearMisses >= 2 && nearMisses >= values.length * 0.4) { reasons.push('FRAGILE_HIT_MARGIN'); opposing.push('FRAGILE_HIT_MARGIN'); }
   if (hitRate !== null && hitRate >= 0.7) supporting.push('RECENT_HIT_RATE_SUPPORT');
   if (hitRate !== null && hitRate < 0.5) { reasons.push('RECENT_HIT_RATE_WEAK'); opposing.push('RECENT_HIT_RATE_WEAK'); }
-  const status = row.featureSnapshot.availability?.status || 'unknown';
+  const rawAvailability = row.featureSnapshot.availability || {};
+  const observedAt = rawAvailability.observedAt ? Date.parse(rawAvailability.observedAt) : NaN;
+  const ageHours = Number.isFinite(observedAt) ? (Date.parse(asOf) - observedAt) / 3600000 : Infinity;
+  const availabilityFresh = Number.isFinite(observedAt) && observedAt <= Date.parse(asOf) && ageHours <= 36;
+  const status = availabilityFresh ? (rawAvailability.status || 'unknown') : 'unknown';
+  if (!availabilityFresh) { reasons.push('STALE_OR_MISSING_AVAILABILITY'); opposing.push('STALE_OR_MISSING_AVAILABILITY'); }
+  if (line === null) { reasons.push('MISSING_MARKET_LINE'); opposing.push('MISSING_MARKET_LINE'); }
   if (status === 'out') { reasons.push('PLAYER_OUT'); opposing.push('PLAYER_OUT'); }
   else if (status !== 'available') { reasons.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); opposing.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); }
   let decision = 'uncertain';
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('POST_CUTOFF_QUOTE')) decision = 'wait';
-  else if (status === 'available' && probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
+  else if (status === 'available' && line !== null && settledOutcomes.length > 0 && probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
   else if (reasons.includes('RECENT_HIT_RATE_WEAK')) decision = 'unsupported';
   return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision,
