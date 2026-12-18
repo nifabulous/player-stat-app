@@ -15,11 +15,15 @@ function normalizeProbabilities(value, path = 'prediction.probabilities') {
 
 function temporalKeyKind(key) {
   const normalized = String(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  if (/(?:^|_)(?:epoch_ms|epoch_milliseconds)$/.test(normalized)) return 'epochMs';
-  if (/(?:^|_)(?:epoch_s|epoch_seconds)$/.test(normalized)) return 'epochSeconds';
-  if (/(?:^|_)epoch$/.test(normalized)) return 'epoch';
-  if (normalized === 'at' || normalized === 'date' || normalized === 'time' || normalized === 'timestamp'
-    || /(?:^|_)(?:at|date|time|timestamp)(?:_ms)?$/.test(normalized)) return 'iso';
+  const tokens = normalized.split('_').filter(Boolean);
+  const epochIndex = tokens.lastIndexOf('epoch');
+  if (epochIndex >= 0) {
+    const unit = tokens[epochIndex + 1];
+    if (unit === 'ms' || unit === 'milliseconds') return 'epochMs';
+    if (unit === 's' || unit === 'seconds') return 'epochSeconds';
+    return 'epoch';
+  }
+  if (tokens.some(token => ['at', 'date', 'time', 'timestamp'].includes(token))) return 'iso';
   return null;
 }
 
