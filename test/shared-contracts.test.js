@@ -30,6 +30,8 @@ test('shared contracts validate settlements and agent decisions', () => {
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', gradedAt: '2026-12-18T12:00:00Z'}), /required/);
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: true, payout: ' ', profit: false, gradedAt: '2026-12-18T12:00:00Z'}), /valid number/);
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: 1, payout: -1, profit: 0, gradedAt: '2026-12-18T12:00:00Z'}), /valid number/);
+  assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'void', actualValue: null, payout: null, profit: 1, gradedAt: '2026-12-18T12:00:00Z'}), /void settlement profit/);
+  assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1.5, status: 'won', actualValue: 1, payout: 2, profit: 1, gradedAt: '2026-12-18T12:00:00Z'}), /revision must be an integer/);
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: 1, payout: 2, profit: -1, gradedAt: '2026-12-18T12:00:00Z'}), /cannot be negative/);
   assert.equal(normalizeAgentAssessment({agentName: 'critic', agentVersion: '1', sport: 'basketball', competition: 'NBA', season: '2026/27', gameId: 'g', decision: 'uncertain', decidedAt: '2026-12-18T09:00:00Z'}).decision, 'uncertain');
 });
