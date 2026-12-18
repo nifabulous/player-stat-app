@@ -8,10 +8,10 @@
 
 | ID | Deliverable | Status | Notes |
 |---|---|---|---|
-| B01 | NBA assumptions audit & regression fixtures | In Progress | Hardcoded `'NBA'`, `112`, `36`, `48` audited; regression tests added |
-| B02 | Competition-aware basketball engine | In Progress | `server/basketball/competitions.js` + `prediction-generation.js`, `prediction-participation.js`, `team-prediction.js` |
-| B03 | EuroLeague provider integration | Planned | Flashscore basketball parser assessment complete; EuroLeague adapter next |
-| B04 | EuroLeague historical data & identity resolution | Planned | Waiting on shared contracts or staging in `server/migration-drafts/basketball/` |
+| B01 | NBA assumptions audit & regression fixtures | Done | Merged in PR #69 |
+| B02 | Competition-aware basketball engine | Done | Merged in PR #69 (`competitions.js`, `prediction-generation.js`, `prediction-participation.js`, `team-prediction.js`, `team-context.js`) |
+| B03 | EuroLeague provider integration | Ready for PR | `server/providers/basketball/euroleague.js`, `flashscore-basketball.js`, `index.js`, `test/euroleague-provider.test.js` |
+| B04 | EuroLeague historical data & identity resolution | Next | Staging cross-competition identity/membership in `server/migration-drafts/basketball/` |
 | B05 | Cross-competition workload intelligence | Planned | `player_workload` integration |
 | B06–B11 | EuroLeague prediction, agents, replay, remaining P1s, UI, P2 | Planned | — |
 
