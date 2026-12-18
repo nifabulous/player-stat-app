@@ -57,6 +57,7 @@ function critique(row, asOf) {
   if (nearMisses >= 2 && nearMisses >= values.length * 0.4) { reasons.push('FRAGILE_HIT_MARGIN'); opposing.push('FRAGILE_HIT_MARGIN'); }
   if (hitRate !== null && hitRate >= 0.7) supporting.push('RECENT_HIT_RATE_SUPPORT');
   if (hitRate !== null && hitRate < 0.5) { reasons.push('RECENT_HIT_RATE_WEAK'); opposing.push('RECENT_HIT_RATE_WEAK'); }
+  if (hitRate !== null && hitRate >= 0.5 && hitRate < 0.7) { reasons.push('NEUTRAL_HIT_RATE'); opposing.push('NEUTRAL_HIT_RATE'); }
   const rawAvailability = row.featureSnapshot.availability || {};
   const observedAt = rawAvailability.observedAt ? Date.parse(rawAvailability.observedAt) : NaN;
   const ageHours = Number.isFinite(observedAt) ? (Date.parse(asOf) - observedAt) / 3600000 : Infinity;

@@ -35,6 +35,11 @@ test('prediction critic challenges small and fragile samples independently', () 
   const questionable = critique(row({featureSnapshot: {availability: {status: 'questionable', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
   assert.notEqual(questionable.decision, 'supported');
   assert.ok(questionable.reasonCodes.includes('AVAILABILITY_UNCONFIRMED'));
+  const neutral = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [
+    {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 20}, {points: 20}, {points: 20}, {points: 20},
+  ]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(neutral.decision, 'uncertain');
+  assert.ok(neutral.reasonCodes.includes('NEUTRAL_HIT_RATE'));
   const staleAvailability = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-16T00:00:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
   assert.notEqual(staleAvailability.decision, 'supported');
   assert.ok(staleAvailability.reasonCodes.includes('STALE_OR_MISSING_AVAILABILITY'));
