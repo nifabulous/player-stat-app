@@ -8,35 +8,38 @@ const {normalizeText, significantTokens, teamKey, competitionId} = require('./fo
 const {getConfirmedFootballLineup, normalizedStatus, chanceOfPlaying} = require('./football-availability');
 const {poissonProbabilityAtLeast, negativeBinomialProbabilityAtLeast, round, clamp} = require('./prediction-core');
 
+// A rate function returns null when the provider did not report the stat for that appearance. Null is
+// "unknown", never zero: such rows contribute neither events nor minutes of exposure.
+const reported = value => value === null || value === undefined ? null : Number(value);
+const sumReported = (...values) => values.some(v => reported(v) === null) ? null : values.reduce((s, v) => s + Number(v), 0);
+const blendWithExpected = (observed, expected) => {
+  const empirical = reported(observed);
+  if (empirical === null) return null;
+  return reported(expected) === null ? empirical : 0.6 * empirical + 0.4 * Number(expected);
+};
+
 const PROP_MARKET_SPECS = Object.freeze({
   player_goals: {
     distribution: 'poisson', priorPer90: 0.14, priorMinutes: 360,
-    rate: row => {
-      const emp = row.goals || 0;
-      return row.xg !== null && row.xg !== undefined ? 0.6 * emp + 0.4 * Number(row.xg) : emp;
-    },
+    rate: row => blendWithExpected(row.goals, row.xg),
   },
   player_assists: {
     distribution: 'poisson', priorPer90: 0.11, priorMinutes: 360,
-    rate: row => {
-      const emp = row.assists || 0;
-      return row.xa !== null && row.xa !== undefined ? 0.6 * emp + 0.4 * Number(row.xa) : emp;
-    },
+    rate: row => blendWithExpected(row.assists, row.xa),
   },
   player_score_or_assist: {
     distribution: 'poisson', priorPer90: 0.24, priorMinutes: 360,
-    rate: row => {
-      const emp = (row.goals || 0) + (row.assists || 0);
-      const x = row.xg !== null && row.xa !== null ? Number(row.xg) + Number(row.xa) : null;
-      return x !== null ? 0.6 * emp + 0.4 * x : emp;
-    },
+    rate: row => blendWithExpected(sumReported(row.goals, row.assists), sumReported(row.xg, row.xa)),
   },
-  player_shots: {distribution: 'negbin', priorPer90: 1.4, priorMinutes: 270, rate: row => row.shots || 0},
-  player_shots_on_goal: {distribution: 'negbin', priorPer90: 0.48, priorMinutes: 270, rate: row => row.shots_on_target || 0},
-  player_carded: {distribution: 'poisson', priorPer90: 0.17, priorMinutes: 360, rate: row => (row.yellow_cards || 0) + (row.red_cards || 0)},
-  player_fouls: {distribution: 'negbin', priorPer90: 1.05, priorMinutes: 270, rate: row => row.fouls || 0},
-  player_passes: {distribution: 'negbin', priorPer90: 42, priorMinutes: 180, rate: row => row.passes || 0},
-  player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => row.tackles || 0},
+  player_shots: {distribution: 'negbin', priorPer90: 1.4, priorMinutes: 270, rate: row => reported(row.shots)},
+  player_shots_on_goal: {distribution: 'negbin', priorPer90: 0.48, priorMinutes: 270, rate: row => reported(row.shots_on_target)},
+  // Both card columns must be reported. The Flashscore feed lists every card type with an explicit "0" for each
+  // player (test/fixtures/flashscore-card-entries.json), so a NULL column means no card coverage for that match,
+  // not "no card". Only 420 of 658,136 appearances are incomplete, all statsbomb (checked 2026-12-18).
+  player_carded: {distribution: 'poisson', priorPer90: 0.17, priorMinutes: 360, rate: row => sumReported(row.yellow_cards, row.red_cards)},
+  player_fouls: {distribution: 'negbin', priorPer90: 1.05, priorMinutes: 270, rate: row => reported(row.fouls)},
+  player_passes: {distribution: 'negbin', priorPer90: 42, priorMinutes: 180, rate: row => reported(row.passes)},
+  player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => reported(row.tackles)},
 });
 
 const SUPPORTED_PROP_MARKETS = Object.freeze(Object.keys(PROP_MARKET_SPECS));
@@ -269,10 +272,13 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.player_id IN (${playerIds.map(() => '?').join(', ')})
       AND m.status = 'finished'
+      AND m.result_observed_at IS NOT NULL
+      AND datetime(m.result_observed_at) <= datetime(?)
+      AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
       AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
       AND l.minutes > 0
-    ORDER BY l.player_id, playedAt DESC, m.id DESC`).all(...playerIds, floorDate, cutoffAt);
+    ORDER BY l.player_id, playedAt DESC, m.id DESC`).all(...playerIds, cutoffAt, floorDate, cutoffAt);
   for (const row of rows) {
     const list = byPlayer.get(row.playerId);
     if (list && list.length < 20) list.push(row);
@@ -342,21 +348,24 @@ function projectPropStats(history, expectedMinutes, market) {
 
   const isGk = isGoalkeeperHistory(history);
   const effectivePrior = isGk && market !== 'player_passes' ? spec.priorPer90 * 0.05 : spec.priorPer90;
-  const recent = history.slice(0, 8);
+  // Appearances where the provider never reported this stat are unknown, not zero-production games.
+  const observed = history.filter(r => spec.rate(r) !== null);
+  if (!observed.length) return null;
+  const recent = observed.slice(0, 8);
   const sumStat = rows => rows.reduce((s, r) => s + spec.rate(r), 0);
   const sumMins = rows => rows.reduce((s, r) => s + Number(r.minutes || 0), 0);
-  const allMins = sumMins(history);
+  const allMins = sumMins(observed);
   const recMins = sumMins(recent);
   if (allMins <= 0) return null;
 
-  const allPer90 = ((sumStat(history) + (effectivePrior * spec.priorMinutes) / 90) / (allMins + spec.priorMinutes)) * 90;
+  const allPer90 = ((sumStat(observed) + (effectivePrior * spec.priorMinutes) / 90) / (allMins + spec.priorMinutes)) * 90;
   const recPer90 = recMins > 0
     ? ((sumStat(recent) + (effectivePrior * (spec.priorMinutes * 0.5)) / 90) / (recMins + spec.priorMinutes * 0.5)) * 90
     : allPer90;
   const blendedPer90 = 0.65 * recPer90 + 0.35 * allPer90;
   const mean = Math.max(0.01, blendedPer90 * (expectedMinutes / 90));
 
-  const perGameScaled = history.map(r => (spec.rate(r) / Math.max(1, Number(r.minutes))) * expectedMinutes);
+  const perGameScaled = observed.map(r => (spec.rate(r) / Math.max(1, Number(r.minutes))) * expectedMinutes);
   const avgScaled = perGameScaled.reduce((s, v) => s + v, 0) / perGameScaled.length;
   const rawVar = perGameScaled.length >= 2
     ? perGameScaled.reduce((s, v) => s + (v - avgScaled) ** 2, 0) / (perGameScaled.length - 1)
@@ -549,4 +558,6 @@ module.exports = {
   parseQuoteProp,
   matchQuotePlayer,
   listFootballPlayerProps,
+  projectPropStats,
+  batchPlayerHistoryBefore,
 };
