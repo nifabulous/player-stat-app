@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {recordPredictionSelections} = require('../server/prediction-selections');
 const {listAgentDecisions} = require('../server/agents/decisions');
-const {analyze, runPredictionAnalyst} = require('../server/agents/prediction-analyst');
+const {analyze, horizon, runPredictionAnalyst} = require('../server/agents/prediction-analyst');
 
 function seedAnalyst(db) {
   db.exec(`
@@ -62,4 +62,9 @@ test('prediction analyst persists idempotent decisions for pending selections', 
   assert.equal(again.id, result.id);
   assert.equal(again.idempotent, true);
   db.close();
+});
+
+test('prediction analyst enforces the documented one-hour minimum horizon', () => {
+  assert.throws(() => horizon(0.5), /between 1 and 72/);
+  assert.equal(horizon(1), 1);
 });

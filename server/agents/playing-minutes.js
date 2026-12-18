@@ -146,7 +146,7 @@ function assess(row, lines, availabilityRow) {
     historicalMean: round(average),
     historicalMedian: round(median(minutes)), historicalVolatility: round(volatility), rotationStability: volatility === null ? null : round(Math.max(0, 1 - volatility / 12), 4),
     starterRate: round(starterRate, 4), gamesRead: minutes.length, availability: availabilityRow ? {
-      id: availabilityRow.id, status: availabilityRow.status, source: availabilityRow.source, observedAt: availabilityRow.observedAt,
+      id: availabilityRow.id, status: availabilityRow.status, source: availabilityRow.source, sourceUrl: availabilityRow.sourceUrl || null, observedAt: availabilityRow.observedAt,
       confidence: number(availabilityRow.confidence), expectedRole: availabilityRow.expectedRole, starterStatus: availabilityRow.starterStatus,
     } : {status: 'unknown', source: null, observedAt: null, confidence: null, expectedRole: null, starterStatus: 'unknown'},
     findings,
@@ -173,7 +173,7 @@ function runPlayingMinutesAgent(db, {sport = 'basketball', season = '2026/27', g
         const availabilityEvidence = item.availability.observedAt ? [{
           id: `availability-${item.availability.id}`,
           gameId: item.gameId, playerId: item.playerId, sourceType: item.availability.source || 'availability',
-          sourceUrl: null, sourceRecordId: `availability-${item.playerId}-${item.availability.observedAt}`,
+          sourceUrl: item.availability.sourceUrl || null, sourceRecordId: `availability-${item.playerId}-${item.availability.observedAt}`,
           observedAt: item.availability.observedAt, payload: item.availability,
         }] : [];
         return [...historyEvidence, ...availabilityEvidence];

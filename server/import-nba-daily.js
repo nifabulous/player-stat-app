@@ -19,6 +19,7 @@ const {refreshPreferredNames} = require('./player-names');
 const {runLearningCycle} = require('./prediction-learning');
 const {generatePredictions} = require('./predictions');
 const {nextLocalCalendarDate} = require('./prediction-schedule');
+const {runAgentShadowWorkflow} = require('./agent-operationalisation');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
@@ -81,7 +82,7 @@ function existingGameSources(db, {provider, season} = {}) {
   return new Map(rows.map(row => [String(row.providerGameId), row]));
 }
 
-async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBALL_DAILY_SOURCE || env.PSL_BASKETBALL_SOURCE || 'auto', season = env.PSL_BASKETBALL_SEASON || '2026', date = null, dryRun = false, positionsOnly = false, flashscoreCapture = env.PSL_FLASHSCORE_CAPTURE || null, now = new Date().toISOString(), fetchImpl = globalThis.fetch, apiAdapter = null, espnAdapter = null, flashscoreAdapter = null, injuryAdapter = null, learningCycleRunner = null, predictionRunner = null, afterPromotion = null, log = () => {}} = {}) {
+async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBALL_DAILY_SOURCE || env.PSL_BASKETBALL_SOURCE || 'auto', season = env.PSL_BASKETBALL_SEASON || '2026', date = null, dryRun = false, positionsOnly = false, flashscoreCapture = env.PSL_FLASHSCORE_CAPTURE || null, now = new Date().toISOString(), fetchImpl = globalThis.fetch, apiAdapter = null, espnAdapter = null, flashscoreAdapter = null, injuryAdapter = null, learningCycleRunner = null, predictionRunner = null, agentRunner = null, afterPromotion = null, log = () => {}} = {}) {
   const selected = selectDailySource({requested: source, apiKey: env.PSL_API_NBA_KEY});
   const normalizedSeason = seasonLabel(season);
   const api = apiAdapter
@@ -172,6 +173,17 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
           log(`Daily prediction cycle failed; import remains successful: ${error.message}`);
         }
       }
+      let agents = {status: 'skipped', reason: positionsOnly ? 'positions-only' : 'disabled'};
+      const shadowEnabled = !positionsOnly && !dryRun && env.PSL_AGENTS_SHADOW_MODE !== '0';
+      if (shadowEnabled || typeof agentRunner === 'function') {
+        try {
+          const runner = agentRunner || runAgentShadowWorkflow;
+          agents = await runner({db, sport: 'basketball', season: normalizedSeason, now: effectiveNow, horizonHours: Number(env.PSL_AGENTS_HORIZON_HOURS || 24), settledPredictions, prediction});
+        } catch (error) {
+          agents = {status: 'failed', error: error.message};
+          log(`Agent shadow workflow failed; import remains successful: ${error.message}`);
+        }
+      }
       return {
         status: result.status,
         selectedSource: provider,
@@ -181,6 +193,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
         settledPredictions,
         learning,
         prediction,
+        agents,
         injuryReport,
         identityReconciliation: {...identityReconciliation, nearNameReconciliation: {merged: 0, skipped: 0, reviewedOnly: true}, reviewedAliases: reviewedAliasReconciliation, promotionUnresolvedIdentities: result.counters.unresolvedIdentities},
         runId: run.id,
