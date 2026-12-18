@@ -29,6 +29,9 @@ test('prediction critic challenges small and fragile samples independently', () 
   assert.equal(overPushes.reasonCodes.includes('RECENT_HIT_RATE_WEAK'), false);
   const underPushes = critique(row({side: 'under', featureSnapshot: {availability: {status: 'available'}, recent: [{points: 20.5}, {points: 19}, {points: 18}]}}), '2026-12-18T00:00:00.000Z');
   assert.equal(underPushes.reasonCodes.includes('RECENT_HIT_RATE_WEAK'), false);
+  const futureQuote = critique(row({quoteCapturedAt: '2026-12-18T01:00:00.000Z'}), '2026-12-18T00:00:00.000Z');
+  assert.equal(futureQuote.decision, 'wait');
+  assert.equal(futureQuote.sensitivity.sampleSize, null);
 });
 
 test('prediction critic records a separate decision run without changing selection results', () => {

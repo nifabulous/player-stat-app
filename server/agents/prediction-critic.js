@@ -35,6 +35,12 @@ function marketValue(recent, market) {
 }
 
 function critique(row, asOf) {
+  const quoteIsFuture = row.quoteCapturedAt && Number.isFinite(Date.parse(row.quoteCapturedAt)) && Date.parse(row.quoteCapturedAt) > Date.parse(asOf);
+  if (quoteIsFuture) return {
+    selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision: 'wait',
+    reasonCodes: ['POST_CUTOFF_QUOTE'], supportingEvidence: [], opposingEvidence: ['POST_CUTOFF_QUOTE'],
+    sensitivity: {sampleSize: null, hitRate: null, nearMisses: null},
+  };
   const recent = Array.isArray(row.featureSnapshot.recent) ? row.featureSnapshot.recent : [];
   const values = marketValue(recent, row.market);
   const line = number(row.line);
@@ -54,7 +60,6 @@ function critique(row, asOf) {
   const status = row.featureSnapshot.availability?.status || 'unknown';
   if (status === 'unknown') { reasons.push('MISSING_AVAILABILITY'); opposing.push('MISSING_AVAILABILITY'); }
   if (status === 'out') { reasons.push('PLAYER_OUT'); opposing.push('PLAYER_OUT'); }
-  if (row.quoteCapturedAt && Date.parse(row.quoteCapturedAt) > Date.parse(asOf)) reasons.push('POST_CUTOFF_QUOTE');
   let decision = 'uncertain';
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('POST_CUTOFF_QUOTE')) decision = 'wait';
