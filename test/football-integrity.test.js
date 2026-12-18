@@ -138,6 +138,21 @@ test('a legacy bare kickoff time does not drop a match from history', () => {
   db.close();
 });
 
+test('the kickoff cutoff compares instants, so equal times and offset cutoffs behave', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_import_runs SET finished_at = '2026-10-31T00:00:00.000Z' WHERE source = 'flashscore'").run();
+  db.prepare("UPDATE football_matches SET result_observed_at = NULL WHERE id = 'fm-a'").run();
+  const has = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').some(r => r.matchId === 'fm-a');
+  // fm-a kicks off 2026-11-01T15:00:00.000Z. A match is only history strictly before the cutoff.
+  assert.equal(has('2026-11-01T15:00:00Z'), false);
+  assert.equal(has('2026-11-01T15:00:00.000Z'), false);
+  assert.equal(has('2026-11-01T16:00:00+01:00'), false);
+  assert.equal(has('2026-11-01T16:30:00+01:00'), true);
+  assert.equal(has('2026-11-01T15:00:00.001Z'), true);
+  db.close();
+});
+
 test('availability is compared to the millisecond, not the second', () => {
   const db = openDb(':memory:');
   historyFixture(db);
