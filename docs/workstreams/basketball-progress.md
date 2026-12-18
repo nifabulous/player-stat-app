@@ -15,8 +15,9 @@
 | B05 | Cross-competition workload intelligence | Done | Merged in PR #76 (`workload.js`, wired into `prediction-generation.js`) |
 | B06 | EuroLeague prediction & settlement | Done | Merged in PR #82 (`settlement.js`, `adapter.js`) |
 | B07 | Basketball research & prediction agents | Done | Merged in PR #83 (`server/agents/basketball/`) |
-| B08 | EuroLeague historical replay & calibration | Done | `server/basketball/calibration.js`, `server/basketball/replay.js` |
-| B09 | Remaining P1 basketball competitions | Next | Verify and test remaining 13 P1 basketball competitions |
+| B08 | EuroLeague historical replay & calibration | Done | Merged in PR #84 (`server/basketball/calibration.js`, `server/basketball/replay.js`) |
+| B09 | Remaining P1 basketball competitions | Done | `server/providers/basketball/p1-onboarding.js`, `test/basketball-p1-competitions.test.js` |
+| B10 | Basketball-specific UI | Next | Browser ES modules under `public/app/basketball/` |
 
 ## B01. Hardcoded NBA Assumptions Audit
 
