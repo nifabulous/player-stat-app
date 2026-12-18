@@ -50,8 +50,10 @@ function parseFlashscoreTeamStats(feed = '') {
   if (!matchSection) matchSection = text.split(/(?:^|~)SE÷(?:1st|2nd)\s*Half/i)[0] || '';
   if (!matchSection) return null;
 
-  const home = {shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null};
-  const away = {shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null};
+  const empty = () => ({shots: null, shotsOnTarget: null, corners: null, fouls: null, yellowCards: null, redCards: null, xg: null,
+    goalKicks: null, throwIns: null});
+  const home = empty();
+  const away = empty();
   let foundAny = false;
 
   for (const block of matchSection.split('~')) {
@@ -90,6 +92,14 @@ function parseFlashscoreTeamStats(feed = '') {
       home.redCards = intOrNull(homeRaw);
       away.redCards = intOrNull(awayRaw);
       foundAny = true;
+    } else if (statId === '20' || label === 'goal kicks') {
+      home.goalKicks = intOrNull(homeRaw);
+      away.goalKicks = intOrNull(awayRaw);
+      foundAny = true;
+    } else if (statId === '18' || label === 'throw ins' || label === 'throw-ins') {
+      home.throwIns = intOrNull(homeRaw);
+      away.throwIns = intOrNull(awayRaw);
+      foundAny = true;
     }
   }
   if (!foundAny) return null;
@@ -116,19 +126,30 @@ async function fetchFlashscoreTeamStats(eventId, {fetchImpl = globalThis.fetch, 
   return parseFlashscoreTeamStats(text);
 }
 
+// goal_kicks and throw_ins come from a migration that the platform workstream numbers, so they are written only
+// when the columns exist. A missing value is NULL (not reported), never zero.
+const OPTIONAL_COLUMNS = ['goal_kicks', 'throw_ins'];
+const columnCache = new WeakMap();
+
+// Only a positive answer is cached, so a migration applied while a process is running is picked up on the next write.
+function optionalColumns(db) {
+  if (columnCache.has(db)) return columnCache.get(db);
+  const present = new Set(db.prepare('PRAGMA table_info(football_match_team_stats)').all().map(row => row.name));
+  const found = OPTIONAL_COLUMNS.filter(name => present.has(name));
+  if (found.length === OPTIONAL_COLUMNS.length) columnCache.set(db, found);
+  return found;
+}
+
 function writeMatchTeamStats(db, {matchId, homeTeamId, awayTeamId, source, teamStats}) {
   if (!teamStats || !teamStats.home || !teamStats.away) return 0;
-  const stmt = db.prepare(`INSERT INTO football_match_team_stats
-    (match_id, team_id, source, shots, shots_on_target, corners, fouls, yellow_cards, red_cards, xg)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const extra = optionalColumns(db);
+  const columns = ['match_id', 'team_id', 'source', 'shots', 'shots_on_target', 'corners', 'fouls', 'yellow_cards', 'red_cards', 'xg', ...extra];
+  const updatable = columns.slice(3);
+  const stmt = db.prepare(`INSERT INTO football_match_team_stats (${columns.join(', ')})
+    VALUES (${columns.map(() => '?').join(', ')})
     ON CONFLICT(match_id, team_id, source) DO UPDATE SET
-      shots = COALESCE(excluded.shots, football_match_team_stats.shots),
-      shots_on_target = COALESCE(excluded.shots_on_target, football_match_team_stats.shots_on_target),
-      corners = COALESCE(excluded.corners, football_match_team_stats.corners),
-      fouls = COALESCE(excluded.fouls, football_match_team_stats.fouls),
-      yellow_cards = COALESCE(excluded.yellow_cards, football_match_team_stats.yellow_cards),
-      red_cards = COALESCE(excluded.red_cards, football_match_team_stats.red_cards),
-      xg = COALESCE(excluded.xg, football_match_team_stats.xg)`);
+      ${updatable.map(name => `${name} = COALESCE(excluded.${name}, football_match_team_stats.${name})`).join(',\n      ')}`);
+  const camel = {goal_kicks: 'goalKicks', throw_ins: 'throwIns'};
   let written = 0;
   for (const [side, teamId] of [['home', homeTeamId], ['away', awayTeamId]]) {
     const row = teamStats[side];
@@ -137,6 +158,7 @@ function writeMatchTeamStats(db, {matchId, homeTeamId, awayTeamId, source, teamS
       matchId, teamId, source,
       row.shots ?? null, row.shotsOnTarget ?? null, row.corners ?? null, row.fouls ?? null,
       row.yellowCards ?? null, row.redCards ?? null, row.xg ?? null,
+      ...extra.map(name => row[camel[name]] ?? null),
     );
     written += 1;
   }
@@ -199,9 +221,15 @@ function backfillTeamStatsFromPlayerLines(db, {seasonLabels = null, source = nul
   return {rowsWritten: rows.length};
 }
 
+// Flashscore carries team goal kicks only from the 2026/27 season, so a goal-kick backfill never asks older seasons.
+const GOAL_KICK_FIRST_SEASON_YEAR = 2026;
+
 async function backfillFlashscoreTeamStats(db, {
-  onlyQuoted = true, seasonLabels = null, limit = 500, concurrency = 4, fetchImpl = globalThis.fetch,
+  onlyQuoted = true, seasonLabels = null, limit = 500, concurrency = 4, fetchImpl = globalThis.fetch, missingGoalKicks = false, cursor = null,
 } = {}) {
+  if (missingGoalKicks && !optionalColumns(db).includes('goal_kicks')) {
+    return {targets: 0, fetched: 0, rowsWritten: 0, warnings: [], skipped: 'football_match_team_stats has no goal_kicks column yet'};
+  }
   const where = ["m.status = 'finished'", "sm.source = 'flashscore'"];
   const params = [];
   if (onlyQuoted) {
@@ -211,27 +239,29 @@ async function backfillFlashscoreTeamStats(db, {
     where.push(`s.label IN (${seasonLabels.map(() => '?').join(', ')})`);
     params.push(...seasonLabels);
   }
-  const targets = db.prepare(`SELECT m.id AS matchId, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId,
+  if (cursor) params.push(cursor.matchDate, cursor.matchDate, cursor.matchId);
+  const targets = db.prepare(`SELECT m.id AS matchId, m.match_date AS matchDate, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId,
       MIN(REPLACE(sm.source_match_id, 'flashscore-football-match-', '')) AS eventId
     FROM football_matches m
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_source_matches sm ON sm.match_id = m.id AND sm.source = 'flashscore'
     WHERE ${where.join(' AND ')}
-      AND NOT EXISTS (
-        SELECT 1 FROM football_match_team_stats ts
-        WHERE ts.match_id = m.id AND ts.corners IS NOT NULL
-      )
+      AND ${missingGoalKicks
+    ? `CAST(substr(s.label, 1, 4) AS INTEGER) >= ${GOAL_KICK_FIRST_SEASON_YEAR}
+      AND (SELECT COUNT(*) FROM football_match_team_stats ts WHERE ts.match_id = m.id AND ts.source = 'flashscore' AND ts.goal_kicks IS NOT NULL) < 2`
+    : `NOT EXISTS (SELECT 1 FROM football_match_team_stats ts WHERE ts.match_id = m.id AND ts.corners IS NOT NULL)`}
+      ${cursor ? 'AND (m.match_date < ? OR (m.match_date = ? AND m.id < ?))' : ''}
     GROUP BY m.id
     ORDER BY m.match_date DESC, m.id DESC
     LIMIT ?`).all(...params, Math.max(1, Number(limit) || 500));
 
-  let cursor = 0;
+  let nextTarget = 0;
   let fetched = 0;
   let written = 0;
   const warnings = [];
   async function worker() {
-    while (cursor < targets.length) {
-      const target = targets[cursor++];
+    while (nextTarget < targets.length) {
+      const target = targets[nextTarget++];
       try {
         const stats = await fetchFlashscoreTeamStats(target.eventId, {fetchImpl});
         fetched += 1;
@@ -251,7 +281,17 @@ async function backfillFlashscoreTeamStats(db, {
     }
   }
   await Promise.all(Array.from({length: Math.min(Math.max(1, Number(concurrency) || 4), Math.max(1, targets.length))}, worker));
-  return {targets: targets.length, fetched, rowsWritten: written, warnings};
+  // A match whose feed omits the label stays eligible, so a limited batch could pick the same newest matches every
+  // run. nextCursor lets the next batch continue past this one; pass it back as `cursor`. The cursor never moves
+  // past a fetch that failed, so a transient error is retried by the next batch. A failure that repeats on the
+  // same match shows up in `failed` and holds the cursor in place until the match is fixed or skipped by hand.
+  const failedIds = new Set(warnings.map(warning => warning.matchId));
+  const firstFailure = targets.findIndex(target => failedIds.has(target.matchId));
+  const resumeAt = firstFailure === -1 ? targets.length : firstFailure;
+  const before = resumeAt > 0 ? targets[resumeAt - 1] : null;
+  const nextCursor = before ? {matchDate: before.matchDate, matchId: before.matchId} : (firstFailure === -1 ? null : cursor);
+  return {targets: targets.length, fetched, rowsWritten: written, warnings,
+    failed: warnings.map(warning => ({matchId: warning.matchId, eventId: warning.eventId})), nextCursor};
 }
 
 module.exports = {

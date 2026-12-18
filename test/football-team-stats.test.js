@@ -26,8 +26,8 @@ const SAMPLE_FEED = [
 test('parses only the Match section of Flashscore df_st_1 feeds', () => {
   const parsed = parseFlashscoreTeamStats(SAMPLE_FEED);
   assert.deepEqual(parsed, {
-    home: {shots: 14, shotsOnTarget: 5, corners: 7, fouls: 11, yellowCards: 1, redCards: 0, xg: 2.22},
-    away: {shots: 9, shotsOnTarget: 3, corners: 4, fouls: 14, yellowCards: 2, redCards: 0, xg: 1.15},
+    home: {shots: 14, shotsOnTarget: 5, corners: 7, fouls: 11, yellowCards: 1, redCards: 0, xg: 2.22, goalKicks: null, throwIns: null},
+    away: {shots: 9, shotsOnTarget: 3, corners: 4, fouls: 14, yellowCards: 2, redCards: 0, xg: 1.15, goalKicks: null, throwIns: null},
   });
 });
 

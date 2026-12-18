@@ -121,11 +121,29 @@ be cross-checked. For the same match ESPN agrees with Flashscore on corners (5 a
   as the brief requires, because no provider gives verified per-event attribution.
 - A missing label must stay NULL (unknown), not zero. K League 1 shows the label can be absent while other labels
   are present, and the whole feed is absent before 2026/27.
-- Capture needs a column for goal kicks and throw-ins in `football_match_team_stats` (a migration draft for the
-  platform workstream to number) and a parser change; the recorded payload and `test/football-team-stats-goal-kicks.test.js`
-  are the starting point.
+- Capture is built (see below): the parser reads both stats, the writer stores them when the columns exist, and a
+  backfill fetches 2026/27 matches that lack them. The columns need the migration draft numbered by the platform
+  workstream.
 - The team feed omits the "Red cards" label when there were none (ESPN lists `redCards=0` for the same match), which
   is evidence for finding 7's default, from one match.
+
+### F05 team goal-kick capture: built
+
+| Piece | Where |
+|---|---|
+| Parser: `goalKicks` and `throwIns` per team, NULL when the label is absent | `server/football-team-stats.js` |
+| Writer: stores `goal_kicks` and `throw_ins` only when the columns exist, never overwrites a stored value with NULL, picks up a migration applied while the process runs | `server/football-team-stats.js` |
+| Backfill: `node server/backfill-football-team-stats.js --goal-kicks [--limit N] [--all-matches] [--cursor DATE,MATCHID]` fetches finished Flashscore matches of seasons 2026 and later where either team lacks goal kicks; does nothing until the columns exist. Matches whose feed omits the label stay eligible, so each run prints `nextCursor`; pass it back as `--cursor` to continue past them | `server/football-team-stats.js`, `server/backfill-football-team-stats.js` |
+| Migration draft | `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` |
+
+Ongoing capture needs no new job: newly finished matches already fetch the team statistics feed during the normal
+Flashscore import, so they carry goal kicks as soon as the columns exist. The backfill covers matches imported
+earlier this season. Matches imported before the season's first goal-kick feed, or that Flashscore never labelled,
+stay NULL. Per-half figures are in the feed but are not captured yet; first-half markets (F07) will need them.
+
+**Request for the platform workstream:** number and apply `001_team_goal_kicks_throw_ins.sql`. After it is applied, run
+the backfill once with `--goal-kicks --all-matches`, which covers every finished 2026 and later season match. That is a
+large number of requests, so use `--limit` in steps and respect provider rate limits.
 
 ## Changed files
 
@@ -142,6 +160,9 @@ be cross-checked. For the same match ESPN agrees with Flashscore on corners (5 a
 - `test/football-coverage-audit.test.js` (new)
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
 - `docs/football/workstream-progress.md` (new)
+- `server/football-team-stats.js`, `server/backfill-football-team-stats.js` (goal kick and throw-in capture)
+- `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` (new draft)
+- `test/football-goal-kick-capture.test.js` (new)
 - `test/fixtures/flashscore-team-stats-goal-kicks.json` (new, recorded feed)
 - `test/football-team-stats-goal-kicks.test.js` (new)
 
@@ -161,5 +182,5 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 1. Run the data repair on the live database, after a backup, outside the import window.
 2. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
-3. F05 build: parser and a migration draft for goal kicks and throw-ins in `football_match_team_stats`, then daily capture.
+3. F05: market mapping for team and total goal kicks, projection, historical hit rates, settlement. Needs the migration applied first.
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
