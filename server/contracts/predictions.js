@@ -16,10 +16,12 @@ function validateCutoff(value, cutoffAt, path = 'prediction') {
   if (!value || typeof value !== 'object') return;
   for (const [key, item] of Object.entries(value)) {
     const itemPath = `${path}.${key}`;
-    if (item && typeof item === 'object') { validateCutoff(item, cutoffAt, itemPath); continue; }
-    if (typeof item === 'string' && /(At|_at|Timestamp|timestamp)$/.test(key) && Number.isFinite(Date.parse(item)) && Date.parse(item) > Date.parse(cutoffAt)) {
-      throw new Error(`${itemPath} is after prediction.cutoffAt`);
+    if (/(At|_at|Timestamp|timestamp)$/.test(key)) {
+      if (typeof item !== 'string' || !Number.isFinite(Date.parse(item))) throw new Error(`${itemPath} must be a valid ISO timestamp`);
+      if (Date.parse(item) > Date.parse(cutoffAt)) throw new Error(`${itemPath} is after prediction.cutoffAt`);
+      continue;
     }
+    if (item && typeof item === 'object') { validateCutoff(item, cutoffAt, itemPath); continue; }
   }
 }
 
