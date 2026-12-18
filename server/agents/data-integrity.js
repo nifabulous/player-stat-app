@@ -8,11 +8,13 @@ const {auditPredictionIntegrity} = require('../prediction-integrity');
 const {runAgent} = require('./runner');
 
 function runDataIntegrityAgent(db, {sport = 'basketball', season = '2026/27', runId = null, now = new Date().toISOString()} = {}) {
+  const selectedRunId = runId || db.prepare(`SELECT id FROM prediction_runs
+    WHERE sport = ? AND season = ? ORDER BY generated_at DESC, id DESC LIMIT 1`).get(sport, season)?.id || null;
   return runAgent(db, {
     agentName: 'data-integrity', agentVersion: '1', sport, season,
-    scope: {runId}, now,
+    scope: {runId: selectedRunId}, now,
     execute: () => {
-      const report = auditPredictionIntegrity(db, {sport, season, runId});
+      const report = auditPredictionIntegrity(db, {sport, season, runId: selectedRunId});
       return {status: report.publicationAllowed ? 'completed' : 'blocked', publicationAllowed: report.publicationAllowed, report};
     },
   });
