@@ -20,7 +20,7 @@ function syncCompetitionRegistry(db, {now = new Date().toISOString()} = {}) {
     ON CONFLICT(competition_id) DO UPDATE SET rules_json = excluded.rules_json, updated_at = excluded.updated_at`);
   const insertSource = db.prepare(`INSERT INTO competition_sources (competition_id, provider, external_key, active, config_json, updated_at)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(competition_id, provider) DO UPDATE SET external_key = excluded.external_key,
-      active = excluded.active, updated_at = excluded.updated_at`);
+      active = excluded.active, config_json = competition_sources.config_json, updated_at = excluded.updated_at`);
   const insertCapability = db.prepare(`INSERT INTO competition_capabilities (competition_id, capability, status, details_json, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(competition_id, capability) DO UPDATE SET status = excluded.status,
       details_json = excluded.details_json, updated_at = excluded.updated_at`);
@@ -46,11 +46,16 @@ function listCompetitionCatalog(db, {sport = null, activeOnly = false, season = 
   const params = [];
   if (sport) { clauses.push('c.sport = ?'); params.push(sport); }
   if (activeOnly) clauses.push('c.active = 1');
+  const healthJoin = season
+    ? 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.season = ?'
+    : `LEFT JOIN (SELECT competition_id, season, status, coverage_json, checked_at,
+        ROW_NUMBER() OVER (PARTITION BY competition_id ORDER BY checked_at DESC, season DESC) AS healthRank
+      FROM competition_data_health) h ON h.competition_id = c.id AND h.healthRank = 1`;
   const rows = db.prepare(`SELECT c.id, c.sport, c.competition_key AS key, c.label, c.aliases_json AS aliasesJson,
       c.season_format AS seasonFormat, c.league, c.priority, c.active, c.created_at AS createdAt, c.updated_at AS updatedAt,
       r.rules_json AS rulesJson, h.status AS healthStatus, h.coverage_json AS coverageJson, h.checked_at AS healthCheckedAt
     FROM competitions c LEFT JOIN competition_rules r ON r.competition_id = c.id
-      ${season ? 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.season = ?' : 'LEFT JOIN competition_data_health h ON h.competition_id = c.id AND h.checked_at = (SELECT MAX(h2.checked_at) FROM competition_data_health h2 WHERE h2.competition_id = c.id)'}
+      ${healthJoin}
     ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''} ORDER BY c.priority ASC, c.label ASC`).all(...(season ? [season, ...params] : params));
   return rows.map(row => ({...row, active: Boolean(row.active), aliases: parseJson(row.aliasesJson, []), rules: parseJson(row.rulesJson, {}),
     health: row.healthStatus ? {status: row.healthStatus, coverage: parseJson(row.coverageJson, {}), checkedAt: row.healthCheckedAt} : null}));
