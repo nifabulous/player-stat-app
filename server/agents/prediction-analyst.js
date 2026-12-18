@@ -78,7 +78,6 @@ function analyze(row, asOf) {
   if (expectedValue !== null && expectedValue > 0) supporting.push('POSITIVE_EXPECTED_VALUE');
   if (status === 'out') { opposing.push('PLAYER_OUT'); reasons.push('AVAILABILITY_BLOCKS_SELECTION'); }
   else if (status === 'questionable') { opposing.push('PLAYER_QUESTIONABLE'); reasons.push('AVAILABILITY_REQUIRES_REVIEW'); }
-  if (futureAvailability) reasons.push('POST_CUTOFF_AVAILABILITY');
   const quoteAgeHours = Math.max(0, (Date.parse(asOf) - Date.parse(row.quoteCapturedAt)) / 3600000);
   if (!Number.isFinite(quoteAgeHours) || quoteAgeHours > 36) { reasons.push('STALE_QUOTE'); opposing.push('STALE_QUOTE'); }
   let decision = 'uncertain';
@@ -90,7 +89,8 @@ function analyze(row, asOf) {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
     decision, reasonCodes: [...new Set(reasons)], supportingEvidence: [...new Set(supporting)], opposingEvidence: [...new Set(opposing)],
     observed: {market: row.market, side: row.side, line: row.line, odds: row.odds, modelProbability: probability, edge, expectedValue,
-      availability: status, availabilityObservedAt: availability.observedAt || null, quoteCapturedAt: row.quoteCapturedAt, quoteAgeHours: Number.isFinite(quoteAgeHours) ? Math.round(quoteAgeHours * 100) / 100 : null},
+      availability: status, availabilityObservedAt: futureAvailability ? null : availability.observedAt || null,
+      quoteCapturedAt: row.quoteCapturedAt, quoteAgeHours: Number.isFinite(quoteAgeHours) ? Math.round(quoteAgeHours * 100) / 100 : null},
   };
 }
 
