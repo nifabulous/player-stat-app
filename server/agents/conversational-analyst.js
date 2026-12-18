@@ -6,6 +6,7 @@ const {getPostGameIntelligence} = require('../agent-postgame-report');
 const {getSelectionDecisionHistory} = require('../agent-selection-history');
 const {getStrategyReport} = require('./strategy-research');
 const {getModelImprovementReport} = require('./model-improvement');
+const {getTicketAnalysisReport} = require('./ticket-analysis');
 const {listInjuryReports} = require('../injury-reports');
 const {listUnifiedEdges} = require('../edges-workbench');
 
@@ -27,7 +28,8 @@ function num(value, decimals = 2) {
 
 function classifyQuestion(question) {
   const q = String(question || '').toLowerCase();
-  if (/\b(edges?|winning path|props?|sgm|best plays?|picks?|ev)\b/.test(q)) return 'edges';
+  if (/\b(tickets?|sgms?|same[- ]game[- ]multis?|parlays?|combos?|betslips?)\b/.test(q)) return 'ticket-analysis';
+  if (/\b(edges?|winning path|props?|best plays?|picks?|ev)\b/.test(q)) return 'edges';
   if (/\b(injur\w*|questionable|out|doubtful|rotation|lineup)\b/.test(q)) return 'injuries';
   if (/\b(post-?game|miss|missed|error code|minutes miss)\b/.test(q)) return 'postgame';
   if (/\b(model\w*|improv\w*|bias|mae|rmse|interval coverage|challenger|retrain|drift)\b/.test(q)) return 'model-improvement';
@@ -120,6 +122,22 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
   const intent = classifyQuestion(cleanQuestion);
   const citations = [];
   const player = findMatchingPlayer(db, cleanQuestion, sport);
+
+  if (intent === 'ticket-analysis') {
+    if (sport !== 'basketball') {
+      return {sport, season, question: cleanQuestion, intent, answer: 'Ticket analysis currently supports basketball only.', citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+    }
+    const ta = getTicketAnalysisReport(db, {sport, season});
+    citations.push({type: 'report', label: 'Ticket analysis', id: ta.runId || 'live-preview', detail: ta.source});
+    const s = ta.summary || {};
+    const lines = [
+      `Ticket analysis (${ta.source}, ${s.eligibleLegs ?? 0}/${s.totalLegs ?? 0} eligible legs): ${s.recommendedSingles ?? 0} approved singles, ${s.recommendedSameGameMultis ?? 0} approved SGMs (${s.blockedSameGameMultis ?? 0} blocked), ${s.criticConflicts ?? 0} critic conflicts, ${s.availabilityRisks ?? 0} availability risks.`,
+    ];
+    for (const c of (ta.conflicts || []).slice(0, 3)) {
+      lines.push(`* [${c.severity}] ${c.type}: ${c.summary}`);
+    }
+    return {sport, season, question: cleanQuestion, intent, answer: lines.join('\n'), citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+  }
 
   if (intent === 'edges') {
     const rawEdges = listUnifiedEdges(db, {sport, season, minEdge: 0.03, winningPath: true, limit: 25});
