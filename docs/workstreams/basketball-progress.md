@@ -16,8 +16,9 @@
 | B06 | EuroLeague prediction & settlement | Done | Merged in PR #82 (`settlement.js`, `adapter.js`) |
 | B07 | Basketball research & prediction agents | Done | Merged in PR #83 (`server/agents/basketball/`) |
 | B08 | EuroLeague historical replay & calibration | Done | Merged in PR #84 (`server/basketball/calibration.js`, `server/basketball/replay.js`) |
-| B09 | Remaining P1 basketball competitions | Done | `server/providers/basketball/p1-onboarding.js`, `test/basketball-p1-competitions.test.js` |
-| B10 | Basketball-specific UI | Next | Browser ES modules under `public/app/basketball/` |
+| B09 | Remaining P1 basketball competitions | Done | Merged in PR #86 (`p1-onboarding.js`, `test/basketball-p1-competitions.test.js`) |
+| B10 | Basketball-specific UI | Blocked on integration | Committed on `feature/basketball-b10` (`c19cdee`); waiting on ChatGPT `module-loader.js` wiring (Issue #89) |
+| B11 | P2 basketball competition discovery | Done | `server/providers/basketball/discovery.js`, `test/basketball-p2-discovery.test.js` |
 
 ## B01. Hardcoded NBA Assumptions Audit
 
