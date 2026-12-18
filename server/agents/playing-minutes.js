@@ -118,7 +118,7 @@ function assess(row, lines, availabilityRow) {
   const findings = [];
   const evidenceSourceIds = [];
   if (availabilityRow && ['out', 'questionable'].includes(status)) {
-    evidenceSourceIds.push(`availability-${row.gameId}-${availabilityRow.id}`);
+    evidenceSourceIds.push(`availability-${row.playerId}-${availabilityRow.observedAt}`);
     findings.push({
       findingType: status === 'out' ? 'MINUTES_RESTRICTION_OUT' : 'MINUTES_RESTRICTION_QUESTIONABLE',
       severity: status === 'out' ? 'high' : 'medium',
@@ -179,7 +179,7 @@ function runPlayingMinutesAgent(db, {sport = 'basketball', season = '2026/27', g
         return [...historyEvidence, ...availabilityEvidence];
       });
       const storedEvidence = recordAgentEvidence(db, {agentRunId: id, evidence, now: asOf});
-      const idsByKey = new Map(evidence.map((item, index) => [`${item.id}`, storedEvidence.ids[index]]));
+      const idsByKey = new Map(evidence.map((item, index) => [item.sourceRecordId || item.id, storedEvidence.ids[index]]));
       const findings = assessments.flatMap(item => item.findings.map(finding => ({
         findingType: finding.findingType, severity: finding.severity, gameId: item.gameId, playerId: item.playerId,
         summary: finding.summary, recommendation: finding.recommendation,
