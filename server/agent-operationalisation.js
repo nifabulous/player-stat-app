@@ -7,16 +7,15 @@ const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent
 function latestPredictionRun(db, {sport = 'basketball', competition = 'global', season = '2026/27', now} = {}) {
   const league = competitionLeague(competition);
   const filter = league ? 'sport = ? AND league = ? AND season = ?' : 'sport = ? AND season = ?';
-  const args = league ? [sport, league, season, now] : [sport, season, now];
+  const args = league ? [sport, league, season, now, now] : [sport, season, now, now];
   const nowMs = Date.parse(now);
   if (!Number.isFinite(nowMs)) throw new Error('now must be a valid timestamp');
-  return db.prepare(`SELECT id, status, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs
-    WHERE ${filter}`).all(...args.slice(0, -1))
-    .filter(row => row.status === 'succeeded'
-      && Number.isFinite(Date.parse(row.generatedAt)) && Number.isFinite(Date.parse(row.cutoffAt))
-      && Date.parse(row.cutoffAt) <= Date.parse(row.generatedAt)
-      && Date.parse(row.generatedAt) <= nowMs && Date.parse(row.cutoffAt) <= nowMs)
-    .sort((left, right) => Date.parse(right.generatedAt) - Date.parse(left.generatedAt) || String(right.id).localeCompare(String(left.id)))[0]?.id || null;
+  const row = db.prepare(`SELECT id, status, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs
+    WHERE ${filter} AND status = 'succeeded' AND generated_at <= ? AND cutoff_at <= ? AND cutoff_at <= generated_at
+    ORDER BY generated_at DESC, id DESC LIMIT 1`).get(...args);
+  return row && Number.isFinite(Date.parse(row.generatedAt)) && Number.isFinite(Date.parse(row.cutoffAt))
+    && Date.parse(row.cutoffAt) <= Date.parse(row.generatedAt) && Date.parse(row.generatedAt) <= nowMs && Date.parse(row.cutoffAt) <= nowMs
+    ? row.id : null;
 }
 
 function runAgentShadowWorkflow(db, {sport = 'basketball', competition = 'global', season = '2026/27', now = new Date().toISOString(), horizonHours = 24} = {}) {
