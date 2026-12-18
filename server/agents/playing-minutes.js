@@ -79,8 +79,8 @@ function upcomingForecasts(db, {season = '2026/27', gameId = null, now = new Dat
 }
 
 function history(db, {playerId, season, before, asOf, teamId = null}) {
-  const clauses = ['l.player_id = ?', 'g.sport = \'basketball\'', 'g.league = \'NBA\'', 'g.season = ?', "g.status = 'final'", 'g.scheduled_at < ?', 'g.scheduled_at <= ?', 'l.updated_at <= ?'];
-  const args = [playerId, season, before, asOf, asOf];
+  const clauses = ['l.player_id = ?', 'g.sport = \'basketball\'', 'g.league = \'NBA\'', 'g.season = ?', "g.status = 'final'", 'g.scheduled_at < ?', 'g.scheduled_at <= ?', 'g.updated_at <= ?', 'l.updated_at <= ?'];
+  const args = [playerId, season, before, asOf, asOf, asOf];
   if (teamId) { clauses.push('l.team_id = ?'); args.push(teamId); }
   return db.prepare(`SELECT l.game_id AS gameId, l.minutes, l.started, l.updated_at AS updatedAt
     FROM player_game_lines l JOIN games g ON g.id = l.game_id
@@ -102,8 +102,8 @@ function assess(row, lines, availabilityRow) {
   const starterRate = starterLines.length ? starterLines.filter(line => line.started === 1).length / starterLines.length : null;
   const baseline = number(row.minutes.estimate) ?? average;
   const status = availabilityRow?.status || 'unknown';
-  const restrictionFactor = status === 'out' ? 0 : status === 'questionable' ? 0.8 : 1;
-  const revised = baseline === null ? null : Math.max(0, Math.min(48, baseline * restrictionFactor));
+  const playProbability = status === 'out' ? 0 : status === 'questionable' ? 0.8 : 1;
+  const revised = baseline === null ? null : Math.max(0, Math.min(48, baseline * playProbability));
   const spread = Math.max(2, volatility ?? 2);
   const findings = [];
   const evidenceSourceIds = [];
@@ -126,8 +126,12 @@ function assess(row, lines, availabilityRow) {
   });
   return {
     predictionId: row.predictionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
-    baselineMinutes: round(baseline), revisedMinutes: round(revised), lowerMinutes: revised === null ? null : round(Math.max(0, revised - 1.25 * spread)),
-    upperMinutes: revised === null ? null : round(Math.min(48, revised + 1.25 * spread)), historicalMean: round(average),
+    baselineMinutes: round(baseline), revisedMinutes: round(revised),
+    lowerMinutes: revised === null ? null : round(status === 'questionable' ? 0 : Math.max(0, revised - 1.25 * spread)),
+    upperMinutes: revised === null ? null : round(Math.min(48, status === 'questionable' ? baseline + 1.25 * spread : revised + 1.25 * spread)),
+    conditionalMinutes: round(baseline), playProbability,
+    minutesBasis: status === 'questionable' ? 'questionable-mixture-heuristic' : 'conditional-on-availability',
+    historicalMean: round(average),
     historicalMedian: round(median(minutes)), historicalVolatility: round(volatility), rotationStability: volatility === null ? null : round(Math.max(0, 1 - volatility / 12), 4),
     starterRate: round(starterRate, 4), gamesRead: minutes.length, availability: availabilityRow ? {
       id: availabilityRow.id, status: availabilityRow.status, source: availabilityRow.source, observedAt: availabilityRow.observedAt,
