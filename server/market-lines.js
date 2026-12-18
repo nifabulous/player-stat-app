@@ -265,6 +265,31 @@ function teamMarketSnapshot(db, {gameId, teamId, cutoffAt, maxAgeHours = DEFAULT
   return pairedTotalSnapshot(listMarketLines(db, {gameId, teamId, scope: 'team', market: 'points', before: cutoffAt, maxAgeHours, limit: 500}), {market: 'points'});
 }
 
+const SPARSE_NOISY_MARKETS = new Set(['turnovers', 'personalFouls', 'blocks', 'steals']);
+const COMBO_AND_THREE_MARKETS = new Set(['pointsAssists', 'pointsRebounds', 'assistsRebounds', 'stealsBlocks', 'pra', 'threes']);
+
+function marketModelWeight(market) {
+  if (SPARSE_NOISY_MARKETS.has(market)) return 0.35;
+  if (COMBO_AND_THREE_MARKETS.has(market)) return 0.50;
+  return 0.55;
+}
+
+/** Shrink raw rolling-form probabilities toward fair market odds (or 0.50), preserving non-push probability mass. */
+function calibrateMarketProbability(rawProbability, fairImpliedProbability = null, {market = null, pushProbability = 0} = {}) {
+  const raw = finite(rawProbability);
+  if (raw === null) return null;
+  const push = Math.min(0.99, Math.max(0, finite(pushProbability) ?? 0));
+  const nonPushMass = 1 - push;
+  const rawCond = Math.min(1, Math.max(0, raw / nonPushMass));
+  const weight = marketModelWeight(market);
+  const fair = finite(fairImpliedProbability);
+  const blendedCond = fair !== null && fair > 0 && fair < 1
+    ? (weight * rawCond) + ((1 - weight) * fair)
+    : 0.5 + (weight * (rawCond - 0.5));
+  const clampedCond = Math.min(0.99, Math.max(0.01, blendedCond));
+  return round(clampedCond * nonPushMass, 4);
+}
+
 function marketComparisons(db, {gameId, playerId = null, teamId = null, scope = null, selection = null, production = {}, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
   const resolvedScope = scope || (playerId ? 'player' : teamId ? 'team' : null);
   const rows = listMarketLines(db, {gameId, playerId, teamId, scope: resolvedScope, selection, before: cutoffAt, maxAgeHours, limit: 500});
@@ -294,22 +319,24 @@ function marketComparisons(db, {gameId, playerId = null, teamId = null, scope = 
       const poissonOutcome = row.line !== null && estimate !== null && deviation !== null && POISSON_MARKETS.has(row.market)
         ? negativeBinomialOverUnderProbabilities(estimate, deviation * deviation, row.line)
         : null;
-      const overProbability = row.line === null || estimate === null || deviation === null
+      const rawOverProbability = row.line === null || estimate === null || deviation === null
         ? null
         : poissonOutcome
           ? poissonOutcome.overProbability
           : probabilityAtLeast(estimate, deviation, row.line);
-      const underProbability = overProbability === null
+      const rawUnderProbability = rawOverProbability === null
         ? null
         : poissonOutcome
           ? poissonOutcome.underProbability
-          : round(1 - overProbability, 4);
+          : round(1 - rawOverProbability, 4);
       const pushProbability = poissonOutcome ? poissonOutcome.pushProbability : 0;
+      const overProbability = calibrateMarketProbability(rawOverProbability, normalized?.overProbability, {market, pushProbability});
+      const underProbability = calibrateMarketProbability(rawUnderProbability, normalized?.underProbability, {market, pushProbability});
       return {
         ...row,
         estimate,
-        over: row.overOdds === null ? null : {odds: row.overOdds, modelProbability: overProbability, ...marketEdge({modelProbability: overProbability, pushProbability, odds: row.overOdds, fairImpliedProbability: normalized?.overProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
-        under: row.underOdds === null ? null : {odds: row.underOdds, modelProbability: underProbability, ...marketEdge({modelProbability: underProbability, pushProbability, odds: row.underOdds, fairImpliedProbability: normalized?.underProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
+        over: row.overOdds === null ? null : {odds: row.overOdds, rawModelProbability: rawOverProbability, modelProbability: overProbability, ...marketEdge({modelProbability: overProbability, pushProbability, odds: row.overOdds, fairImpliedProbability: normalized?.overProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
+        under: row.underOdds === null ? null : {odds: row.underOdds, rawModelProbability: rawUnderProbability, modelProbability: underProbability, ...marketEdge({modelProbability: underProbability, pushProbability, odds: row.underOdds, fairImpliedProbability: normalized?.underProbability, line: row.line, estimate, capturedAt: row.capturedAt, cutoffAt, maxAgeHours})},
       };
     });
     const [primary, ...alternatives] = comparisons;
@@ -344,6 +371,9 @@ function selectMarketRecommendations(markets, {
   const probabilityFloor = Number.isFinite(Number(minProbability)) ? Number(minProbability) : 0.5;
   const recommendations = [];
   for (const [market, comparison] of Object.entries(markets || {})) {
+    const noisyMarket = SPARSE_NOISY_MARKETS.has(market);
+    const marketEdgeFloor = noisyMarket ? Math.max(edgeFloor, 0.06) : edgeFloor;
+    const marketProbFloor = noisyMarket ? Math.max(probabilityFloor, 0.55) : probabilityFloor;
     const options = [comparison, ...(Array.isArray(comparison?.alternatives) ? comparison.alternatives : [])];
     for (const option of options) {
       const line = finite(option?.line);
@@ -357,7 +387,7 @@ function selectMarketRecommendations(markets, {
         const stale = Boolean(option?.stale || quote?.stale);
         if (line === null || odds === null || odds <= 1 || modelProbability === null || edge === null || expectedValue === null) continue;
         if (!allowStale && stale) continue;
-        if (modelProbability < probabilityFloor || edge < edgeFloor || expectedValue < expectedValueFloor) continue;
+        if (modelProbability < marketProbFloor || edge < marketEdgeFloor || expectedValue < expectedValueFloor) continue;
         recommendations.push({market, side, line, odds, modelProbability, edge, expectedValue, stale});
       }
     }
@@ -368,5 +398,5 @@ function selectMarketRecommendations(markets, {
     || left.side.localeCompare(right.side));
 }
 
-module.exports = {importMarketLines, listMarketLines, marketRow, marketComparisons, marketCoverageSummary, gameMarketSnapshot, gameTotalSnapshot, gameSpreadSnapshot, teamMarketSnapshot, selectMarketRecommendations, DEFAULT_MARKET_MAX_AGE_HOURS};
+module.exports = {calibrateMarketProbability, importMarketLines, listMarketLines, marketRow, marketComparisons, marketCoverageSummary, gameMarketSnapshot, gameTotalSnapshot, gameSpreadSnapshot, teamMarketSnapshot, selectMarketRecommendations, DEFAULT_MARKET_MAX_AGE_HOURS};
 
