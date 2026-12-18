@@ -6,7 +6,7 @@ const path = require('node:path');
 const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {runAgent} = require('./runner');
-const {competitionLeague} = require('./sport-adapters');
+const {competitionLeague, resolveAgentAdapter} = require('./sport-adapters');
 
 function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
@@ -87,12 +87,15 @@ function classify(row) {
 }
 
 function runPostGameAnalyst(db, {sport = 'basketball', competition = 'global', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
+  const adapter = resolveAgentAdapter({sport, competition});
+  const normalizedSport = adapter.sport;
+  const scopedCompetition = adapter.competition;
   const asOf = new Date(now).toISOString();
-  const rows = runId || gameId ? settledRows(db, {sport, competition, season, runId, gameId, asOf}) : [];
+  const rows = runId || gameId ? settledRows(db, {sport: normalizedSport, competition: scopedCompetition, season, runId, gameId, asOf}) : [];
   const revision = crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
   return runAgent(db, {
-    agentName: 'post-game', agentVersion: '1', sport, competition, season,
-    scope: {competition, runId, gameId, revision}, now,
+    agentName: 'post-game', agentVersion: '1', sport: normalizedSport, competition: scopedCompetition, season,
+    scope: {competition: scopedCompetition, runId, gameId, revision}, now,
     execute: () => {
       const findings = rows.map(classify);
       return {status: 'completed', analyzed: findings.length, findings, summary: {
