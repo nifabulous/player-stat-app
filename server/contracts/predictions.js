@@ -23,7 +23,7 @@ function temporalKeyKind(key) {
     if (unit === 's' || unit === 'seconds') return 'epochSeconds';
     return 'epoch';
   }
-  if (tokens.some(token => ['at', 'date', 'time', 'timestamp'].includes(token))) return 'iso';
+  if (tokens.some(token => ['at', 'date', 'time', 'timestamp', 'on'].includes(token))) return 'iso';
   return null;
 }
 
