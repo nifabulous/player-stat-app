@@ -456,6 +456,7 @@ function ticketRevision(analysis) {
 
 function runTicketAnalysisAgent(db, {
   sport = 'basketball',
+  competition = 'global',
   season = '2026/27',
   legs = null,
   minEdge = DEFAULT_MIN_EDGE,
@@ -472,8 +473,9 @@ function runTicketAnalysisAgent(db, {
     agentName: 'ticket-analysis',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {minEdge: analysis.minEdge, maxLegs, revision},
+    scope: {competition, minEdge: analysis.minEdge, maxLegs, revision},
     now: analysis.asOf,
     execute: ({id: agentRunId}) => {
       if (analysis.findings.length) {

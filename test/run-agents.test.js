@@ -13,6 +13,8 @@ test('agent control command exposes every runnable agent and validates horizons'
   assert.throws(() => parseArgs(['--min-sample', '-1']), /positive number/);
   assert.throws(() => parseArgs(['--min-sample', 'nope']), /positive number/);
   assert.equal(parseArgs(['--agent', 'market', '--hours', '2']).agent, 'market');
+  assert.equal(parseArgs(['--sport', 'football', '--competition', 'epl']).sport, 'football');
+  assert.equal(parseArgs(['--sport', 'football', '--competition', 'epl']).competition, 'epl');
 });
 
 test('agent control command can trigger the full set without throwing on an empty database', () => {
@@ -26,6 +28,27 @@ test('agent control command can trigger the full set without throwing on an empt
   assert.equal(byAgent.get('minutes').status, 'succeeded');
   assert.equal(byAgent.get('minutes').result.status, 'skipped');
   assert.equal(byAgent.get('head').status, 'blocked');
+  db.close();
+});
+
+test('agent control scopes football execution by competition and skips basketball-only agents', () => {
+  const db = openDb(':memory:');
+  const results = runAgents(db, {sport: 'football', competition: 'Premier League', season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  const byAgent = new Map(results.map(result => [result.agent, result]));
+  assert.equal(byAgent.get('research').status, 'skipped');
+  assert.equal(byAgent.get('research').result.reason, 'agent-not-supported-for-sport');
+  assert.equal(byAgent.get('postgame').status, 'succeeded');
+  assert.equal(byAgent.get('integrity').result.competition, 'football:premier-league');
+  assert.equal(db.prepare('SELECT competition FROM agent_runs WHERE agent_name = ?').get('data-integrity').competition, 'football:premier-league');
+  db.close();
+});
+
+test('identical agent inputs in separate competitions keep independent run identities', () => {
+  const db = openDb(':memory:');
+  runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T00:00:00.000Z'});
+  runAgents(db, {sport: 'basketball', competition: 'WNBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T00:00:00.000Z'});
+  const rows = db.prepare("SELECT competition FROM agent_runs WHERE agent_name = 'data-integrity' ORDER BY competition").all();
+  assert.deepEqual(rows.map(row => row.competition), ['basketball:nba', 'basketball:wnba']);
   db.close();
 });
 

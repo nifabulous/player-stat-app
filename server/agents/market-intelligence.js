@@ -91,15 +91,15 @@ function analyzeMovement(rows) {
   return findings;
 }
 
-function runMarketIntelligenceAgent(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runMarketIntelligenceAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('market intelligence agent currently supports basketball only');
   const asOf = timestamp(now, 'now');
   const rows = marketSnapshots(db, {season, gameId, now: asOf, horizonHours});
   const findings = analyzeMovement(rows);
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify({rows, findings})).digest('hex');
   return runAgent(db, {
-    agentName: 'market-intelligence', agentVersion: '1', sport, season,
-    scope: {gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
+    agentName: 'market-intelligence', agentVersion: '1', sport, competition, season,
+    scope: {competition, gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
     execute: ({id}) => {
       const stored = recordAgentFindings(db, {agentRunId: id, findings, now: asOf});
       return {status: findings.length ? 'completed' : 'skipped', asOf, horizonHours: horizon(horizonHours), snapshots: rows.length,

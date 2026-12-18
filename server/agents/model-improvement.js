@@ -294,7 +294,7 @@ function loadInputs(db, {sport, season}) {
   return {evaluation, postgame, effectiveness};
 }
 
-function runModelImprovementAgent(db, {sport = 'basketball', season = '2026/27', minSample = DEFAULT_MIN_SAMPLE, now = new Date().toISOString()} = {}) {
+function runModelImprovementAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', minSample = DEFAULT_MIN_SAMPLE, now = new Date().toISOString()} = {}) {
   if (sport !== 'basketball') throw new Error('model improvement agent currently supports basketball only');
   const safeMinSample = Math.max(1, Math.min(100, Number(minSample) || DEFAULT_MIN_SAMPLE));
   const parsedNow = new Date(now);
@@ -312,8 +312,9 @@ function runModelImprovementAgent(db, {sport = 'basketball', season = '2026/27',
     agentName: 'model-improvement',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {minSample: safeMinSample, revision},
+    scope: {competition, minSample: safeMinSample, revision},
     now: asOf,
     execute: ({id: agentRunId}) => {
       if (analysis.findings.length) {

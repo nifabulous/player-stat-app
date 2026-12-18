@@ -54,27 +54,27 @@ function runWithRecovery(fn, {maxAttempts = 2} = {}) {
   return {run: last, attempts, recovered: attempts > 1 && last?.status === 'completed'};
 }
 
-function runHeadAnalyst(db, {sport = 'basketball', season = '2026/27', now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runHeadAnalyst(db, {sport = 'basketball', competition = 'global', season = '2026/27', now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('head analyst currently supports basketball only');
   const asOf = timestamp(now);
   const hours = horizon(horizonHours);
   const revision = latestPredictionRevision(db, {sport, season, asOf});
   return runAgent(db, {
-    agentName: 'head-analyst', agentVersion: '1', sport, season,
-    scope: {asOf, horizonHours: hours, predictionRevision: revision}, now,
+    agentName: 'head-analyst', agentVersion: '1', sport, competition, season,
+    scope: {competition, asOf, horizonHours: hours, predictionRevision: revision}, now,
     execute: () => {
-      const integrity = runDataIntegrityAgent(db, {sport, season, now: asOf});
+      const integrity = runDataIntegrityAgent(db, {sport, competition, season, now: asOf});
       if (integrity.status !== 'completed' || integrity.result?.publicationAllowed !== true) {
         return {status: 'blocked', asOf, horizonHours: hours, blockedBy: ['data-integrity'], integrity: {
           status: integrity.status, runId: integrity.id, publicationAllowed: integrity.result?.publicationAllowed ?? false,
         }};
       }
-      const researchRec = runWithRecovery(() => runNBAResearchAgent(db, {sport, season, now: asOf, horizonHours: hours}));
-      const minutesRec = runWithRecovery(() => runPlayingMinutesAgent(db, {sport, season, now: asOf, horizonHours: hours}));
+      const researchRec = runWithRecovery(() => runNBAResearchAgent(db, {sport, competition, season, now: asOf, horizonHours: hours}));
+      const minutesRec = runWithRecovery(() => runPlayingMinutesAgent(db, {sport, competition, season, now: asOf, horizonHours: hours}));
       const research = researchRec.run;
       const minutes = minutesRec.run;
-      const analyst = runPredictionAnalyst(db, {sport, season, now: asOf, horizonHours: hours});
-      const critic = runPredictionCritic(db, {sport, season, now: asOf, horizonHours: hours});
+      const analyst = runPredictionAnalyst(db, {sport, competition, season, now: asOf, horizonHours: hours});
+      const critic = runPredictionCritic(db, {sport, competition, season, now: asOf, horizonHours: hours});
       const agents = {
         integrity: {status: integrity.status, runId: integrity.id},
         research: {status: research.status, runId: research.id, attempts: researchRec.attempts, recovered: researchRec.recovered},

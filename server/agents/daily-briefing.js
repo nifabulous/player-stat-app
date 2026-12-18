@@ -361,6 +361,7 @@ function briefingRevision(briefing) {
 
 function runDailyBriefingAgent(db, {
   sport = 'basketball',
+  competition = 'global',
   season = '2026/27',
   now = new Date().toISOString(),
   minSample = DEFAULT_MIN_SAMPLE,
@@ -373,8 +374,9 @@ function runDailyBriefingAgent(db, {
     agentName: 'daily-briefing',
     agentVersion: '1',
     sport,
+    competition,
     season,
-    scope: {date: briefing.date, minSample: briefing.minSample, minEdge: briefing.minEdge, revision},
+    scope: {competition, date: briefing.date, minSample: briefing.minSample, minEdge: briefing.minEdge, revision},
     now: briefing.asOf,
     execute: ({id: agentRunId}) => {
       const highFindings = briefing.actionItems

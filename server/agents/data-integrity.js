@@ -30,12 +30,12 @@ function integrityInputRevision(db, {runId = null} = {}) {
   return crypto.createHash('sha256').update(JSON.stringify({run, forecasts, selections, results})).digest('hex');
 }
 
-function runDataIntegrityAgent(db, {sport = 'basketball', season = '2026/27', runId = null, now = new Date().toISOString()} = {}) {
+function runDataIntegrityAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', runId = null, now = new Date().toISOString()} = {}) {
   const selectedRunId = runId || db.prepare(`SELECT id FROM prediction_runs
     WHERE sport = ? AND season = ? ORDER BY generated_at DESC, id DESC LIMIT 1`).get(sport, season)?.id || null;
   return runAgent(db, {
-    agentName: 'data-integrity', agentVersion: '1', sport, season,
-    scope: {runId: selectedRunId, dataRevision: integrityInputRevision(db, {runId: selectedRunId})}, now,
+    agentName: 'data-integrity', agentVersion: '1', sport, competition, season,
+    scope: {competition, runId: selectedRunId, dataRevision: integrityInputRevision(db, {runId: selectedRunId})}, now,
     execute: () => {
       const report = auditPredictionIntegrity(db, {sport, season, runId: selectedRunId});
       return {status: report.publicationAllowed ? 'completed' : 'blocked', publicationAllowed: report.publicationAllowed, report};

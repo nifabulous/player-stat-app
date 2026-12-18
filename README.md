@@ -488,10 +488,16 @@ Run the agent control surface on demand without changing production predictions:
 ```sh
 npm run agents:run -- --agent all --season 2026/27
 npm run agents:run -- --agent critic --season 2026/27 --hours 24
+npm run agents:run -- --sport basketball --competition NBA --agent all --season 2026/27
+npm run agents:run -- --sport football --competition "Premier League" --agent all --season 2026/27
 npm run stake:agent-job -- --season 2026/27 --capture-window t1
 ```
 
-The Stake job refreshes forecasts after player-market capture, runs the shadow workflow, and stores an immutable shortlist snapshot. The daily import and market scheduler also invoke the shadow workflow automatically when enabled.
+Agent executions are scoped by sport and competition in `agent_runs`. The football adapter runs the shared integrity and
+post-game agents and reports basketball-only agents as explicit skips, so a multi-sport command never masquerades as a
+successful run for the wrong sport. The Stake job refreshes forecasts after player-market capture, runs the shadow
+workflow, and stores an immutable shortlist snapshot. The daily import and market scheduler also invoke the shadow
+workflow automatically when enabled.
 
 For point-in-time backtesting, replay a raw historical snapshot into an isolated in-memory canonical database. This
 does not modify the live database and writes schema-v3 settled rows with pre-tip-off features:

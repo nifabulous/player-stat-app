@@ -83,14 +83,13 @@ function classify(row) {
   };
 }
 
-function runPostGameAnalyst(db, {sport = 'basketball', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
-  if (sport !== 'basketball') throw new Error('post-game analyst currently supports basketball only');
+function runPostGameAnalyst(db, {sport = 'basketball', competition = 'global', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
   const asOf = new Date(now).toISOString();
   const rows = runId || gameId ? settledRows(db, {sport, season, runId, gameId, asOf}) : [];
   const revision = crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
   return runAgent(db, {
-    agentName: 'post-game', agentVersion: '1', sport, season,
-    scope: {runId, gameId, revision}, now,
+    agentName: 'post-game', agentVersion: '1', sport, competition, season,
+    scope: {competition, runId, gameId, revision}, now,
     execute: () => {
       const findings = rows.map(classify);
       return {status: 'completed', analyzed: findings.length, findings, summary: {

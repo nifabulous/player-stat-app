@@ -81,7 +81,7 @@ function critique(row, asOf) {
   };
 }
 
-function runPredictionCritic(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+function runPredictionCritic(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('prediction critic currently supports basketball only');
   const asOf = timestamp(now, 'now');
   const rows = pendingSelections(db, {season, gameId, now: asOf, horizonHours});
@@ -89,8 +89,8 @@ function runPredictionCritic(db, {sport = 'basketball', season = '2026/27', game
   const skipDiag = critiques.length ? null : diagnosePendingSelections(db, {season, gameId, now: asOf, horizonHours});
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify({critiques, skipDiag})).digest('hex');
   return runAgent(db, {
-    agentName: 'prediction-critic', agentVersion: '1', sport, season,
-    scope: {gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
+    agentName: 'prediction-critic', agentVersion: '1', sport, competition, season,
+    scope: {competition, gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
     execute: ({id}) => {
       const stored = recordAgentDecisions(db, {agentRunId: id, decisions: critiques.map(item => ({
         selectionId: item.selectionId, decision: item.decision, reasonCodes: item.reasonCodes,
