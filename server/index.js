@@ -37,6 +37,7 @@ const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
 const {handleFootballRequest} = require('./football-route');
+const {handleAgentInsightsRequest} = require('./agent-insights-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js');
@@ -232,6 +233,10 @@ function createHandler({db, env = process.env}) {
         return send(res, 400, {error: 'limit must be between 1 and 100'});
       }
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
+    }
+
+    if (url.pathname === '/api/agents/insights') {
+      return handleAgentInsightsRequest({db, url, send: (status, body) => send(res, status, body)});
     }
 
     if (url.pathname === '/api/identity-review') {
@@ -606,7 +611,6 @@ function createHandler({db, env = process.env}) {
       }
       return send(res, 200, {datasets: listHistoricalDatasets(db, sport || undefined)}, 'application/json; charset=utf-8', {cacheControl: STABLE_READ_CACHE});
     }
-
       return send(res, 404, {error: 'not found'});
     } catch {
       if (res.headersSent) return res.destroy();
