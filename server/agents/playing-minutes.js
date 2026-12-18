@@ -100,6 +100,10 @@ function assess(row, lines, availabilityRow) {
   const volatility = standardDeviation(minutes);
   const starterLines = lines.filter(line => line.started === 0 || line.started === 1);
   const starterRate = starterLines.length ? starterLines.filter(line => line.started === 1).length / starterLines.length : null;
+  const starterMinutes = starterLines.filter(line => line.started === 1).map(l => number(l.minutes)).filter(v => v !== null);
+  const benchMinutes = starterLines.filter(line => line.started === 0).map(l => number(l.minutes)).filter(v => v !== null);
+  const starterMean = mean(starterMinutes);
+  const benchMean = mean(benchMinutes);
   const baseline = number(row.minutes.estimate) ?? average;
   const status = availabilityRow?.status || 'unknown';
   const forecastAvailability = row.snapshot?.availability?.status || null;
@@ -112,11 +116,60 @@ function assess(row, lines, availabilityRow) {
   const playProbability = status === 'out' ? 0 : hasVerifiedMixture ? forecastPlayProbability
     : status === 'questionable' ? null : status === 'available' ? 1 : null;
   const applyMixture = status === 'out' || hasVerifiedMixture;
-  const revised = baseline === null ? null : Math.max(0, Math.min(48,
-    playProbability === null || (status === 'questionable' && !applyMixture) ? baseline : baseline * playProbability));
-  const spread = Math.max(2, volatility ?? 2);
+
+  const starterStatus = availabilityRow?.starterStatus || 'unknown';
+  let roleMinutes = 0;
+  let blowoutMinutes = 0;
+  let backToBackMinutes = 0;
+  let spreadBoost = 0;
   const findings = [];
   const evidenceSourceIds = [];
+
+  if (baseline !== null && status !== 'out') {
+    if (starterStatus === 'confirmed' && starterRate !== null && starterRate < 0.5) {
+      const target = starterMean !== null && starterMean > baseline ? starterMean - baseline : 2.5;
+      roleMinutes = round(Math.max(0, Math.min(3, target)));
+      if (roleMinutes > 0) {
+        findings.push({
+          findingType: 'ROLE_PROMOTION_STARTER', severity: 'medium',
+          summary: `${row.playerName} is confirmed starter despite ${(starterRate * 100).toFixed(0)}% recent start rate; challenger minutes raised +${roleMinutes}`,
+          recommendation: 'review_starter_upside', evidenceSourceIds,
+        });
+      }
+    } else if (starterStatus === 'not_expected' && starterRate !== null && starterRate >= 0.7) {
+      const target = benchMean !== null && benchMean < baseline ? benchMean - baseline : -3.5;
+      roleMinutes = round(Math.min(0, Math.max(-4, target)));
+      if (roleMinutes < 0) {
+        findings.push({
+          findingType: 'ROLE_DEMOTION_BENCH', severity: 'medium',
+          summary: `${row.playerName} is not expected to start despite ${(starterRate * 100).toFixed(0)}% recent start rate; challenger minutes lowered ${roleMinutes}`,
+          recommendation: 'review_bench_downside', evidenceSourceIds,
+        });
+      }
+    }
+    if (row.snapshot?.blowoutRisk === 'elevated' && baseline >= 26) {
+      blowoutMinutes = -1.5;
+      spreadBoost += 1.0;
+      findings.push({
+        findingType: 'BLOWOUT_MINUTES_RISK', severity: 'low',
+        summary: `${row.playerName} faces elevated blowout risk; challenger minutes trimmed -1.5 and range widened`,
+        recommendation: 'widen_minutes_range', evidenceSourceIds: [],
+      });
+    }
+    if (row.snapshot?.schedule?.backToBack === true && baseline >= 26) {
+      backToBackMinutes = -1.0;
+      findings.push({
+        findingType: 'BACK_TO_BACK_FATIGUE', severity: 'low',
+        summary: `${row.playerName} is on a back-to-back; challenger minutes trimmed -1.0`,
+        recommendation: 'account_for_b2b_fatigue', evidenceSourceIds: [],
+      });
+    }
+  }
+
+  const adjustedBaseline = baseline === null ? null : Math.max(0, Math.min(48, baseline + roleMinutes + blowoutMinutes + backToBackMinutes));
+  const revised = adjustedBaseline === null ? null : Math.max(0, Math.min(48,
+    playProbability === null || (status === 'questionable' && !applyMixture) ? adjustedBaseline : adjustedBaseline * playProbability));
+  const spread = Math.max(2, volatility ?? 2) + spreadBoost;
   if (availabilityRow && ['out', 'questionable'].includes(status)) {
     evidenceSourceIds.push(`availability-${row.gameId}-${row.playerId}-${availabilityRow.observedAt}`);
     findings.push({
@@ -137,9 +190,10 @@ function assess(row, lines, availabilityRow) {
   return {
     predictionId: row.predictionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
     baselineMinutes: round(baseline), revisedMinutes: round(revised),
+    adjustments: {roleMinutes, blowoutMinutes, backToBackMinutes},
     lowerMinutes: revised === null ? null : round(status === 'questionable' && applyMixture ? 0 : Math.max(0, revised - 1.25 * spread)),
-    upperMinutes: revised === null ? null : round(Math.min(48, status === 'out' ? 0 : status === 'questionable' && applyMixture ? baseline + 1.25 * spread : revised + 1.25 * spread)),
-    conditionalMinutes: round(baseline), playProbability,
+    upperMinutes: revised === null ? null : round(Math.min(48, status === 'out' ? 0 : status === 'questionable' && applyMixture ? adjustedBaseline + 1.25 * spread : revised + 1.25 * spread)),
+    conditionalMinutes: round(adjustedBaseline), playProbability,
     minutesBasis: status === 'questionable'
       ? (usesForecastProbability ? 'forecast-participation-mixture' : 'unverified-forecast-semantics')
       : status === 'unknown' ? 'unknown-availability' : 'conditional-on-availability',
