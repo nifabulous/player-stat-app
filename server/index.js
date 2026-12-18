@@ -38,11 +38,12 @@ const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
 const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route');
+const {listCompetitionCatalog, syncCompetitionRegistry} = require('./platform/competition-store');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js');
 const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css']);
-const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
+const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const STABLE_READ_CACHE = 'private, max-age=300, stale-while-revalidate=600';
@@ -223,6 +224,17 @@ function createHandler({db, env = process.env}) {
         return {sports, providers: providerSettings(env)};
       });
       return send(res, 200, statusPayload);
+    }
+
+    if (url.pathname === '/api/competitions') {
+      syncCompetitionRegistry(db);
+      const sport = url.searchParams.get('sport');
+      if (sport !== null && !SPORTS.includes(sport)) return send(res, 400, {error: 'sport must be football or basketball'});
+      const activeText = url.searchParams.get('activeOnly') || 'false';
+      if (!['true', 'false', '1', '0'].includes(activeText)) return send(res, 400, {error: 'activeOnly must be true or false'});
+      const season = url.searchParams.get('season');
+      if (season !== null && !/^\d{4}(?:\/\d{2})?$/.test(season)) return send(res, 400, {error: 'season must be YYYY or YYYY/YY'});
+      return send(res, 200, {sport, season, competitions: listCompetitionCatalog(db, {sport, activeOnly: ['true', '1'].includes(activeText), season})}, 'application/json; charset=utf-8', {cacheControl: SHORT_READ_CACHE});
     }
 
     if (url.pathname === '/api/data-health') {

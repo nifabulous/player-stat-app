@@ -20,6 +20,15 @@ test('ignores invalid managed values while retaining safe values', () => {
   });
 });
 
+test('preserves the multi-sport competition and season scope', () => {
+  const parsed = parseViewState('?sport=basketball&competition=basketball%3Anba&season=2026%2F27');
+  assert.equal(parsed.competition, 'basketball:nba');
+  assert.equal(parsed.season, '2026/27');
+  const query = serializeViewState({sport: 'basketball', view: 'players', competition: 'basketball:nba', season: '2026/27'});
+  assert.match(query, /competition=basketball%3Anba/);
+  assert.match(query, /season=2026%2F27/);
+});
+
 test('serializes navigation state without dropping unrelated query parameters', () => {
   const state = {
     sport: 'basketball', view: 'predictions', dataset: {football: 'live', basketball: 'live'}, selected: 'player-1',

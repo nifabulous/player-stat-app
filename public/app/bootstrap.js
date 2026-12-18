@@ -80,6 +80,8 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.footballDatasetId = FOOTBALL.datasetId;
 
   state.sport = targetSport;
+  state.competition = parsed.competition || null;
+  state.season = parsed.season || null;
   if (state.dataset[targetSport] !== requestedDataset) {
     const raw = requestedDataset === 'live'
       ? LIVE_SOURCE[targetSport]

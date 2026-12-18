@@ -1005,6 +1005,18 @@ test('GET /api/status reports both sports with sample sources', () => withServer
   assert.deepEqual(body.providers, {football: 'sample', basketball: 'sample'});
 }));
 
+test('GET /api/competitions returns shared sport catalog and validates filters', () => withServer(seeded, async base => {
+  const response = await fetch(`${base}/api/competitions?sport=basketball&activeOnly=true`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.sport, 'basketball');
+  assert.ok(body.competitions.some(item => item.id === 'basketball:nba'));
+  assert.ok(body.competitions.every(item => item.active === true));
+  assert.equal((await fetch(`${base}/api/competitions?sport=cricket`)).status, 400);
+  assert.equal((await fetch(`${base}/api/competitions?activeOnly=maybe`)).status, 400);
+  assert.equal((await fetch(`${base}/api/competitions?season=2026-27`)).status, 400);
+}));
+
 test('GET /api/data-health reports canonical and import health', () => withServer(db => {
   canonicalApiFixture(db);
 }, async base => {

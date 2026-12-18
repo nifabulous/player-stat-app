@@ -13,7 +13,7 @@ const PREDICTION_STREAK_MODES = new Set(['perfect', 'strong', 'all']);
 const PREDICTION_STREAK_BASES = new Set(['relative', 'canonical']);
 const HISTORY_DEFAULT_METRIC = {football: 'g', basketball: 'mpg'};
 const MANAGED_KEYS = [
-  'sport', 'view', 'dataset', 'player', 'game',
+  'sport', 'view', 'dataset', 'competition', 'season', 'player', 'game',
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
@@ -35,12 +35,16 @@ function parseViewState(search = '') {
   const sport = params.get('sport');
   const view = params.get('view');
   const dataset = params.get('dataset');
+  const competition = safeId(params.get('competition'));
+  const season = params.get('season');
   const selected = safeId(params.get('player'));
   const gameId = safeId(params.get('game'));
   const footballDataset = params.get('fmd');
   if (SPORTS.has(sport)) result.sport = sport;
   if (VIEWS.has(view)) result.view = view;
   if (validDataset(dataset)) result.dataset = dataset;
+  if (competition) result.competition = competition;
+  if (/^\d{4}(?:\/\d{2})?$/.test(season || '')) result.season = season;
   if (selected) result.selected = selected;
   if (gameId) result.gameId = gameId;
   if (/^\d+$/.test(footballDataset || '')) {
@@ -167,6 +171,8 @@ function serializeViewState(state = {}, search = '') {
   if (VIEWS.has(state.view)) setIfPresent(params, 'view', state.view);
   const dataset = typeof state.dataset === 'string' ? state.dataset : state.dataset?.[state.sport];
   if (validDataset(dataset)) setIfPresent(params, 'dataset', dataset);
+  if (safeId(state.competition)) setIfPresent(params, 'competition', safeId(state.competition));
+  if (/^\d{4}(?:\/\d{2})?$/.test(state.season || '')) setIfPresent(params, 'season', state.season);
   const selected = safeId(state.selected);
   if (selected) setIfPresent(params, 'player', selected);
   const gameId = state.view === 'match' ? safeId(state.match?.gameId) : null;

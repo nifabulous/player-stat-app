@@ -396,6 +396,7 @@ function mkTeam(sport, t){
 
 const state = {
   sport:'football', view:'players',
+  competition:null, season:null,
   dataset:{football:'live', basketball:'live'},
   q:'', pos:'ALL', team:'ALL', minMin:0,
   grp:'overview', sort:{key:'g', dir:-1}, adv:false,
@@ -483,6 +484,12 @@ const state = {
   aiStrategyAbortController:null,
   aiAnalystRequestToken:0,
   aiAnalystAbortController:null,
+};
+
+window.PSLSetCompetitionScope = (competition, season) => {
+  state.competition = competition || null;
+  state.season = season || null;
+  if (typeof syncViewUrl === 'function') syncViewUrl();
 };
 
 const URL_STATE_API = window.PlayerStatViewState;
