@@ -82,3 +82,13 @@ test('post-game analyst preserves nullable minutes and projections as unknown', 
   assert.equal(result.result.findings[0].codes.includes('MINUTES_ERROR'), false);
   db.close();
 });
+
+test('post-game analyst does not infer blowout from missing scores', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE games SET home_score = NULL, away_score = NULL WHERE id = 'post-game'").run();
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.findings[0].codes.includes('BLOWOUT'), false);
+  assert.equal(result.result.findings[0].facts.gameMargin, null);
+  db.close();
+});

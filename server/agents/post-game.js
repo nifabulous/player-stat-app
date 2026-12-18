@@ -47,8 +47,9 @@ function classify(row) {
   const metric = production[row.market] || {};
   const projectedValue = finiteOrNull(metric.estimate);
   const deviation = finiteOrNull(metric.deviation);
-  const margin = Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore))
-    ? Math.abs(Number(row.homeScore) - Number(row.awayScore)) : null;
+  const homeScore = finiteOrNull(row.homeScore);
+  const awayScore = finiteOrNull(row.awayScore);
+  const margin = homeScore !== null && awayScore !== null ? Math.abs(homeScore - awayScore) : null;
   const codes = [];
   if (!Number.isFinite(actualValue)) codes.push('UNKNOWN');
   if (Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('MINUTES_ERROR');
