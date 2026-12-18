@@ -22,10 +22,10 @@ function seedSettledSelection(db) {
       VALUES ('runner-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1,
         '2026-11-25T08:00:00.000Z', '2026-11-25T08:00:00.000Z', 'succeeded', '{}');
     INSERT INTO player_predictions
-      (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json, actual_json)
+      (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json, actual_json, actual_recorded_at)
       VALUES ('runner-prediction', 'runner-run', 'runner-game', 'runner-player',
         '2026-11-25T08:00:00.000Z', '2026-11-25T08:00:00.000Z', '{}', '{}', '{}', '{}',
-        '{"played":true,"status":"played","points":24}');
+        '{"played":true,"status":"played","points":24}', '2026-11-26T06:00:00.000Z');
   `);
   recordPredictionSelections(db, {createdAt: '2026-11-25T08:00:00.000Z', selections: [{
     predictionId: 'runner-prediction', runId: 'runner-run', gameId: 'runner-game', playerId: 'runner-player',
