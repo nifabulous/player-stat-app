@@ -18,6 +18,7 @@ const {buildResidualCalibration} = require('./prediction-calibration');
 const {RECOMMENDATION_MIN_PLAY_PROBABILITY, recentParticipation, zeroHeavyRecentLog, recommendationGuard} = require('./prediction-participation');
 const {recordPredictionSelections} = require('./prediction-selections');
 const {getCompetitionRules} = require('./basketball/competitions');
+const {computeCrossCompetitionWorkload} = require('./basketball/workload');
 
 function upcomingGames(db, {sport, league = 'NBA', season, cutoffAt, horizon, affectedGameIds = null, targetDate = null, timeZone = 'Africa/Lagos'}) {
   const competition = getCompetitionRules(league);
@@ -418,6 +419,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
       blowoutRisk,
       absSpread,
     },
+    workload: computeCrossCompetitionWorkload(db, {playerId: player.playerId, cutoffAt, targetLeague: competition.league}),
     confidenceBreakdown,
     confidence,
     playProbability,
