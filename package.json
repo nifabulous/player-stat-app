@@ -43,6 +43,7 @@
     "import-football-data": "node --disable-warning=ExperimentalWarning server/import-football-data.js",
     "import-nba-daily": "node --disable-warning=ExperimentalWarning server/import-nba-daily.js",
     "import-stake": "node --disable-warning=ExperimentalWarning server/import-stake.js",
+    "stake:agent-job": "node --disable-warning=ExperimentalWarning server/stake-agent-job.js",
     "import-odds-api": "node --disable-warning=ExperimentalWarning server/import-odds-api.js",
     "fetch-team-logos": "node --disable-warning=ExperimentalWarning server/fetch-team-logos.js",
     "predict": "node --disable-warning=ExperimentalWarning server/run-predictions.js",
