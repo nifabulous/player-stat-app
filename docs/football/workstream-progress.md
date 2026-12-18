@@ -86,13 +86,46 @@ Registered but no provider config: UEFA Euro, FIFA World Cup, African Cup of Nat
 Flashscore tournament ids and football-data.co.uk codes for the missing competitions have not been looked up.
 They must come from the provider, not from memory.
 
-## F05 goal kicks: current state
+## F05 goal kicks: provider probe (2026-12-18)
 
-No goal-kick support exists anywhere in the repo (server, public, docs, tests). A recorded Flashscore player-match
-payload (Hull v Tottenham, 2026-12-14, 104 stat types) has no goal-kick type; the nearest are `KEEPER_THROWS_TOTAL`
-and `KEEPER_SWEEPER_TOTAL`. That is one match, and the team-level match statistics feed was not probed, so team and
-match-total goal kicks are still unknown. Other providers are unassessed. Settle this before any schema work.
-Player markets stay unavailable until a provider verifies per-event attribution.
+No goal-kick support exists in the code yet. The probe asked which provider exposes goal kicks, at what level and for
+how much history. About 70 requests to public Flashscore and ESPN endpoints, no paid providers.
+
+| Level | Source | Result |
+|---|---|---|
+| Team, per match and per half | Flashscore team statistics feed (`df_st_1_<eventId>`, stat id 20, label "Goal kicks") | Available. Present in 23 of 24 Flashscore-wired competitions on a recent match. |
+| Match total | Home plus away from the same feed | Derivable. The halves sum to the match figure (14 = 7 + 7, 7 = 4 + 3 in the recorded match). |
+| Player | Flashscore player feed (104 stat types), ESPN (stats and commentary), local FBref export (goalkeeper columns are shot stopping only) | Not available anywhere checked. |
+
+**Coverage by competition** (one recent finished match each). Present: Premier League, La Liga, Serie A, Bundesliga,
+Ligue 1, Eredivisie, Primeira Liga, Belgian Pro League, Turkish Super Lig, Scottish Premiership, Austrian Bundesliga,
+Swiss Super League, Brazilian Serie A, Argentine Liga Profesional, MLS, Liga MX, Saudi Pro League, J1 League,
+Chinese Super League, Champions League, Europa League, Conference League, Nations League. Absent in the sampled
+match: K League 1 (throw-ins present).
+
+**History is the constraint.** Goal kicks appear from the start of the 2026/27 season. Every sampled Premier League
+match from 2026-08-21 (the first matchday) onward has them, and none of 10 sampled 2025/26 matches (2025-08 to
+2026-05) do. Samples from 2021 to early 2026 show none either. Roughly four months of data exist today, so
+historical hit rates and backtests for goal-kick markets are thin until more matches accumulate, and the first
+backtests can only cover this season.
+
+**Throw-ins** come from the same feed (stat id 18) and are present from 2023 in the samples (absent in the 2021 and
+2022 samples), which helps the F07 throw-in markets.
+
+**No independent check on goal kicks.** ESPN has no goal-kick statistic or commentary event, so the counts cannot
+be cross-checked. For the same match ESPN agrees with Flashscore on corners (5 and 12), fouls (14 and 9), saves
+(5 and 5) and yellow cards (4 and 3). The Flashscore team and player feeds also agree on yellow cards (7).
+
+**Implications for F05**
+- Team goal kicks and total match goal kicks are feasible from 2026/27 onward. Player goal kicks stay unavailable,
+  as the brief requires, because no provider gives verified per-event attribution.
+- A missing label must stay NULL (unknown), not zero. K League 1 shows the label can be absent while other labels
+  are present, and the whole feed is absent before 2026/27.
+- Capture needs a column for goal kicks and throw-ins in `football_match_team_stats` (a migration draft for the
+  platform workstream to number) and a parser change; the recorded payload and `test/football-team-stats-goal-kicks.test.js`
+  are the starting point.
+- The team feed omits the "Red cards" label when there were none (ESPN lists `redCards=0` for the same match), which
+  is evidence for finding 7's default, from one match.
 
 ## Changed files
 
@@ -109,6 +142,8 @@ Player markets stay unavailable until a provider verifies per-event attribution.
 - `test/football-coverage-audit.test.js` (new)
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
 - `docs/football/workstream-progress.md` (new)
+- `test/fixtures/flashscore-team-stats-goal-kicks.json` (new, recorded feed)
+- `test/football-team-stats-goal-kicks.test.js` (new)
 
 ## Migration requirements
 
@@ -120,13 +155,11 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
   The existing `COMPETITIONS` map in `football-normalize.js` is the football-side registry today and would be
   superseded.
 - Platform: the `football_competitions.kind` CHECK allows only league, cup, international. The targets fit it.
-- Provider probes for the missing competitions and the Flashscore team-statistics feed (goal kicks) still need
-  outbound requests. One Flashscore player payload was fetched on 2026-12-18 with approval; further probes need a
-  go-ahead and must avoid paid providers.
+- Provider probes for the missing competitions (F02) still need outbound requests. The goal-kick probe is done (above), using about 70 requests to public Flashscore and ESPN endpoints with approval. Further probes need a go-ahead and must avoid paid providers.
 
 ## Next
 
 1. Run the data repair on the live database, after a backup, outside the import window.
 2. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
-3. Goal-kick provider probe, including the Flashscore team statistics feed.
+3. F05 build: parser and a migration draft for goal kicks and throw-ins in `football_match_team_stats`, then daily capture.
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
