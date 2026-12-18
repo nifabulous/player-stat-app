@@ -66,8 +66,45 @@ const TOP_DOMESTIC_COMPETITIONS = Object.freeze([
   {key: 'swiss-super-league', label: 'Swiss Super League', season: '2026/27', path: '/football/switzerland/super-league/results/', countryId: 182, tournamentId: 'KAjTCI1l'},
 ]);
 
+// Competitions found by the F02 coverage work. Each page, tournament id and season was confirmed against Flashscore on
+// 2026-12-18 (page title, a finished match with player lines and team statistics), but none has been imported. They
+// are selectable by name and deliberately left out of DEFAULT_COMPETITION_KEYS, so the scheduled refresh and import do
+// not start fetching them until each has had a reviewed first import. Calendar-year and next-season pages (Copa
+// Libertadores and Sudamericana 2027, Euro 2028) have no results yet; pass --season to import an earlier edition.
+// Assumptions not provable from the page: the Greek page shows no season text (its feed carries the 2026/27 season id),
+// and Flashscore titles the current top-tier AFC competition "AFC Champions League".
+const OPT_IN_COMPETITIONS = Object.freeze([
+  {key: 'efl-championship', label: 'EFL Championship', season: '2026/27', path: '/football/england/championship/results/', countryId: 198, tournamentId: '2DSCa5fE'},
+  {key: '2-bundesliga', label: '2. Bundesliga', season: '2026/27', path: '/football/germany/2-bundesliga/results/', countryId: 81, tournamentId: 'tKH71vSe'},
+  {key: 'la-liga-2', label: 'La Liga 2', season: '2026/27', path: '/football/spain/laliga2/results/', countryId: 176, tournamentId: 'vZiPmPJi'},
+  {key: 'serie-b', label: 'Serie B', season: '2026/27', path: '/football/italy/serie-b/results/', countryId: 98, tournamentId: '6oug4RRc'},
+  {key: 'ligue-2', label: 'Ligue 2', season: '2026/27', path: '/football/france/ligue-2/results/', countryId: 77, tournamentId: 'Y35Jer59'},
+  {key: 'danish-superliga', label: 'Danish Superliga', season: '2026/27', path: '/football/denmark/superliga/results/', countryId: 63, tournamentId: 'O6W7GIaF'},
+  {key: 'greek-super-league', label: 'Greek Super League', season: '2026/27', path: '/football/greece/super-league/results/', countryId: 83, tournamentId: 'd2pwJFHI'},
+  {key: 'norwegian-eliteserien', label: 'Norwegian Eliteserien', season: '2026', path: '/football/norway/eliteserien/results/', countryId: 145, tournamentId: 'GOvB22xg'},
+  {key: 'allsvenskan', label: 'Allsvenskan', season: '2026', path: '/football/sweden/allsvenskan/results/', countryId: 181, tournamentId: 'nXxWpLmT'},
+  {key: 'polish-ekstraklasa', label: 'Polish Ekstraklasa', season: '2026/27', path: '/football/poland/ekstraklasa/results/', countryId: 154, tournamentId: 'lrMHUHDc'},
+  {key: 'copa-libertadores', label: 'Copa Libertadores', season: '2027', path: '/football/south-america/copa-libertadores/results/', countryId: 3, tournamentId: 'zmKRcPKu'},
+  {key: 'copa-sudamericana', label: 'Copa Sudamericana', season: '2027', path: '/football/south-america/copa-sudamericana/results/', countryId: 3, tournamentId: 'EwJVdqzn'},
+  {key: 'afc-champions-league-elite', label: 'AFC Champions League Elite', season: '2026/27', path: '/football/asia/afc-champions-league/results/', countryId: 5, tournamentId: 'ddxzWOqT'},
+  {key: 'caf-champions-league', label: 'CAF Champions League', season: '2026/27', path: '/football/africa/caf-champions-league/results/', countryId: 1, tournamentId: 'EcZwBi3N'},
+  {key: 'fifa-club-world-cup', label: 'FIFA Club World Cup', season: '2025', path: '/football/world/fifa-club-world-cup/results/', countryId: 8, tournamentId: 'YoSkIXsp'},
+  {key: 'fa-cup', label: 'FA Cup', season: '2026/27', path: '/football/england/fa-cup/results/', countryId: 198, tournamentId: 'lYQtaqPQ'},
+  {key: 'efl-cup', label: 'EFL Cup', season: '2026/27', path: '/football/england/efl-cup/results/', countryId: 198, tournamentId: 'OMT80ou8'},
+  {key: 'copa-del-rey', label: 'Copa del Rey', season: '2026/27', path: '/football/spain/copa-del-rey/results/', countryId: 176, tournamentId: 'lnb8EJRp'},
+  {key: 'coppa-italia', label: 'Coppa Italia', season: '2026/27', path: '/football/italy/coppa-italia/results/', countryId: 98, tournamentId: 'bLyo6mco'},
+  {key: 'dfb-pokal', label: 'DFB-Pokal', season: '2026/27', path: '/football/germany/dfb-pokal/results/', countryId: 81, tournamentId: 'MNEDyOlF'},
+  {key: 'coupe-de-france', label: 'Coupe de France', season: '2026/27', path: '/football/france/coupe-de-france/results/', countryId: 77, tournamentId: 'AaHxMIcd'},
+  {key: 'uefa-euro', label: 'UEFA Euro', season: '2028', path: '/football/europe/euro/results/', countryId: 6, tournamentId: 'KQMVOQ0g'},
+  {key: 'fifa-world-cup', label: 'FIFA World Cup', season: '2026', path: '/football/world/world-cup/results/', countryId: 8, tournamentId: 'lvUBR5F8'},
+  {key: 'africa-cup-of-nations', label: 'African Cup of Nations', season: '2027', path: '/football/africa/africa-cup-of-nations/results/', countryId: 1, tournamentId: '8bP2bXmH'},
+  {key: 'copa-america', label: 'Copa America', season: '2024', path: '/football/south-america/copa-america/results/', countryId: 3, tournamentId: '02x8YFgF'}
+]);
+
+const DEFAULT_COMPETITION_KEYS = Object.freeze([...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => config.key));
+
 const COMPETITIONS = Object.freeze(Object.fromEntries(
-  [...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => [config.key, config]),
+  [...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS, ...OPT_IN_COMPETITIONS].map(config => [config.key, config]),
 ));
 
 const STAT_TYPES = Object.freeze({
@@ -512,6 +549,8 @@ module.exports = {
   COMPETITIONS,
   INTERNATIONAL_COMPETITIONS,
   TOP_DOMESTIC_COMPETITIONS,
+  OPT_IN_COMPETITIONS,
+  DEFAULT_COMPETITION_KEYS,
   buildFlashscoreSeasonPath,
   FEED_HOST,
   GRAPHQL_HOST,

@@ -10,7 +10,7 @@ const zlib = require('node:zlib');
 const readline = require('node:readline');
 const {openDb} = require('./db');
 const {importSourceSeason} = require('./football-import');
-const {COMPETITIONS, normalizeSeason, normalizeText, competitionId: lookupCompetitionId} = require('./football-normalize');
+const {COMPETITIONS, ESTABLISHED_COMPETITION_IDS, normalizeSeason, normalizeText, competitionId: lookupCompetitionId} = require('./football-normalize');
 const {loadDotEnv} = require('./env');
 
 const DEFAULT_DIR = path.join(__dirname, '..', 'data', 'transfermarkt');
@@ -130,7 +130,9 @@ function canonicalCompetition(row) {
   }
   const name = String(row.name || '').trim();
   const normalizedName = normalizeText(name);
-  const match = Object.values(COMPETITIONS).find(meta => [meta.name, ...meta.aliases].some(value => normalizeText(value) === normalizedName || normalizeText(value).replace(/ /g, '-') === name.toLowerCase()));
+  // Only competitions registered before the P1 targets: a Transfermarkt cup or lower-division row must not start importing
+  // just because the registry grew.
+  const match = Object.entries(COMPETITIONS).filter(([id]) => ESTABLISHED_COMPETITION_IDS.has(id)).map(([, meta]) => meta).find(meta => [meta.name, ...meta.aliases].some(value => normalizeText(value) === normalizedName || normalizeText(value).replace(/ /g, '-') === name.toLowerCase()));
   return match?.name || null;
 }
 

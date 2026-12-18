@@ -66,25 +66,67 @@ The repair ran with nothing skipped. It was applied to the live database on 2026
 
 ## F02 coverage assessment
 
-`server/football/competition-targets.js` lists the 49 P1 targets. `server/football/coverage-audit.js` compares them
-with the existing registry, the Flashscore config and the football-data.co.uk code map. "Wired" means a provider config
-names the competition. It does not mean data was imported or verified.
+`server/football/competition-targets.js` lists the 49 P1 targets and `server/football/coverage-audit.js` compares them
+with the registry, the Flashscore config and the football-data.co.uk code map. "Wired" means a provider config names
+the competition. It does not mean data was imported or verified.
 
-| Group | Targets | Registered today | Named by a provider config |
+| Group | Targets | Registered | Named by a provider config |
 |---|---:|---:|---:|
-| Domestic leagues | 30 | 20 | 20 |
-| Continental and international | 13 | 8 | 4 |
-| Domestic cups | 6 | 0 | 0 |
-| Total | 49 | 28 | 24 |
+| Domestic leagues | 30 | 30 | 30 |
+| Continental and international | 13 | 13 | 13 |
+| Domestic cups | 6 | 6 | 6 |
+| Total | 49 | 49 | 49 |
 
-Not registered at all (21): EFL Championship, 2. Bundesliga, La Liga 2, Serie B, Ligue 2, Danish Superliga,
-Greek Super League, Norwegian Eliteserien, Allsvenskan, Polish Ekstraklasa, Copa Libertadores, Copa Sudamericana,
-AFC Champions League Elite, CAF Champions League, FIFA Club World Cup and all six domestic cups.
+The football registry (`football-normalize.js`) now registers every target, and the 25 Flashscore configs that were
+missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
+(`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
+cover exactly the 24 competitions they covered before. Each should get a reviewed first import, with team linking
+checked, before it is moved into the defaults. `server/import-transfermarkt.js` also keeps its previous scope.
 
-Registered but no provider config: UEFA Euro, FIFA World Cup, African Cup of Nations, Copa America.
+**What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
+page title, the tournament and country ids and season the page exposes, one finished match's player statistics
+(GraphQL) and its team statistics feed. Nothing was imported.
 
-Flashscore tournament ids and football-data.co.uk codes for the missing competitions have not been looked up.
-They must come from the provider, not from memory.
+| Competition | Season | Finished matches on first results page | Span of that page | Player statistics (one match) | Team stats | Goal kicks |
+|---|---|---:|---|---|---|---|
+| EFL Championship | 2026/2027 | 120 | 2026-10-24 to 2026-12-18 | 29 lines, 22 stat fields | yes | yes |
+| 2. Bundesliga | 2026/2027 | 104 | 2026-09-06 to 2026-12-18 | 32 lines, 22 stat fields | yes | yes |
+| La Liga 2 | 2026/2027 | 107 | 2026-10-11 to 2026-12-14 | 32 lines, 22 stat fields | yes | yes |
+| Serie B | 2026/2027 | 104 | 2026-10-18 to 2026-12-18 | 31 lines, 22 stat fields | yes | yes |
+| Ligue 2 | 2026/2027 | 108 | 2026-08-28 to 2026-12-14 | 29 lines, 22 stat fields | yes | yes |
+| Danish Superliga | 2026/2027 | 102 | 2026-07-24 to 2026-12-07 | 32 lines, 22 stat fields | yes | yes |
+| Greek Super League | 2026/2027 | 97 | 2026-08-22 to 2026-12-16 | 32 lines, 22 stat fields | yes | yes |
+| Norwegian Eliteserien | 2026 | 110 | 2026-08-16 to 2026-12-17 | 30 lines, 22 stat fields | yes | yes |
+| Allsvenskan | 2026 | 107 | 2026-08-23 to 2026-12-06 | 32 lines, 22 stat fields | yes | yes |
+| Polish Ekstraklasa | 2026/2027 | 104 | 2026-09-11 to 2026-12-17 | 31 lines, 22 stat fields | yes | yes |
+| Copa Libertadores | 2027 | 0 | none yet | no finished match to sample | no finished match to sample | n/a |
+| Copa Sudamericana | 2027 | 0 | none yet | no finished match to sample | no finished match to sample | n/a |
+| AFC Champions League Elite | 2026/2027 | 99 | 2026-08-11 to 2026-12-08 | 32 lines, 22 stat fields | yes | yes |
+| CAF Champions League | 2026/2027 | 108 | 2026-09-04 to 2026-12-18 | 31 lines, 22 stat fields | yes | yes |
+| FIFA Club World Cup | 2025 | 64 | 2025-06-01 to 2025-07-13 | 30 lines, 22 stat fields | yes | no |
+| FA Cup | 2026/2027 | 108 | 2026-10-06 to 2026-12-07 | 32 lines, 22 stat fields | yes | yes |
+| EFL Cup | 2026/2027 | 88 | 2026-08-01 to 2026-12-17 | 32 lines, 22 stat fields | yes | yes |
+| Copa del Rey | 2026/2027 | 107 | 2026-10-04 to 2026-12-17 | 32 lines, 22 stat fields | yes | yes |
+| Coppa Italia | 2026/2027 | 33 | 2026-08-08 to 2026-12-16 | 32 lines, 22 stat fields | yes | yes |
+| DFB-Pokal | 2026/2027 | 56 | 2026-08-21 to 2026-12-02 | 32 lines, 22 stat fields | yes | yes |
+| Coupe de France | 2026/2027 | 143 | 2026-11-13 to 2026-12-18 | 29 lines, 22 stat fields | yes | yes |
+| UEFA Euro | 2028 | 0 | none yet | no finished match to sample | no finished match to sample | n/a |
+| FIFA World Cup | 2026 | 103 | 2026-06-12 to 2026-07-19 | 34 lines, 22 stat fields | yes | yes |
+| African Cup of Nations | 2027 | 105 | 2026-03-27 to 2026-11-17 | 31 lines, 22 stat fields | yes | yes |
+| Copa America | 2024 | 32 | 2024-06-21 to 2024-07-15 | not available on the sampled match (HTTP 404) | yes | no |
+
+What this supports and what it does not:
+- Every page is the intended competition by title, and every one with a finished match has full player lines (22 stat
+  fields populated) and team statistics. Coverage was sampled on one match each, not across a season.
+- Copa Libertadores, Copa Sudamericana and Euro have no results on the page Flashscore shows as current (editions 2027
+  and 2028); import an earlier edition with `--season`. Copa America's current page is the 2024 edition, and the one
+  sampled match had no player statistics (HTTP 404), so its player coverage is unverified. Goal kicks exist from the
+  2026/27 season only (see F05), so older editions have none.
+- Flashscore titles the top-tier AFC competition "AFC Champions League"; it is mapped to AFC Champions League Elite on
+  that basis. The Greek page shows no season text; its feed carries the same season id as the other 2026/27 leagues.
+- Domestic cups include lower-division clubs the database does not know, so a first import will hold matches until
+  those teams are linked. That is the expected review step, not a defect.
+- football-data.co.uk codes for the new leagues have not been looked up. They must come from the provider.
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
@@ -198,6 +240,10 @@ fixture being forecast or any match that kicked off after it.
 - `test/football-match-linking.test.js` (kickoff fixture now ISO)
 - `server/football/competition-targets.js` (new)
 - `server/football/coverage-audit.js` (new)
+- `server/football-normalize.js` (registry built from the P1 targets, `ESTABLISHED_COMPETITION_IDS`)
+- `server/providers/flashscore-football.js` (25 opt-in competition configs, `DEFAULT_COMPETITION_KEYS`)
+- `server/refresh-flashscore-football.js`, `server/import-flashscore-football.js`, `server/import-transfermarkt.js` (defaults and scope unchanged)
+- `test/football-competition-registry.test.js` (new)
 - `test/football-integrity.test.js` (new)
 - `test/football-coverage-audit.test.js` (new)
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
@@ -222,7 +268,7 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 ## Next
 
-1. Run the data repair on the live database, after a backup, outside the import window.
-2. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
+1. The F01 data repair was applied to the live database on 2026-12-18 (see the runbook above); no further repair is pending.
+2. F02: a reviewed first import per new competition (team linking, held matches), then move it into the scheduled defaults. Look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.

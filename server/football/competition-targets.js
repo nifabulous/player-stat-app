@@ -14,6 +14,8 @@ const international = (key, name, format, aliases = []) =>
 const cup = (key, name, country, aliases = []) =>
   ({key, name, country, kind: 'cup', group: 'domestic-cup', tier: null, format: 'split', aliases});
 
+// Aliases are matched exactly, so an alias shared by several countries ("Championship", "Superliga", "League Cup")
+// is left out; the full name is the key.
 const P1_FOOTBALL_TARGETS = Object.freeze([
   league('premier-league', 'Premier League', 'England', 'split'),
   league('la-liga', 'La Liga', 'Spain', 'split', ['LaLiga']),
@@ -25,14 +27,14 @@ const P1_FOOTBALL_TARGETS = Object.freeze([
   league('belgian-pro-league', 'Belgian Pro League', 'Belgium', 'split'),
   league('turkish-super-lig', 'Turkish Super Lig', 'Turkey', 'split', ['Super Lig']),
   league('scottish-premiership', 'Scottish Premiership', 'Scotland', 'split'),
-  league('efl-championship', 'EFL Championship', 'England', 'split', ['Championship'], 2),
+  league('efl-championship', 'EFL Championship', 'England', 'split', [], 2),
   league('2-bundesliga', '2. Bundesliga', 'Germany', 'split', ['Bundesliga 2'], 2),
-  league('la-liga-2', 'La Liga 2', 'Spain', 'split', ['LaLiga 2', 'Segunda Division'], 2),
+  league('la-liga-2', 'La Liga 2', 'Spain', 'split', ['LaLiga 2', 'LaLiga2'], 2),
   league('serie-b', 'Serie B', 'Italy', 'split', [], 2),
   league('ligue-2', 'Ligue 2', 'France', 'split', [], 2),
   league('austrian-bundesliga', 'Austrian Bundesliga', 'Austria', 'split'),
   league('swiss-super-league', 'Swiss Super League', 'Switzerland', 'split'),
-  league('danish-superliga', 'Danish Superliga', 'Denmark', 'split', ['Superliga']),
+  league('danish-superliga', 'Danish Superliga', 'Denmark', 'split'),
   league('greek-super-league', 'Greek Super League', 'Greece', 'split', ['Super League Greece']),
   league('norwegian-eliteserien', 'Norwegian Eliteserien', 'Norway', 'calendar', ['Eliteserien']),
   league('brazilian-serie-a', 'Brazilian Serie A', 'Brazil', 'calendar', ['Brasileirao']),
@@ -62,11 +64,11 @@ const P1_FOOTBALL_TARGETS = Object.freeze([
   continental('fifa-club-world-cup', 'FIFA Club World Cup', 'calendar', ['Club World Cup']),
 
   cup('fa-cup', 'FA Cup', 'England'),
-  cup('efl-cup', 'EFL Cup', 'England', ['Carabao Cup', 'League Cup']),
+  cup('efl-cup', 'EFL Cup', 'England', ['Carabao Cup']),
   cup('copa-del-rey', 'Copa del Rey', 'Spain'),
-  cup('coppa-italia', 'Coppa Italia', 'Italy'),
-  cup('dfb-pokal', 'DFB-Pokal', 'Germany'),
-  cup('coupe-de-france', 'Coupe de France', 'France'),
+  cup('coppa-italia', 'Coppa Italia', 'Italy', ['Italian Cup']),
+  cup('dfb-pokal', 'DFB-Pokal', 'Germany', ['DFB Cup']),
+  cup('coupe-de-france', 'Coupe de France', 'France', ['French Cup']),
 ]);
 
 module.exports = {P1_FOOTBALL_TARGETS};

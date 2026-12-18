@@ -5,11 +5,11 @@ const path = require('node:path');
 const {openDb} = require('./db');
 const {importSourceSeason} = require('./football-import');
 const {canonicalFlashscoreInput, readFlashscoreExistingMatches} = require('./football-source-adapters');
-const {COMPETITIONS, fetchFlashscoreFootballCompetition} = require('./providers/flashscore-football');
+const {COMPETITIONS, DEFAULT_COMPETITION_KEYS, fetchFlashscoreFootballCompetition} = require('./providers/flashscore-football');
 const {loadDotEnv} = require('./env');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
-const DEFAULT_COMPETITIONS = Object.keys(COMPETITIONS);
+const DEFAULT_COMPETITIONS = DEFAULT_COMPETITION_KEYS;
 
 function parseArgs(argv = []) {
   const args = [...argv];
