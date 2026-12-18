@@ -7,6 +7,7 @@ const {getSelectionDecisionHistory} = require('../agent-selection-history');
 const {getStrategyReport} = require('./strategy-research');
 const {getModelImprovementReport} = require('./model-improvement');
 const {getTicketAnalysisReport} = require('./ticket-analysis');
+const {getDailyBriefingReport} = require('./daily-briefing');
 const {listInjuryReports} = require('../injury-reports');
 const {listUnifiedEdges} = require('../edges-workbench');
 
@@ -28,6 +29,7 @@ function num(value, decimals = 2) {
 
 function classifyQuestion(question) {
   const q = String(question || '').toLowerCase();
+  if (/\b(briefings?|daily summary|daily report|morning brief|today'?s brief)\b/.test(q)) return 'daily-briefing';
   if (/\b(tickets?|sgms?|same[- ]game[- ]multis?|parlays?|combos?|betslips?)\b/.test(q)) return 'ticket-analysis';
   if (/\b(edges?|winning path|props?|best plays?|picks?|ev)\b/.test(q)) return 'edges';
   if (/\b(injur\w*|questionable|out|doubtful|rotation|lineup)\b/.test(q)) return 'injuries';
@@ -122,6 +124,19 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
   const intent = classifyQuestion(cleanQuestion);
   const citations = [];
   const player = findMatchingPlayer(db, cleanQuestion, sport);
+
+  if (intent === 'daily-briefing') {
+    if (sport !== 'basketball') {
+      return {sport, season, question: cleanQuestion, intent, answer: 'Daily intelligence briefing currently supports basketball only.', citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+    }
+    const br = getDailyBriefingReport(db, {sport, season});
+    citations.push({type: 'report', label: 'Daily briefing', id: br.runId || 'live-preview', detail: br.source});
+    const lines = [`Daily briefing (${br.source}, ${br.date}): ${br.headline}`];
+    for (const item of (br.actionItems || []).slice(0, 4)) {
+      lines.push(`* [${item.priority}] ${item.category}: ${item.summary}`);
+    }
+    return {sport, season, question: cleanQuestion, intent, answer: lines.join('\n'), citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
+  }
 
   if (intent === 'ticket-analysis') {
     if (sport !== 'basketball') {

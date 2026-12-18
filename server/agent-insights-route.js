@@ -7,6 +7,7 @@ const {ALLOWED_CODES, getPostGameIntelligence} = require('./agent-postgame-repor
 const {getStrategyReport} = require('./agents/strategy-research');
 const {getModelImprovementReport} = require('./agents/model-improvement');
 const {analyzeTicket, getTicketAnalysisReport} = require('./agents/ticket-analysis');
+const {getDailyBriefingReport, runDailyBriefingAgent} = require('./agents/daily-briefing');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
@@ -59,6 +60,44 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     }
     if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET or POST for /api/agents/ticket-analysis'});
   }
+  if (url.pathname === '/api/agents/briefing') {
+    if (req?.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (error) { return send(400, {error: error.message}); }
+      const reqSport = body?.sport || url.searchParams.get('sport') || 'basketball';
+      if (reqSport !== 'basketball') return send(400, {error: 'daily briefing currently supports basketball only'});
+      const reqSeason = body?.season || url.searchParams.get('season') || '2026/27';
+      if (!/^\d{4}\/\d{2}$/.test(reqSeason)) return send(400, {error: 'season must be YYYY/YY'});
+      if (body?.minSample !== undefined) {
+        if (body.minSample === null || typeof body.minSample === 'boolean' || !Number.isInteger(Number(body.minSample)) || Number(body.minSample) < 10 || Number(body.minSample) > 100) {
+          return send(400, {error: 'minSample must be between 10 and 100'});
+        }
+      }
+      if (body?.minEdge !== undefined) {
+        if (body.minEdge === null || typeof body.minEdge === 'boolean' || !Number.isFinite(Number(body.minEdge)) || Number(body.minEdge) < 0 || Number(body.minEdge) > 0.5) {
+          return send(400, {error: 'minEdge must be between 0 and 0.5'});
+        }
+      }
+      if (body?.now !== undefined && body?.now !== null) {
+        const parsedNowMs = Date.parse(body.now);
+        if (!Number.isFinite(parsedNowMs)) return send(400, {error: 'now must be a valid timestamp'});
+        if (parsedNowMs > Date.now()) return send(400, {error: 'now cannot be in the future'});
+      }
+      try {
+        return send(200, runDailyBriefingAgent(db, {
+          sport: reqSport,
+          season: reqSeason,
+          minSample: body?.minSample,
+          minEdge: body?.minEdge,
+          ...(body?.now ? {now: body.now} : {}),
+        }));
+      } catch (error) {
+        return send(400, {error: error.message});
+      }
+    }
+    if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET or POST for /api/agents/briefing'});
+  }
   const sport = url.searchParams.get('sport') || 'basketball';
   if (sport !== 'basketball') return send(400, {error: 'agent insights currently support basketball only'});
   if (url.pathname === '/api/agents/selection-history') {
@@ -99,6 +138,20 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
       return send(400, {error: 'minEdge must be between 0 and 0.5'});
     }
     return send(200, getTicketAnalysisReport(db, {sport, season, minEdge: minEdgeText === null ? undefined : Number(minEdgeText)}));
+  }
+  if (url.pathname === '/api/agents/briefing') {
+    const minSampleText = url.searchParams.get('minSample') || '15';
+    if (!/^\d+$/.test(minSampleText) || Number(minSampleText) < 10 || Number(minSampleText) > 100) return send(400, {error: 'minSample must be between 10 and 100'});
+    const minEdgeText = url.searchParams.get('minEdge');
+    if (minEdgeText !== null && (minEdgeText.trim() === '' || !Number.isFinite(Number(minEdgeText)) || Number(minEdgeText) < 0 || Number(minEdgeText) > 0.5)) {
+      return send(400, {error: 'minEdge must be between 0 and 0.5'});
+    }
+    return send(200, getDailyBriefingReport(db, {
+      sport,
+      season,
+      minSample: Number(minSampleText),
+      minEdge: minEdgeText === null ? undefined : Number(minEdgeText),
+    }));
   }
   const limitText = url.searchParams.get('limit') || '100';
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(400, {error: 'limit must be between 1 and 500'});
