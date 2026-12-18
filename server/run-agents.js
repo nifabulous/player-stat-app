@@ -20,18 +20,19 @@ const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
-function latestRunId(db, season) {
-  return db.prepare("SELECT id FROM prediction_runs WHERE sport = 'basketball' AND season = ? ORDER BY generated_at DESC, id DESC LIMIT 1").get(season)?.id || null;
+function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
+  return db.prepare('SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND generated_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1')
+    .get(sport, season, now)?.id || null;
 }
 
 function runOne(db, name, options) {
-  const {sport, season, now, gameId, runId, horizonHours, minSample, minEdge, question} = options;
+  const {sport, season, now, gameId, runId, horizonHours, minSample, question} = options;
   if (name === 'integrity') return runDataIntegrityAgent(db, {sport, season, runId, now});
   if (name === 'research') return runNBAResearchAgent(db, {sport, season, gameId, now, horizonHours});
   if (name === 'minutes') return runPlayingMinutesAgent(db, {sport, season, gameId, now, horizonHours});
   if (name === 'analyst') return runPredictionAnalyst(db, {sport, season, gameId, now, horizonHours});
   if (name === 'critic') return runPredictionCritic(db, {sport, season, gameId, now, horizonHours});
-  if (name === 'postgame') return runPostGameAnalyst(db, {sport, season, runId: runId || latestRunId(db, season), gameId, now});
+  if (name === 'postgame') return runPostGameAnalyst(db, {sport, season, runId: runId || latestRunId(db, {sport, season, now}), gameId, now});
   if (name === 'market') return runMarketIntelligenceAgent(db, {sport, season, gameId, now, horizonHours});
   if (name === 'head') return runHeadAnalyst(db, {sport, season, now, horizonHours});
   if (name === 'strategy') return runStrategyResearch(db, {sport, season, minSample, now});
@@ -46,17 +47,17 @@ function runOne(db, name, options) {
 }
 
 function runAgents(db, {agent = 'all', sport = 'basketball', season = '2026/27', now = new Date().toISOString(), gameId = null, runId = null,
-  horizonHours = 24, minSample = 15, minEdge = 0.05, question = null} = {}) {
+  horizonHours = 24, minSample = 15, question = null} = {}) {
   const names = agent === 'all' ? AGENT_NAMES.filter(name => name !== 'conversational') : [agent];
   if (agent !== 'all' && !AGENT_NAMES.includes(agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
   return names.map(name => {
-    try { return {agent: name, status: 'succeeded', result: runOne(db, name, {sport, season, now, gameId, runId, horizonHours, minSample, minEdge, question})}; }
+    try { return {agent: name, status: 'succeeded', result: runOne(db, name, {sport, season, now, gameId, runId, horizonHours, minSample, question})}; }
     catch (error) { return {agent: name, status: 'failed', error: error.message}; }
   });
 }
 
 function parseArgs(argv = []) {
-  const args = {agent: 'all', season: null, gameId: null, runId: null, horizonHours: 24, minSample: 15, minEdge: 0.05, question: null};
+  const args = {agent: 'all', season: null, gameId: null, runId: null, horizonHours: 24, minSample: 15, question: null};
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--agent') args.agent = argv[++i];
     else if (argv[i] === '--season') args.season = argv[++i];
@@ -64,7 +65,6 @@ function parseArgs(argv = []) {
     else if (argv[i] === '--run-id') args.runId = argv[++i];
     else if (argv[i] === '--hours') args.horizonHours = Number(argv[++i]);
     else if (argv[i] === '--min-sample') args.minSample = Number(argv[++i]);
-    else if (argv[i] === '--min-edge') args.minEdge = Number(argv[++i]);
     else if (argv[i] === '--question') args.question = argv[++i];
     else throw new Error(`unknown argument: ${argv[i]}`);
   }
@@ -86,4 +86,4 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) { loadDotEnv(path.join(__dirname, '..', '.env')); try { process.exitCode = main(); } catch (error) { process.stderr.write(`Agent run failed: ${error.message}\n`); process.exitCode = 2; } }
 
-module.exports = {AGENT_NAMES, main, parseArgs, runAgents, runOne};
+module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne};

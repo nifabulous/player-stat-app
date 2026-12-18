@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {AGENT_NAMES, parseArgs, runAgents} = require('../server/run-agents');
+const {AGENT_NAMES, latestRunId, parseArgs, runAgents} = require('../server/run-agents');
 
 test('agent control command exposes every runnable agent and validates horizons', () => {
   assert.ok(AGENT_NAMES.includes('head'));
@@ -19,5 +19,15 @@ test('agent control command can trigger the full set without throwing on an empt
   assert.equal(results.length, AGENT_NAMES.length - 1);
   assert.equal(results.some(result => result.agent === 'head'), true);
   assert.equal(results.every(result => ['succeeded', 'failed'].includes(result.status)), true);
+  db.close();
+});
+
+test('postgame run selection respects sport and cutoff', () => {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('old-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('future-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-19T00:00:00Z', '2026-12-19T00:00:00Z', 'succeeded', '{}');
+  assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
   db.close();
 });
