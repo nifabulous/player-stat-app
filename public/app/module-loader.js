@@ -11,7 +11,7 @@
     prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']),
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
     match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
-    insights: Object.freeze(['/app/ai-insights.js']),
+    insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js']),
   });
   const VIEW_MODULE = Object.freeze({
     history: 'history',

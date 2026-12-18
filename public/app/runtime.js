@@ -146,6 +146,10 @@ function renderAll({syncUrl = true} = {}){
       const staleEff = state.aiEffectiveness.season !== targetSeason;
       if (staleEff || (!state.aiEffectiveness.loading && !state.aiEffectiveness.data && !state.aiEffectiveness.error)) void loadAiEffectiveness();
     }
+    if (state.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') {
+      const stalePg = state.aiPostGame.season !== targetSeason;
+      if (stalePg || (!state.aiPostGame.loading && !state.aiPostGame.data && !state.aiPostGame.error)) void loadAiPostGame();
+    }
   }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();

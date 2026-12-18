@@ -5,7 +5,7 @@ const SPORTS = new Set(['football', 'basketball']);
 const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'minutes', 'points', 'rebounds', 'assists', 'threes', 'pra', 'confidence']);
 // Shared classic-script scope: keep this name distinct from index.html's PREDICTION_SECTIONS.
 const PREDICTION_SECTION_IDS = new Set(['today', 'forecasts', 'accuracy', 'health', 'streaks']);
-const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance']);
+const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance', 'postgame']);
 const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);

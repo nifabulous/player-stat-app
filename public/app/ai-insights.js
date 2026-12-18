@@ -368,6 +368,13 @@ function renderAiInsights(){
     el.innerHTML = '<div class="empty">AI Insights currently support basketball only. Switch to Basketball to view agent execution health, research, and decisions.</div>';
     return;
   }
+  const section = state.insightsSection || 'overview';
+  if (section === 'postgame') {
+    const pgReq = state.aiPostGame || {};
+    const pgNotice = pgReq.loading && pgReq.data ? '<p class="note">Refreshing post-game intelligence…</p>' : pgReq.error && pgReq.data ? `<p class="note">Could not refresh post-game intelligence: ${esc(pgReq.error)}.</p>` : '';
+    el.innerHTML = pgNotice + (typeof renderPostGameSection === 'function' ? renderPostGameSection() : '<div class="empty">Post-game module not loaded.</div>');
+    return;
+  }
   const req = state.aiInsights;
   if (req.loading && !req.data) { el.innerHTML = '<div class="empty">Loading AI Insights…</div>'; return; }
   if (req.error && !req.data) {
@@ -376,7 +383,6 @@ function renderAiInsights(){
   }
   const data = req.data;
   if (!data) { el.innerHTML = '<div class="empty">Open this tab to load AI Insights.</div>'; return; }
-  const section = state.insightsSection || 'overview';
   const effReq = section === 'performance' ? state.aiEffectiveness : null;
   let notice = '';
   if (req.loading || effReq?.loading) notice = '<p class="note">Refreshing AI Insights…</p>';
@@ -509,10 +515,15 @@ function handleAiInsightsAction(d){
     state.insightsSection = d.insightsSection;
     renderAiInsights();
     if (d.insightsSection === 'performance') void loadAiEffectiveness();
+    if (d.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') void loadAiPostGame();
     syncViewUrl({mode:'push'});
     return true;
   }
   if (d.insightsRetry !== undefined) {
+    if (state.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') {
+      void loadAiPostGame({force:true});
+      return true;
+    }
     void loadAiInsights({force:true});
     if (state.insightsSection === 'performance') void loadAiEffectiveness({force:true});
     return true;
@@ -520,6 +531,12 @@ function handleAiInsightsAction(d){
   if (d.insightsFilter !== undefined) {
     state.insightsSelectionFilter = d.insightsFilter;
     renderAiInsights();
+    return true;
+  }
+  if (d.insightsPgCode !== undefined) {
+    state.insightsPostGameCode = d.insightsPgCode;
+    if (typeof loadAiPostGame === 'function') void loadAiPostGame();
+    else renderAiInsights();
     return true;
   }
   if (d.insightsSelection !== undefined) {
