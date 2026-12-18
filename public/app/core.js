@@ -486,10 +486,29 @@ const state = {
   aiAnalystAbortController:null,
 };
 
-window.PSLSetCompetitionScope = (competition, season) => {
+window.PSLSetCompetitionScope = async (competition, season) => {
+  const previous = {competition: state.competition, season: state.season};
   state.competition = competition || null;
   state.season = season || null;
-  if (typeof syncViewUrl === 'function') syncViewUrl();
+  try {
+    const params = new URLSearchParams({sport: state.sport});
+    if (state.competition) params.set('competition', state.competition);
+    if (state.season) params.set('season', state.season);
+    const response = await fetch(`/api/dataset?${params}`);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    LIVE_SOURCE[state.sport] = body;
+    applySportData(state.sport, body);
+    state.dataset[state.sport] = 'live';
+    resetSportView(state.sport);
+    renderFooter(); renderControls(); renderAll({syncUrl:false});
+    if (typeof syncViewUrl === 'function') syncViewUrl();
+  } catch (error) {
+    state.competition = previous.competition;
+    state.season = previous.season;
+    $('#datasetMeta').textContent = `Could not load scope: ${error.message}`;
+    if (typeof syncViewUrl === 'function') syncViewUrl();
+  }
 };
 
 const URL_STATE_API = window.PlayerStatViewState;

@@ -55,6 +55,7 @@
   }
 
   async function load(sport = activeSport()){
+    const previousSport = state.sport;
     state.sport = sport;
     state.loading = true;
     state.error = null;
@@ -73,6 +74,9 @@
     } finally {
       state.loading = false;
       render();
+      if (previousSport && previousSport !== sport && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+        void root.PSLSetCompetitionScope(state.competition, state.season);
+      }
     }
   }
 
