@@ -170,7 +170,7 @@ test('parses Flashscore football import options without changing the live datase
     competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
-      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league'],
+      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship'],
     maxMatches: undefined, includePlayerStats: true, migrate: true,
   });
 });
@@ -280,7 +280,7 @@ test('parses daily Flashscore refresh options with a bounded correction window',
     competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
-      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league'], refreshDays: 3, lineupLeadHours: 4,
+      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship'], refreshDays: 3, lineupLeadHours: 4,
   });
 });
 

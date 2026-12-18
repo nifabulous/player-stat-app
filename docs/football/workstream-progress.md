@@ -80,8 +80,9 @@ the competition. It does not mean data was imported or verified.
 The football registry (`football-normalize.js`) now registers every target, and the 25 Flashscore configs that were
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
-cover exactly the 24 competitions they covered before. Each should get a reviewed first import, with team linking
-checked, before it is moved into the defaults. `server/import-transfermarkt.js` also keeps its previous scope.
+cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
+only the EFL Championship). Each should get a reviewed first import, with team linking checked, before it is added
+to that list. `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -162,8 +163,14 @@ PSL_DB=data/app.db node server/import-flashscore-football.js --competition efl-c
 ```
 
 Take a backup first and run outside the 07:30 to 08:30 WAT import window. It makes about 800 requests (three per
-finished match, 253 today, plus the results pages) at the provider's default concurrency of 4. After a successful live import, add `efl-championship`
-to `DEFAULT_COMPETITION_KEYS` so the scheduled refresh keeps it current; until then it stays opt-in.
+finished match, 253 today, plus the results pages) at the provider's default concurrency of 4. 
+
+**Live import (2026-12-19, 00:18 WAT).** Backed up first (3.3 GB, verified), then run with `--no-migrate`. Result matches
+the review exactly: matches 49,776 to 50,328 (+552), teams 954 to 970 (+16), players +529, lines +7,846; all 552 source
+matches attached, none held; one West Bromwich Albion with 84 matches linked through the reviewed override; matches
+per competition unchanged except the added `efl-championship`; schema version unchanged (31); `quick_check` and
+`foreign_key_check` clean. `efl-championship` is now in `SCHEDULED_OPT_IN_KEYS`, so the scheduled refresh keeps it
+current.
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
