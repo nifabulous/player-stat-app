@@ -69,6 +69,11 @@ function historyFixture(db) {
       ('fm-hist', 1000001, '2026-10-01', '2026-10-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', NULL),
       ('fm-norun', 1000001, '2026-10-02', '2026-10-02T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'statsbomb', NULL),
       ('fm-mix', 1000001, '2026-10-05', '2026-10-05T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', '2026-10-05T18:00:00.000Z');
+    INSERT INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at) VALUES
+      ('flashscore', 'player', 'fs-1', 'fp-1', 'exact', '2026-10-01T00:00:00.000Z'),
+      ('fbref', 'player', 'fb-2', 'fp-2', 'exact', '2026-11-28T16:30:00.000Z'),
+      ('fbref', 'player', 'fb-o', 'fp-other', 'exact', '2026-11-28T16:30:00.000Z'),
+      ('fbref', 'player', 'fb-mix', 'fp-mix', 'exact', '2026-11-28T16:30:00.000Z');
     INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
       ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded'),
       ('statsbomb', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', NULL, 'failed');
@@ -89,6 +94,9 @@ function historyFixture(db) {
   insertAlias.run('fm-hist', 'fbref', 'fb-o', 'fp-other', 9);
   insertAlias.run('fm-norun', 'statsbomb', 'sb-1', 'fp-1', 4);
   insertAlias.run('fm-mix', 'fbref', 'fb-mix', 'fp-mix', 6);
+  // Identity links for every fixture line; INSERT OR IGNORE keeps the explicit link times set above.
+  db.exec(`INSERT OR IGNORE INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at)
+    SELECT DISTINCT source, 'player', source_player_id, player_id, 'exact', '2026-10-01T00:00:00.000Z' FROM football_player_lines`);
 }
 
 test('a match with lines from two sources contributes one appearance', () => {
@@ -138,6 +146,54 @@ test('a legacy bare kickoff time does not drop a match from history', () => {
   db.close();
 });
 
+test('the kickoff cutoff compares instants, so equal times and offset cutoffs behave', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_import_runs SET finished_at = '2026-10-31T00:00:00.000Z' WHERE source = 'flashscore'").run();
+  db.prepare("UPDATE football_matches SET result_observed_at = NULL WHERE id = 'fm-a'").run();
+  const has = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').some(r => r.matchId === 'fm-a');
+  // fm-a kicks off 2026-11-01T15:00:00.000Z. A match is only history strictly before the cutoff.
+  assert.equal(has('2026-11-01T15:00:00Z'), false);
+  assert.equal(has('2026-11-01T15:00:00.000Z'), false);
+  assert.equal(has('2026-11-01T16:00:00+01:00'), false);
+  assert.equal(has('2026-11-01T16:30:00+01:00'), true);
+  assert.equal(has('2026-11-01T15:00:00.001Z'), true);
+  db.close();
+});
+
+test('history orders and selects by UTC instant when a kickoff carries an offset', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // 16:00+02:00 is 14:00Z, which is before fm-late (15:00Z) although it sorts after it as text.
+  db.prepare("UPDATE football_matches SET kickoff_time = '2026-11-08T16:00:00+02:00' WHERE id = 'fm-a'").run();
+  const history = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1');
+  assert.deepEqual(history.map(r => r.matchId), ['fm-late', 'fm-a', 'fm-hist']);
+  assert.equal(history[1].playedAt, '2026-11-08T14:00:00.000Z');
+  db.close();
+});
+
+test('a line is not available before the link from its source player id to our player existed', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_source_ids SET linked_at = '2026-11-05T00:00:00.000Z' WHERE source = 'flashscore' AND source_id = 'fs-1'").run();
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  // fm-a's result was observed and imported by 2026-11-02, but the identity link only exists from 2026-11-05.
+  assert.ok(!ids('2026-11-03T00:00:00.000Z').includes('fm-a'));
+  assert.ok(ids('2026-11-06T00:00:00.000Z').includes('fm-a'));
+  assert.ok(!squadIds(db, '2026-11-03T00:00:00.000Z').includes('fp-1'));
+  db.close();
+});
+
+test('the identity link must point at the line\'s own player', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // The source id's link now belongs to a different player, so it says nothing about fp-1's identity.
+  db.prepare("UPDATE football_source_ids SET entity_id = 'fp-other' WHERE source = 'flashscore' AND source_id = 'fs-1'").run();
+  const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
+  assert.ok(!ids.includes('fm-a'));
+  db.close();
+});
+
 test('availability is compared to the millisecond, not the second', () => {
   const db = openDb(':memory:');
   historyFixture(db);
@@ -154,6 +210,16 @@ test('a match with no observation time and no successful import is excluded', ()
   historyFixture(db);
   const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
   assert.ok(!ids.includes('fm-norun'));
+  db.close();
+});
+
+test('an alias is used only once its identity was linked, at or before the cutoff', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_source_ids SET linked_at = '2026-12-03T00:00:00.000Z' WHERE entity_id = 'fp-2'").run();
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  assert.ok(!ids('2026-12-01T00:00:00.000Z').includes('fm-hist'));
+  assert.ok(ids('2026-12-05T00:00:00.000Z').includes('fm-hist'));
   db.close();
 });
 

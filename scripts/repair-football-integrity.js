@@ -3,7 +3,6 @@
 // Default is a dry run that opens the database read-only. --apply takes a full backup first.
 const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
-const {openDb} = require('../server/db');
 const {backupDatabase} = require('../server/migrations');
 const {planFootballIntegrityRepairs, applyFootballIntegrityRepairsAtomically} = require('../server/football-integrity-repair');
 
@@ -28,7 +27,10 @@ function main(argv = process.argv.slice(2)) {
     return;
   }
   assertOutsideImportWindow();
-  const db = openDb(dbPath);
+  // A plain connection, not openDb: openDb applies pending migrations, and this repair must not change the schema.
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 30000;');
   try {
     const plan = planFootballIntegrityRepairs(db);
     if (plan.prefixedSourceMatches === 0 && plan.nonIsoKickoffMatches === 0) {

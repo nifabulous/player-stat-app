@@ -11,6 +11,10 @@ const {
   listFootballPlayerProps,
 } = require('../server/football-player-props');
 
+// Every fixture line needs the identity link a real import records when it creates the player.
+const LINK_ALL_PLAYERS = `INSERT OR IGNORE INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at)
+  SELECT DISTINCT source, 'player', source_player_id, player_id, 'exact', '2026-10-01T00:00:00.000Z' FROM football_player_lines`;
+
 function footballPropsFixture(db) {
   db.exec(`
     INSERT INTO football_competitions (id, name, country, kind) VALUES
@@ -39,6 +43,7 @@ function footballPropsFixture(db) {
     insertLine.run(id, 'saka', 'fp-saka', 90, 1, 1, 4, 2, 35, 1, 1, 0, 0.7, 0.4);
     insertLine.run(id, 'nwan', 'fp-sub', 80, 1, 0, 3, 1, 25, 1, 1, 0, 0.5, 0.2);
   }
+  db.exec(LINK_ALL_PLAYERS);
 }
 
 test('canonicalizes quote player names and extracts N+ or over/under prop thresholds', () => {
@@ -84,6 +89,34 @@ test('projects live football props pre-cutoff and suppresses unused confirmed su
   assert.ok(sakaGoals.edge > 0);
   assert.equal(sakaGoals.recommendable, true);
   assert.equal(report.props.some(p => p.playerId === 'fp-sub'), false);
+  db.close();
+});
+
+test('a player represented by two provider ids produces one set of props', () => {
+  const db = openDb(':memory:');
+  footballPropsFixture(db);
+  db.exec(`
+    INSERT INTO football_players (id, display_name, birth_date) VALUES ('fp-saka-fb', 'Bukayo Saka', '2001-09-05');
+    INSERT INTO football_source_ids (source, kind, source_id, entity_id, confidence, linked_at) VALUES
+      ('fbref', 'player', 'fb-saka', 'fp-saka-fb', 'exact', '2026-11-28T16:30:00.000Z');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded');
+    INSERT INTO football_player_lines (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots)
+    VALUES ('fm-1', 'fbref', 'fb-saka', 'fp-saka-fb', 'st-h', 'ft-home', 'FW', 90, 1, 0, 3),
+           ('fm-2', 'fbref', 'fb-saka', 'fp-saka-fb', 'st-h', 'ft-home', 'FW', 90, 0, 0, 2);
+  `);
+  db.exec(LINK_ALL_PLAYERS);
+  const insertQuote = db.prepare(`INSERT INTO football_market_quotes
+    (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
+    VALUES ('fm-up', 'sportybet', 'sportybet', ?, 'pre_close', ?, ?, ?, ?, 'player', '101', 'Saka, Bukayo (Arsenal)', '2026-12-08T19:00:00.000Z')`);
+  insertQuote.run('player_goals', 'k1', null, 'Saka, Bukayo (Arsenal) 1+', 3.2);
+  insertQuote.run('player_shots_on_goal', 'k2', 2, 'Saka, Bukayo (Arsenal) 2+', 2.8);
+  const report = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T19:30:00.000Z'});
+  assert.equal(report.matchedProps, 2);
+  assert.equal(report.props.length, 2);
+  assert.deepEqual(report.props.map(p => p.market).sort(), ['player_goals', 'player_shots_on_goal']);
+  // Both quotes resolve to the same single player id, not one prop per provider id.
+  assert.equal(new Set(report.props.map(p => p.playerId)).size, 1);
   db.close();
 });
 
@@ -146,6 +179,7 @@ test('prefers recently active Last-First duplicate player row over stale First-L
     VALUES
       ('fm-up', 'sportybet', 'sportybet', 'player_passes', 'pre_close', 'k-wb', 55, 'Wan-Bissaka, Aaron (Aston Villa) 55+', 3.9, 'player', 'wb-1', 'Wan-Bissaka, Aaron (Aston Villa)', '2026-12-08T13:00:00.000Z');
   `);
+  db.exec(LINK_ALL_PLAYERS);
 
   const report = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T14:00:00.000Z'});
   assert.equal(report.matchedProps, 1);
@@ -188,6 +222,7 @@ test('does not rank duplicate player rows using lines imported or observed after
     VALUES
       ('fm-up', 'sportybet', 'sportybet', 'player_passes', 'pre_close', 'k-wb', 55, 'Wan-Bissaka, Aaron (Aston Villa) 55+', 3.9, 'player', 'wb-1', 'Wan-Bissaka, Aaron (Aston Villa)', '2026-12-08T13:00:00.000Z');
   `);
+  db.exec(LINK_ALL_PLAYERS);
 
   const preCutoff = listFootballPlayerProps(db, {matchId: 'fm-up', cutoffAt: '2026-12-08T14:00:00.000Z'});
   assert.equal(preCutoff.matchedProps, 1);

@@ -42,21 +42,27 @@ const PROP_MARKET_SPECS = Object.freeze({
   player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => reported(row.tackles)},
 });
 
-// Kickoff as a comparable timestamp. Rows written before kickoffs were normalized can hold a bare time such as
-// "20:00"; those fall back to the end of the match date until the integrity repair has been applied.
+// Kickoff as a comparable UTC timestamp, used for filtering, ordering and MAX. A kickoff with an offset is converted
+// to UTC. Rows written before kickoffs were normalized can hold a bare time such as "20:00"; those fall back to the
+// end of the match date.
 const KICKOFF_OR_END_OF_DAY = `CASE WHEN m.kickoff_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
-    THEN m.kickoff_time ELSE m.match_date || 'T23:59:59.000Z' END`;
+    THEN COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', m.kickoff_time), m.match_date || 'T23:59:59.000Z')
+    ELSE m.match_date || 'T23:59:59.000Z' END`;
 
 // Timestamps are compared to the millisecond; datetime() would truncate to whole seconds.
 const MS = expression => `strftime('%Y-%m-%d %H:%M:%f', ${expression})`;
 // A player line is available at a cutoff only when the latest successful import of its source, competition and
-// season is at or before it, and any recorded result observation is too. Imports rewrite a source's lines and
-// there is no per-record timestamp, so this fails closed: it can understate old-cutoff history, never leak.
-// Uses aliases l (player line) and m (match) and two cutoff placeholders.
+// season is at or before it, the link from the line's source player id to our player was made by then, and any
+// recorded result observation is too. Imports rewrite a source's lines and there is no per-record timestamp, so
+// this fails closed: it can understate old-cutoff history, never leak.
+// Uses aliases l (player line) and m (match) and three cutoff placeholders: import, identity link, result.
 const LINE_AVAILABLE = `${MS(`(SELECT MAX(r.finished_at) FROM football_import_runs r
         JOIN football_seasons rs ON rs.id = m.season_id
         WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
           AND r.season_label = rs.label)`)} <= ${MS('?')}
+      AND ${MS(`(SELECT MIN(pl.linked_at) FROM football_source_ids pl
+        WHERE pl.kind = 'player' AND pl.source = l.source AND pl.source_id = l.source_player_id
+          AND pl.entity_id = l.player_id)`)} <= ${MS('?')}
       AND (m.result_observed_at IS NULL OR ${MS('m.result_observed_at')} <= ${MS('?')})`;
 
 const SUPPORTED_PROP_MARKETS = Object.freeze(Object.keys(PROP_MARKET_SPECS));
@@ -147,7 +153,7 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
       AND (m.lineups_observed_at IS NULL OR ${MS('m.lineups_observed_at')} <= ${MS('?')})
       AND m.match_date >= ?
       AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
-    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
+    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const lineupRows = matchId
     ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId,
           0 AS teamGames, m.lineups_observed_at AS lastPlayedAt,
@@ -281,11 +287,14 @@ function latestPreCutoffPlayerQuotes(db, {matchId, market, cutoffAt}) {
 // never merge them, so history keyed by one id misses the other provider's matches. Players sharing a name and a
 // birth date are treated as one person for history. Matches stay single-counted because only the match's
 // selected lines source is read.
-function aliasPlayerIds(db, playerIds) {
+function aliasPlayerIds(db, playerIds, cutoffAt) {
   const aliases = new Map(playerIds.map(id => [id, new Set([id])]));
+  // An alias counts only once its identity existed in this system: its earliest source link is at or before the cutoff.
   const rows = db.prepare(`SELECT p.id AS id, q.id AS aliasId FROM football_players p
     JOIN football_players q ON q.birth_date = p.birth_date AND lower(q.display_name) = lower(p.display_name)
-    WHERE p.birth_date IS NOT NULL AND p.id IN (${playerIds.map(() => '?').join(', ')})`).all(...playerIds);
+    WHERE p.birth_date IS NOT NULL AND p.id IN (${playerIds.map(() => '?').join(', ')})
+      AND (q.id = p.id OR ${MS(`(SELECT MIN(si.linked_at) FROM football_source_ids si WHERE si.kind = 'player' AND si.entity_id = q.id)`)} <= ${MS('?')})`)
+    .all(...playerIds, cutoffAt);
   for (const row of rows) aliases.get(row.id).add(row.aliasId);
   return aliases;
 }
@@ -293,7 +302,7 @@ function aliasPlayerIds(db, playerIds) {
 function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const byPlayer = new Map(playerIds.map(id => [id, []]));
   if (!playerIds.length) return byPlayer;
-  const aliases = aliasPlayerIds(db, playerIds);
+  const aliases = aliasPlayerIds(db, playerIds, cutoffAt);
   const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
   const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
@@ -306,9 +315,9 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
       AND ${LINE_AVAILABLE}
       AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
-      AND ${KICKOFF_OR_END_OF_DAY} < ?
+      AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
       AND l.minutes > 0
-    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, floorDate, cutoffAt);
+    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const rowsByAlias = new Map();
   for (const row of rows) {
     if (!rowsByAlias.has(row.playerId)) rowsByAlias.set(row.playerId, []);
