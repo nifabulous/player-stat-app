@@ -18,4 +18,6 @@ test('competition registry lists active competitions and validates season format
   assert.equal(seasonIsValid(getCompetition('basketball', 'nba'), '2026/27'), true);
   assert.equal(seasonIsValid(getCompetition('basketball', 'wnba'), '2026'), true);
   assert.equal(seasonIsValid(getCompetition('basketball', 'wnba'), '2026/27'), false);
+  assert.equal(seasonIsValid(getCompetition('basketball', 'nba'), '2026/99'), false);
+  assert.equal(seasonIsValid(getCompetition('basketball', 'nba'), '2026/26'), false);
 });

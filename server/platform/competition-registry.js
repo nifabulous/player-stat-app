@@ -78,7 +78,9 @@ function listCompetitions({sport = null, activeOnly = false} = {}) {
 function seasonIsValid(competition, season) {
   const item = typeof competition === 'string' ? resolveCompetition('basketball', competition) || resolveCompetition('football', competition) : competition;
   if (!item || typeof season !== 'string') return false;
-  return item.seasonFormat === 'calendar-year' ? /^\d{4}$/.test(season) : /^\d{4}\/\d{2}$/.test(season);
+  if (item.seasonFormat === 'calendar-year') return /^\d{4}$/.test(season);
+  const match = season.match(/^(\d{4})\/(\d{2})$/);
+  return Boolean(match) && match[2] === String((Number(match[1]) + 1) % 100).padStart(2, '0');
 }
 
 module.exports = {REGISTRY: Object.freeze([...byKey.values()]), getCompetition, listCompetitions, normalize, resolveCompetition, seasonIsValid};
