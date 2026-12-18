@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {AGENT_NAMES, latestRunId, parseArgs, runAgents, validatePredictionRun} = require('../server/run-agents');
+const {runDataIntegrityAgent} = require('../server/agents/data-integrity');
 
 test('agent control command exposes every runnable agent and validates horizons', () => {
   assert.ok(AGENT_NAMES.includes('head'));
@@ -51,6 +52,12 @@ test('agent dispatch normalizes mixed-case sports before querying the database',
   db.close();
 });
 
+test('direct integrity execution rejects unknown competition scopes', () => {
+  const db = openDb(':memory:');
+  assert.throws(() => runDataIntegrityAgent(db, {sport: 'basketball', competition: 'not-a-league', season: '2026/27'}), /unknown basketball competition/);
+  db.close();
+});
+
 test('identical agent inputs in separate competitions keep independent run identities', () => {
   const db = openDb(':memory:');
   runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T00:00:00.000Z'});
@@ -67,10 +74,16 @@ test('competition-scoped integrity selects the matching prediction run', () => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   insert.run('nba-run', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'succeeded', '{}');
   insert.run('wnba-run', 'basketball', 'WNBA', '2026/27', 'm', '1', 1, '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z', 'succeeded', '{}');
+  insert.run('nba-future', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'succeeded', '{}');
   const nba = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T01:00:00Z'})[0];
   const wnba = runAgents(db, {sport: 'basketball', competition: 'WNBA', season: '2026/27', agent: 'integrity', now: '2026-12-19T01:00:00Z'})[0];
   assert.equal(nba.result.result.report.run.id, 'nba-run');
   assert.equal(wnba.result.result.report.run.id, 'wnba-run');
+  const future = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', now: '2026-12-19T01:00:00Z'})[0];
+  assert.equal(future.result.result.report.run.id, 'nba-run');
+  const explicitFuture = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', runId: 'nba-future', now: '2026-12-19T01:00:00Z'})[0];
+  assert.equal(explicitFuture.status, 'failed');
+  assert.match(explicitFuture.error, /outside the requested competition scope/);
   const postgame = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'postgame', now: '2026-12-18T01:00:00Z'})[0];
   assert.equal(postgame.result.scope.runId, 'nba-run');
   const mismatched = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'postgame', runId: 'wnba-run', now: '2026-12-19T01:00:00Z'})[0];
