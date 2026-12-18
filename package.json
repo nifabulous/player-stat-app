@@ -20,6 +20,7 @@
     "agents:market": "node --disable-warning=ExperimentalWarning server/agents/market-intelligence.js",
     "agents:postgame": "node --disable-warning=ExperimentalWarning server/agents/post-game.js",
     "agents:model-improvement": "node --disable-warning=ExperimentalWarning server/agents/model-improvement.js",
+    "agents:ticket-analysis": "node --disable-warning=ExperimentalWarning server/agents/ticket-analysis.js",
     "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
