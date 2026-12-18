@@ -464,18 +464,7 @@ document.addEventListener('click', e => {
   if (d.predictionSlateRetry !== undefined) { void loadPredictionSlate({force:true}); return; }
   if (d.predictionStreaksRetry !== undefined) { void loadPredictionStreaks({force:true}); return; }
   if (d.predictionHealthRetry !== undefined) { void loadPredictionHealth({force:true}); return; }
-  if (d.insightsSection !== undefined) {
-    state.insightsSection = d.insightsSection;
-    if (typeof renderAiInsights === 'function') renderAiInsights();
-    if (d.insightsSection === 'performance' && typeof loadAiEffectiveness === 'function') void loadAiEffectiveness();
-    syncViewUrl({mode:'push'});
-    return;
-  }
-  if (d.insightsRetry !== undefined) {
-    if (typeof loadAiInsights === 'function') void loadAiInsights({force:true});
-    if (state.insightsSection === 'performance' && typeof loadAiEffectiveness === 'function') void loadAiEffectiveness({force:true});
-    return;
-  }
+  if (typeof handleAiInsightsAction === 'function' && handleAiInsightsAction(d)) return;
   if (d.predictionEvaluationRetry !== undefined) { void Promise.all([loadPredictionHealth({force:true}), loadPredictionEvaluation({force:true}), loadPredictionInjuries({force:true})]); return; }
   if (d.predictionEvaluationClear !== undefined) { state.predictionEvaluationFilters = {playerId:'ALL', from:'', to:'', modelVersion:'ALL', confidenceBand:'ALL', status:'all'}; void loadPredictionEvaluation({force:true}); return; }
   if (d.ticketPlanRefresh !== undefined) { void loadPredictionTicketPlan({force:true}); return; }

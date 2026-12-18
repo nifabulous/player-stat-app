@@ -180,10 +180,84 @@ function renderResearchSection(data){
     </section>`;
 }
 
+function renderSelectionHistoryCard(){
+  const req = state.aiSelectionHistory || {};
+  if (!req.selectionId) return '';
+  if (req.loading && !req.data) return '<section class="card gap"><div class="empty">Loading selection decision history…</div></section>';
+  if (req.error && !req.data) {
+    return `<section class="card gap"><div class="empty">Could not load selection history: ${esc(req.error)}</div></section>`;
+  }
+  const detail = req.data;
+  if (!detail || !detail.selection) return '';
+  const s = detail.selection;
+  const decisions = detail.decisions || [];
+  const findings = detail.findings || [];
+  const timelineRows = decisions.length
+    ? decisions.map(d => {
+      const timing = d.isPregame === true ? 'Pre-tipoff' : d.isPregame === false ? 'Post-tipoff' : 'n/a';
+      const expList = (d.explanations || []).length
+        ? d.explanations.map(e => `<li><strong>${esc(e.code)}</strong>: ${esc(e.text)}</li>`).join('')
+        : '<li>No reason codes recorded.</li>';
+      return `<tr>
+        <td class="l"><strong>${esc(d.agentName)}</strong> <small>v${esc(d.agentVersion)}</small></td>
+        <td><span class="health-status ${insightTone(d.decision)}">${esc(d.decision)}</span></td>
+        <td class="l">${esc(insightTime(d.decidedAt))}<br><small>${esc(timing)}</small></td>
+        <td class="l"><ul class="prediction-health-reasons">${expList}</ul></td>
+        <td class="l">${esc((d.supportingEvidence || []).join(', ') || 'n/a')}</td>
+        <td class="l">${esc((d.opposingEvidence || []).join(', ') || 'n/a')}</td>
+      </tr>`;
+    }).join('')
+    : '<tr><td colspan="6" class="empty">No agent decisions recorded for this selection yet.</td></tr>';
+  const findingRows = findings.length
+    ? findings.map(f => `<tr>
+        <td class="l">${esc(f.agentName)}</td>
+        <td class="l">${esc(f.findingType)}</td>
+        <td><span class="health-status ${insightTone(f.severity)}">${esc(f.severity)}</span></td>
+        <td class="l">${esc(f.summary)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="4" class="empty">No pre-cutoff findings linked to this game or player.</td></tr>';
+
+  return `
+    <section class="card gap">
+      <div class="cardhead">
+        <div>
+          <h3>${esc(s.playerName)} (${esc(s.market)} ${esc(s.side)} ${insightNum(s.line, 1)} at ${insightNum(s.odds, 2)})</h3>
+          <p class="note">${esc(s.fixture || 'n/a')}, Cutoff ${esc(insightTime(s.cutoffAt))}, Quote ${esc(insightTime(s.quoteCapturedAt))}</p>
+        </div>
+        <span class="health-status ${insightTone(s.resultStatus)}">${esc(s.resultStatus)}</span>
+      </div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Agent</th><th>Decision</th><th class="l">Decided at</th><th class="l">Explanations</th><th class="l">Supporting</th><th class="l">Opposing</th></tr></thead>
+        <tbody>${timelineRows}</tbody>
+      </table></div>
+      <div class="cardhead gap"><h4>Pre-cutoff context findings</h4><span class="dataset-meta">${fmtInt(findings.length)} found</span></div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Agent</th><th class="l">Type</th><th>Severity</th><th class="l">Summary</th></tr></thead>
+        <tbody>${findingRows}</tbody>
+      </table></div>
+    </section>`;
+}
+
 function renderPredictionsSection(data){
   const sel = data.selections || {};
   const counts = sel.counts || {};
-  const items = sel.items || [];
+  const activeFilter = state.insightsSelectionFilter || 'ALL';
+  const allItems = sel.items || [];
+  const items = allItems.filter(item => {
+    if (activeFilter === 'supported') return item.decision === 'supported';
+    if (activeFilter === 'unsupported') return item.decision === 'unsupported';
+    if (activeFilter === 'downgraded') return item.decision === 'uncertain' || item.decision === 'wait';
+    if (activeFilter === 'pending') return item.decision === 'pending';
+    return true;
+  });
+  const filterButtons = [
+    ['ALL', 'All'],
+    ['supported', 'Accepted'],
+    ['unsupported', 'Rejected'],
+    ['downgraded', 'Downgraded'],
+    ['pending', 'Pending'],
+  ].map(([id, label]) => `<button type="button" class="btn" data-insights-filter="${id}" aria-pressed="${activeFilter === id}">${esc(label)}</button>`).join('');
+  const selectedId = state.aiSelectionHistory?.selectionId;
   const rows = items.length
     ? items.map(item => `<tr>
         <td class="l"><strong>${esc(item.playerName)}</strong></td>
@@ -194,8 +268,9 @@ function renderPredictionsSection(data){
         <td><span class="health-status ${insightTone(item.decision)}">${esc(item.decision)}</span></td>
         <td class="l">${esc((item.reasonCodes || []).join(', ') || 'n/a')}</td>
         <td><span class="health-status ${insightTone(item.resultStatus)}">${esc(item.resultStatus)}</span></td>
+        <td><button type="button" class="btn" data-insights-selection="${esc(item.selectionId)}" aria-pressed="${selectedId === item.selectionId}">History</button></td>
       </tr>`).join('')
-    : '<tr><td colspan="8" class="empty">No shortlisted selections recorded yet.</td></tr>';
+    : '<tr><td colspan="9" class="empty">No selections match this filter.</td></tr>';
 
   return `
     <section class="card">
@@ -209,12 +284,13 @@ function renderPredictionsSection(data){
       </div>
     </section>
     <section class="card gap">
-      <div class="cardhead"><h3>Recent selections</h3><span class="dataset-meta">Showing ${fmtInt(items.length)}</span></div>
+      <div class="cardhead"><h3>Recent selections</h3><div class="rowbtns">${filterButtons}</div></div>
       <div class="tableWrap"><table class="grid-table">
-        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th class="l">Pick</th><th>Odds</th><th>Model</th><th>Decision</th><th class="l">Reasons</th><th>Result</th></tr></thead>
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th class="l">Pick</th><th>Odds</th><th>Model</th><th>Decision</th><th class="l">Reasons</th><th>Result</th><th>Detail</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-    </section>`;
+    </section>
+    ${renderSelectionHistoryCard()}`;
 }
 
 function renderPerformanceSection(data){
@@ -394,4 +470,61 @@ async function loadAiEffectiveness({force = false} = {}){
     state.aiEffectiveness = {data: previousData, season, loading: false, error: error.message};
     renderAiInsights();
   }
+}
+
+async function loadAiSelectionHistory(selectionId){
+  const cleanId = String(selectionId || '').trim();
+  if (!cleanId || state.sport !== 'basketball') return;
+  if (state.aiSelectionHistory.selectionId === cleanId && state.aiSelectionHistory.loading) return;
+  state.aiSelectionHistoryAbortController?.abort();
+  state.aiSelectionHistoryRequestToken++;
+  const token = state.aiSelectionHistoryRequestToken;
+  state.aiSelectionHistoryAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
+  state.aiSelectionHistory = {selectionId: cleanId, data: null, loading: true, error: null};
+  renderAiInsights();
+  try {
+    const response = await fetch(`/api/agents/selection-history?selectionId=${encodeURIComponent(cleanId)}`, {signal: state.aiSelectionHistoryAbortController?.signal});
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (token !== state.aiSelectionHistoryRequestToken) return;
+    if (state.sport !== 'basketball') {
+      state.aiSelectionHistory = {selectionId: null, data: null, loading: false, error: null};
+      return;
+    }
+    state.aiSelectionHistory = {selectionId: cleanId, data: body, loading: false, error: null};
+    renderAiInsights();
+  } catch (error) {
+    if (token !== state.aiSelectionHistoryRequestToken) return;
+    if (error.name === 'AbortError' || state.sport !== 'basketball') {
+      state.aiSelectionHistory = {selectionId: null, data: null, loading: false, error: null};
+      return;
+    }
+    state.aiSelectionHistory = {selectionId: cleanId, data: null, loading: false, error: error.message};
+    renderAiInsights();
+  }
+}
+
+function handleAiInsightsAction(d){
+  if (d.insightsSection !== undefined) {
+    state.insightsSection = d.insightsSection;
+    renderAiInsights();
+    if (d.insightsSection === 'performance') void loadAiEffectiveness();
+    syncViewUrl({mode:'push'});
+    return true;
+  }
+  if (d.insightsRetry !== undefined) {
+    void loadAiInsights({force:true});
+    if (state.insightsSection === 'performance') void loadAiEffectiveness({force:true});
+    return true;
+  }
+  if (d.insightsFilter !== undefined) {
+    state.insightsSelectionFilter = d.insightsFilter;
+    renderAiInsights();
+    return true;
+  }
+  if (d.insightsSelection !== undefined) {
+    void loadAiSelectionHistory(d.insightsSelection);
+    return true;
+  }
+  return false;
 }
