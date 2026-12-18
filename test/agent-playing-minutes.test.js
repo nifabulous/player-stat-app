@@ -33,7 +33,9 @@ function seedMinutes(db) {
 
 test('playing minutes agent preserves baseline and produces a bounded challenger', () => {
   const db = openDb(':memory:');
-  const result = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+  const result = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}, snapshot: {
+    minutesSemantics: 'conditional-on-playing', playProbability: 0.8, availability: {status: 'questionable'},
+  }},
     [{gameId: 'h1', minutes: 28, started: 1}, {gameId: 'h2', minutes: 31, started: 0}, {gameId: 'h3', minutes: 24, started: 1}],
     {id: 3, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
   assert.equal(result.baselineMinutes, 30);
@@ -41,9 +43,16 @@ test('playing minutes agent preserves baseline and produces a bounded challenger
   assert.equal(result.lowerMinutes, 0);
   assert.equal(result.upperMinutes >= result.revisedMinutes, true);
   assert.equal(result.playProbability, 0.8);
-  assert.equal(result.minutesBasis, 'questionable-status-prior-mixture');
+  assert.equal(result.minutesBasis, 'forecast-participation-mixture');
   assert.equal(result.findings[0].findingType, 'MINUTES_RESTRICTION_QUESTIONABLE');
-  const out = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+  const unverified = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+    [{gameId: 'h1', minutes: 28, started: 1}],
+    {id: 5, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
+  assert.equal(unverified.revisedMinutes, 30);
+  assert.equal(unverified.minutesBasis, 'unverified-forecast-semantics');
+  const out = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}, snapshot: {
+    minutesSemantics: 'conditional-on-playing', playProbability: 0.8, availability: {status: 'out'},
+  }},
     [{gameId: 'h1', minutes: 28, started: 1}],
     {id: 4, status: 'out', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
   assert.equal(out.revisedMinutes, 0);
@@ -58,7 +67,7 @@ test('playing minutes agent persists rotation evidence and findings without rewr
   db.prepare("UPDATE games SET updated_at = '2026-12-18T00:30:00.000Z' WHERE id = 'minutes-history-2'").run();
   const forecast = JSON.stringify({estimate: 30, lower: 25, upper: 35});
   db.prepare("UPDATE player_predictions SET feature_snapshot_json = ?, minutes_json = ? WHERE id = 'minutes-prediction'")
-    .run(JSON.stringify({teamId: 'minutes-home'}), forecast);
+    .run(JSON.stringify({teamId: 'minutes-home', minutesSemantics: 'conditional-on-playing', playProbability: 0.8, availability: {status: 'questionable'}}), forecast);
   const result = runPlayingMinutesAgent(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
   assert.equal(result.status, 'completed');
   assert.equal(result.result.analyzed, 1);

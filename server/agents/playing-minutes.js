@@ -108,10 +108,14 @@ function assess(row, lines, availabilityRow) {
   const status = availabilityRow?.status || 'unknown';
   const forecastAvailability = row.snapshot?.availability?.status || null;
   const forecastPlayProbability = number(row.snapshot?.playProbability);
-  const usesForecastProbability = status === 'questionable' && forecastAvailability === 'questionable' && forecastPlayProbability !== null;
-  const playProbability = status === 'out' ? 0 : status === 'questionable'
-    ? (usesForecastProbability ? clamp(forecastPlayProbability, 0.25, 0.95) : 0.8) : 1;
-  const revised = baseline === null ? null : Math.max(0, Math.min(48, baseline * playProbability));
+  const forecastSemantics = row.snapshot?.minutesSemantics || null;
+  const usesForecastProbability = status === 'questionable' && forecastSemantics === 'conditional-on-playing'
+    && forecastAvailability === 'questionable' && forecastPlayProbability !== null;
+  const hasVerifiedMixture = status === 'questionable' && usesForecastProbability;
+  const playProbability = status === 'out' ? 0 : hasVerifiedMixture ? clamp(forecastPlayProbability, 0.25, 0.95) : status === 'questionable' ? null : 1;
+  const applyMixture = status === 'out' || hasVerifiedMixture;
+  const revised = baseline === null ? null : Math.max(0, Math.min(48,
+    status === 'questionable' && !applyMixture ? baseline : baseline * playProbability));
   const spread = Math.max(2, volatility ?? 2);
   const findings = [];
   const evidenceSourceIds = [];
@@ -135,11 +139,11 @@ function assess(row, lines, availabilityRow) {
   return {
     predictionId: row.predictionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
     baselineMinutes: round(baseline), revisedMinutes: round(revised),
-    lowerMinutes: revised === null ? null : round(status === 'questionable' ? 0 : Math.max(0, revised - 1.25 * spread)),
-    upperMinutes: revised === null ? null : round(Math.min(48, status === 'out' ? 0 : status === 'questionable' ? baseline + 1.25 * spread : revised + 1.25 * spread)),
+    lowerMinutes: revised === null ? null : round(status === 'questionable' && applyMixture ? 0 : Math.max(0, revised - 1.25 * spread)),
+    upperMinutes: revised === null ? null : round(Math.min(48, status === 'out' ? 0 : status === 'questionable' && applyMixture ? baseline + 1.25 * spread : revised + 1.25 * spread)),
     conditionalMinutes: round(baseline), playProbability,
     minutesBasis: status === 'questionable'
-      ? (usesForecastProbability ? 'forecast-participation-mixture' : 'questionable-status-prior-mixture')
+      ? (usesForecastProbability ? 'forecast-participation-mixture' : 'unverified-forecast-semantics')
       : 'conditional-on-availability',
     historicalMean: round(average),
     historicalMedian: round(median(minutes)), historicalVolatility: round(volatility), rotationStability: volatility === null ? null : round(Math.max(0, 1 - volatility / 12), 4),
