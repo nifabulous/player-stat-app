@@ -11,7 +11,10 @@ function handleAgentInsightsRequest({db, url, send}) {
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 500) return send(400, {error: 'limit must be between 1 and 500'});
   const season = seasonText || '2026/27';
   try { return send(200, getAgentInsights(db, {sport, season, limit: Number(limitText)})); }
-  catch (error) { return send(400, {error: error.message}); }
+  catch (error) {
+    if (String(error.message || '').startsWith('agent insight history exceeds ')) return send(400, {error: error.message});
+    throw error;
+  }
 }
 
 module.exports = {handleAgentInsightsRequest};
