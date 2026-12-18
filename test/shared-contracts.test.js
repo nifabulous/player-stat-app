@@ -20,6 +20,7 @@ test('shared contracts enforce point-in-time prediction and market ordering', ()
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: null, scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /valid ISO timestamp/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /explicit timezone/);
   assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-12-18T09:00:00.0009Z', cutoffAt: '2026-12-18T09:00:01Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /millisecond precision/);
+  assert.throws(() => normalizeMarketQuote({provider: 'stake', gameId: 'g', market: 'points', capturedAt: '2026-02-30T09:00:00Z', cutoffAt: '2026-02-30T09:30:00Z', scheduledAt: '2026-12-18T10:00:00Z', odds: 1.9}), /calendar components/);
 });
 
 test('shared contracts validate settlements and agent decisions', () => {
