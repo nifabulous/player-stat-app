@@ -23,9 +23,11 @@ function expectedSelections(db, runId, malformedSnapshots = null) {
       continue;
     }
     for (const recommendation of snapshot.recommendedMarkets) {
+      const numeric = value => value !== null && value !== undefined && typeof value !== 'boolean'
+        && !(typeof value === 'string' && value.trim() === '') && Number.isFinite(Number(value));
       if (!recommendation || typeof recommendation !== 'object' || Array.isArray(recommendation)
         || typeof recommendation.market !== 'string' || !['over', 'under'].includes(String(recommendation.side || '').toLowerCase())
-        || !Number.isFinite(Number(recommendation.line)) || !Number.isFinite(Number(recommendation.odds))) {
+        || !numeric(recommendation.line) || !numeric(recommendation.odds)) {
         malformedSnapshots?.push({predictionId: row.predictionId, gameId: row.gameId, reason: 'recommendation entry is malformed'});
         continue;
       }

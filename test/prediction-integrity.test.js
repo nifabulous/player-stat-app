@@ -156,3 +156,14 @@ test('fails closed when a recommendation entry is malformed', () => {
   assert.equal(report.malformedSnapshots.count, 1);
   db.close();
 });
+
+test('fails closed when recommendation line or odds are null or blank', () => {
+  const db = openDb(':memory:');
+  seedIntegrity(db);
+  db.prepare("UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = 'integrity-prediction'")
+    .run(JSON.stringify({recommendedMarkets: [{market: 'points', side: 'over', line: null, odds: ' '}], markets: {}}));
+  const report = auditPredictionIntegrity(db, {sport: 'basketball', season: '2026/27', runId: 'integrity-run'});
+  assert.equal(report.publicationAllowed, false);
+  assert.equal(report.malformedSnapshots.count, 1);
+  db.close();
+});
