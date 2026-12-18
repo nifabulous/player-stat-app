@@ -32,9 +32,9 @@ async function runStakeAgentJob({db, env = process.env, args = {}, now = new Dat
     ? await predictionRunner(db, {sport: 'basketball', season, horizon: 2, now, affectedGameIds: args.gameIds || null, targetDate: null, cycleKey: `stake-agent:${season}:${imported.capturedAt || now}`})
     : {status: 'skipped', reason: 'stake-import-no-player-rows'};
   const shadow = await shadowRunner(db, {sport: 'basketball', season, now, horizonHours: Number(env.PSL_AGENTS_HORIZON_HOURS || 24)});
-  const predictionRunId = prediction.run?.id || latestPredictionRun(db, {season, now});
+  const predictionRunId = prediction.run?.id || null;
   const selections = selectionsForRun(db, predictionRunId);
-  const shortlist = shadow.head?.id
+  const shortlist = shadow.head?.id && predictionRunId
     ? saveShortlist(db, {agentRunId: shadow.head.id, predictionRunId, capturedAt: now, selections})
     : null;
   return {status: shadow.status === 'failed' ? 'failed' : 'completed', imported, prediction, shadow, shortlist};
