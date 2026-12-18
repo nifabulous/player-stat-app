@@ -18,7 +18,8 @@ function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameI
   if (runId) { clauses.push('s.run_id = ?'); args.push(runId); }
   if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
   clauses.push('s.created_at <= ?', 's.quote_captured_at <= ?', 'pr.generated_at <= ?', 'g.scheduled_at <= ?', 'g.updated_at <= ?',
-    '(p.actual_recorded_at IS NULL OR p.actual_recorded_at <= ?)');
+    '(p.actual_recorded_at IS NULL OR p.actual_recorded_at <= ?)', 's.created_at <= r.graded_at',
+    's.quote_captured_at <= r.graded_at', 'p.generated_at <= r.graded_at', 'p.cutoff_at <= r.graded_at');
   args.push(asOf, asOf, asOf, asOf, asOf, asOf);
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
@@ -107,6 +108,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
     else if (argv[index] === '--game-id') args.gameId = argv[++index];
     else throw new Error(`unknown argument: ${argv[index]}`);
   }
+  if (!args.runId && !args.gameId) throw new Error('post-game analyst requires --run-id or --game-id');
   const db = openDb(env.PSL_DB || path.join(__dirname, '..', '..', 'data', 'app.db'));
   try {
     const season = args.season || readSport(db, 'basketball').meta.season || '2026/27';

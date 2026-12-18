@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {recordPredictionSelections, appendSelectionResult} = require('../server/prediction-selections');
-const {runPostGameAnalyst} = require('../server/agents/post-game');
+const {main, runPostGameAnalyst} = require('../server/agents/post-game');
 
 function seedPostGame(db) {
   db.exec(`
@@ -152,4 +152,22 @@ test('post-game analyst only uses facts observable at the as-of time', () => {
   });
   assert.equal(afterCorrection.result.findings[0].resultStatus, 'won');
   db.close();
+});
+
+test('post-game analyst excludes forecasts created after the outcome', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE player_predictions SET generated_at = ?, cutoff_at = ? WHERE id = 'post-prediction'")
+    .run('2026-12-17T05:00:00.000Z', '2026-12-17T05:00:00.000Z');
+  db.prepare("UPDATE prediction_selections SET created_at = ?, quote_captured_at = ? WHERE prediction_id = 'post-prediction'")
+    .run('2026-12-17T05:00:00.000Z', '2026-12-17T05:00:00.000Z');
+  const result = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z',
+  });
+  assert.equal(result.result.analyzed, 0);
+  db.close();
+});
+
+test('post-game command requires an explicit run or game scope', () => {
+  assert.throws(() => main([], {PSL_DB: ':memory:'}), /requires --run-id or --game-id/);
 });
