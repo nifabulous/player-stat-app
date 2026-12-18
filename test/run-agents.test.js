@@ -40,10 +40,13 @@ test('postgame run selection respects sport and cutoff', () => {
   db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('failed-newer', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:30:00Z', '2026-12-18T00:30:00Z', 'failed', '{}');
   db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('inverted-run', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T23:00:00Z', '2026-12-17T23:30:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('offset-future', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-18T00:00:00-01:00', '2026-12-18T00:00:00-01:00', 'succeeded', '{}');
   assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
-  assert.throws(() => validatePredictionRun(db, {runId: 'late-cutoff', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /after the invocation cutoff/);
+  assert.throws(() => validatePredictionRun(db, {runId: 'late-cutoff', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /cutoff is after generation|after the invocation cutoff/);
   db.prepare("UPDATE prediction_runs SET cutoff_at = 'not-a-timestamp' WHERE id = 'old-basketball'").run();
   assert.throws(() => validatePredictionRun(db, {runId: 'old-basketball', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /timestamps are invalid/);
+  assert.throws(() => validatePredictionRun(db, {runId: 'inverted-run', sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), /cutoff is after generation/);
   db.close();
 });
