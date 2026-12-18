@@ -13,18 +13,37 @@ function normalizeProbabilities(value, path = 'prediction.probabilities') {
   return output;
 }
 
-function isTemporalKey(key) {
+function temporalKeyKind(key) {
   const normalized = String(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  return normalized === 'at' || normalized === 'date' || normalized === 'time' || normalized === 'timestamp'
-    || /(?:^|_)(?:at|date|time|timestamp)(?:_ms)?$/.test(normalized);
+  if (/(?:^|_)(?:epoch_ms|epoch_milliseconds)$/.test(normalized)) return 'epochMs';
+  if (/(?:^|_)(?:epoch_s|epoch_seconds)$/.test(normalized)) return 'epochSeconds';
+  if (/(?:^|_)epoch$/.test(normalized)) return 'epoch';
+  if (normalized === 'at' || normalized === 'date' || normalized === 'time' || normalized === 'timestamp'
+    || /(?:^|_)(?:at|date|time|timestamp)(?:_ms)?$/.test(normalized)) return 'iso';
+  return null;
+}
+
+function epochTimestamp(value, field, unit) {
+  const numeric = finite(value, field, {required: true});
+  if (!Number.isSafeInteger(numeric) || numeric < 0) throw new Error(`${field} must be a non-negative integer epoch`);
+  const milliseconds = unit === 'seconds' ? numeric * 1000 : numeric;
+  const result = new Date(milliseconds);
+  if (!Number.isFinite(result.getTime())) throw new Error(`${field} must be a valid epoch`);
+  return result.toISOString();
 }
 
 function validateCutoff(value, cutoffAt, path = 'prediction') {
   if (!value || typeof value !== 'object') return;
   for (const [key, item] of Object.entries(value)) {
     const itemPath = `${path}.${key}`;
-    if (isTemporalKey(key)) {
-      const observedAt = timestamp(item, itemPath);
+    const temporalKind = temporalKeyKind(key);
+    if (temporalKind) {
+      if (temporalKind === 'epoch') throw new Error(`${itemPath} must use explicit epoch units`);
+      const observedAt = temporalKind === 'epochMs'
+        ? epochTimestamp(item, itemPath, 'milliseconds')
+        : temporalKind === 'epochSeconds'
+          ? epochTimestamp(item, itemPath, 'seconds')
+          : timestamp(item, itemPath);
       if (observedAt > cutoffAt) throw new Error(`${itemPath} is after prediction.cutoffAt`);
       continue;
     }
