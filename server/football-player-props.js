@@ -6,6 +6,7 @@
 
 const {normalizeText, significantTokens, teamKey, competitionId} = require('./football-normalize');
 const {getConfirmedFootballLineup, normalizedStatus, chanceOfPlaying} = require('./football-availability');
+const {MS, KICKOFF_OR_END_OF_DAY} = require('./football-sql-time');
 const {poissonProbabilityAtLeast, negativeBinomialProbabilityAtLeast, round, clamp} = require('./prediction-core');
 
 // A rate function returns null when the provider did not report the stat for that appearance. Null is
@@ -42,15 +43,6 @@ const PROP_MARKET_SPECS = Object.freeze({
   player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => reported(row.tackles)},
 });
 
-// Kickoff as a comparable UTC timestamp, used for filtering, ordering and MAX. A kickoff with an offset is converted
-// to UTC. Rows written before kickoffs were normalized can hold a bare time such as "20:00"; those fall back to the
-// end of the match date.
-const KICKOFF_OR_END_OF_DAY = `CASE WHEN m.kickoff_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
-    THEN COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', m.kickoff_time), m.match_date || 'T23:59:59.000Z')
-    ELSE m.match_date || 'T23:59:59.000Z' END`;
-
-// Timestamps are compared to the millisecond; datetime() would truncate to whole seconds.
-const MS = expression => `strftime('%Y-%m-%d %H:%M:%f', ${expression})`;
 // A player line is available at a cutoff only when the latest successful import of its source, competition and
 // season is at or before it, the link from the line's source player id to our player was made by then, and any
 // recorded result observation is too. Imports rewrite a source's lines and there is no per-record timestamp, so

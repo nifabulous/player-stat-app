@@ -1,6 +1,7 @@
 'use strict';
 
 const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
+const {forecastGoalKicks} = require('./football-goal-kicks');
 const {
   loadMatches, forecastFootballMatch, goalLineProbabilities, overUnderFromPmf, negativeBinomialPmf,
 } = require('./football-predictions');
@@ -56,6 +57,17 @@ function modelProbabilityForQuote({forecast, family, selection, line}) {
     const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
     return p === null ? null : {probability: p, pushProbability: dist.push || 0};
   }
+  if (family.includes('goal_kicks')) {
+    // Goal kicks come from their own forecast, which is unavailable until enough matches exist.
+    const expected = typeof forecast.goalKicks === 'function' ? forecast.goalKicks() : null;
+    if (!expected?.available) return null;
+    const team = family !== 'goal_kicks_total';
+    const lambda = family === 'home_goal_kicks_total' ? expected.home : family === 'away_goal_kicks_total' ? expected.away : expected.total;
+    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, team ? expected.teamDispersion : expected.totalDispersion, 80), threshold);
+    if (!dist) return null;
+    const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
+    return p === null ? null : {probability: p, pushProbability: dist.push || 0};
+  }
   return null;
 }
 
@@ -107,6 +119,10 @@ function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.05, minProbabilit
       _seasonMatches: seasonMatches,
     };
     const forecast = forecastFootballMatch(db, match, {cutoffAt: quote.capturedAt});
+    if (forecast) {
+      let goalKicks;
+      forecast.goalKicks = () => goalKicks ?? (goalKicks = forecastGoalKicks(db, match, {cutoffAt: quote.capturedAt}));
+    }
     forecastCache.set(cacheKey, forecast);
     return forecast;
   };
@@ -133,7 +149,8 @@ function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.05, minProbabilit
         : rawDecisionProb;
       const edge = decisionProb - implied;
       const ev = (decisionProb * (1 - push)) * odds + push - 1;
-      const familyMinEdge = (family === 'btts' || family.includes('cards')) ? Math.max(minEdge, 0.08) : minEdge;
+      // Cards, BTTS and goal kicks carry more model risk (goal kicks have under four months of history), so they need a bigger edge.
+      const familyMinEdge = (family === 'btts' || family.includes('cards') || family.includes('goal_kicks')) ? Math.max(minEdge, 0.08) : minEdge;
       if (edge >= familyMinEdge && ev > 0 && decisionProb >= minProbability) {
         candidates.push({...item, odds, edge, expectedValue: ev, modelProbability: decisionProb});
       }

@@ -170,3 +170,42 @@ test('the backfill cursor does not move past a failed fetch', async () => {
   assert.equal(stored, 6);
   db.close();
 });
+
+test('the goal kick capture time is set when a value is first stored or changes, and stays NULL without a value', () => {
+  const db = withDraft(openDb(':memory:'));
+  const match = importMatch(db, {seasonLabel: '2026/27'});
+  const at = () => db.prepare('SELECT goal_kicks_captured_at AS c FROM football_match_team_stats WHERE source = ? ORDER BY goal_kicks').all('flashscore').map(r => r.c);
+  const put = (goalKicks, capturedAt) => writeMatchTeamStats(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId,
+    source: 'flashscore', capturedAt, teamStats: stats({goalKicks: goalKicks[0]}, {goalKicks: goalKicks[1]})});
+
+  put([null, null], '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(at(), [null, null]);
+  put([14, 7], '2026-12-02T00:00:00.000Z');
+  assert.deepEqual(at(), ['2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z']);
+  // Rewriting the same value later does not make it look newer.
+  put([14, 7], '2026-12-09T00:00:00.000Z');
+  assert.deepEqual(at(), ['2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z']);
+  // A corrected value is new information as of its capture.
+  put([14, 8], '2026-12-10T00:00:00.000Z');
+  // Rows are ordered by goal kicks, so the corrected away value (8) comes before the unchanged home value (14).
+  assert.deepEqual(at(), ['2026-12-10T00:00:00.000Z', '2026-12-02T00:00:00.000Z']);
+  db.close();
+});
+
+test('a capture-time column added after the goal kick columns is picked up by the next write', () => {
+  const db = openDb(':memory:');
+  db.exec('ALTER TABLE football_match_team_stats ADD COLUMN goal_kicks INTEGER');
+  db.exec('ALTER TABLE football_match_team_stats ADD COLUMN throw_ins INTEGER');
+  const match = importMatch(db, {seasonLabel: '2026/27'});
+  const put = capturedAt => writeMatchTeamStats(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId,
+    source: 'flashscore', capturedAt, teamStats: stats({goalKicks: 14}, {goalKicks: 7})});
+  put('2026-12-01T00:00:00.000Z');
+  assert.deepEqual(db.prepare('PRAGMA table_info(football_match_team_stats)').all().map(c => c.name).filter(n => n === 'goal_kicks_captured_at'), []);
+  db.exec('ALTER TABLE football_match_team_stats ADD COLUMN goal_kicks_captured_at TEXT');
+  // The value is unchanged, so the first write after the column appears has nothing to stamp; a changed value does.
+  writeMatchTeamStats(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, source: 'flashscore',
+    capturedAt: '2026-12-02T00:00:00.000Z', teamStats: stats({goalKicks: 15}, {goalKicks: 7})});
+  const stamped = db.prepare('SELECT goal_kicks AS gk, goal_kicks_captured_at AS c FROM football_match_team_stats ORDER BY goal_kicks').all().map(r => ({...r}));
+  assert.deepEqual(stamped, [{gk: 7, c: null}, {gk: 15, c: '2026-12-02T00:00:00.000Z'}]);
+  db.close();
+});

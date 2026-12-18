@@ -128,7 +128,7 @@ async function fetchFlashscoreTeamStats(eventId, {fetchImpl = globalThis.fetch, 
 
 // goal_kicks and throw_ins come from a migration that the platform workstream numbers, so they are written only
 // when the columns exist. A missing value is NULL (not reported), never zero.
-const OPTIONAL_COLUMNS = ['goal_kicks', 'throw_ins'];
+const OPTIONAL_COLUMNS = ['goal_kicks', 'throw_ins', 'goal_kicks_captured_at'];
 const columnCache = new WeakMap();
 
 // Only a positive answer is cached, so a migration applied while a process is running is picked up on the next write.
@@ -140,15 +140,25 @@ function optionalColumns(db) {
   return found;
 }
 
-function writeMatchTeamStats(db, {matchId, homeTeamId, awayTeamId, source, teamStats}) {
+function writeMatchTeamStats(db, {matchId, homeTeamId, awayTeamId, source, teamStats, capturedAt = new Date().toISOString()}) {
   if (!teamStats || !teamStats.home || !teamStats.away) return 0;
   const extra = optionalColumns(db);
   const columns = ['match_id', 'team_id', 'source', 'shots', 'shots_on_target', 'corners', 'fouls', 'yellow_cards', 'red_cards', 'xg', ...extra];
-  const updatable = columns.slice(3);
+  const updatable = columns.slice(3).map(name => {
+    // The capture time moves only when the goal kick value is first stored or changes, so it always says when the
+    // stored value became known.
+    if (name === 'goal_kicks_captured_at') {
+      return `goal_kicks_captured_at = CASE
+        WHEN excluded.goal_kicks IS NOT NULL AND (football_match_team_stats.goal_kicks IS NULL
+          OR football_match_team_stats.goal_kicks <> excluded.goal_kicks) THEN excluded.goal_kicks_captured_at
+        ELSE football_match_team_stats.goal_kicks_captured_at END`;
+    }
+    return `${name} = COALESCE(excluded.${name}, football_match_team_stats.${name})`;
+  });
   const stmt = db.prepare(`INSERT INTO football_match_team_stats (${columns.join(', ')})
     VALUES (${columns.map(() => '?').join(', ')})
     ON CONFLICT(match_id, team_id, source) DO UPDATE SET
-      ${updatable.map(name => `${name} = COALESCE(excluded.${name}, football_match_team_stats.${name})`).join(',\n      ')}`);
+      ${updatable.join(',\n      ')}`);
   const camel = {goal_kicks: 'goalKicks', throw_ins: 'throwIns'};
   let written = 0;
   for (const [side, teamId] of [['home', homeTeamId], ['away', awayTeamId]]) {
@@ -158,7 +168,7 @@ function writeMatchTeamStats(db, {matchId, homeTeamId, awayTeamId, source, teamS
       matchId, teamId, source,
       row.shots ?? null, row.shotsOnTarget ?? null, row.corners ?? null, row.fouls ?? null,
       row.yellowCards ?? null, row.redCards ?? null, row.xg ?? null,
-      ...extra.map(name => row[camel[name]] ?? null),
+      ...extra.map(name => name === 'goal_kicks_captured_at' ? (row.goalKicks === null || row.goalKicks === undefined ? null : capturedAt) : (row[camel[name]] ?? null)),
     );
     written += 1;
   }
@@ -295,6 +305,7 @@ async function backfillFlashscoreTeamStats(db, {
 }
 
 module.exports = {
+  optionalColumns,
   parseFlashscoreTeamStats,
   fetchFlashscoreTeamStats,
   writeMatchTeamStats,
