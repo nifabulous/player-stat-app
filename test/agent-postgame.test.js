@@ -46,6 +46,7 @@ test('post-game analyst classifies a material minutes miss and preserves observe
   const finding = result.result.findings[0];
   assert.equal(finding.selectionId !== undefined, true);
   assert.ok(finding.codes.includes('MINUTES_ERROR'));
+  assert.equal(finding.codes.includes('SHOOTING_VARIANCE'), false);
   assert.equal(finding.facts.projectedMinutes, 33);
   assert.equal(finding.facts.actualMinutes, 19);
   assert.equal(finding.facts.actualValue, 3);
@@ -99,5 +100,28 @@ test('post-game analyst does not cross sport or season boundaries', () => {
   seedPostGame(db);
   const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2025/26', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
   assert.equal(result.result.analyzed, 0);
+  db.close();
+});
+
+test('post-game analyst only uses facts observable at the as-of time', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const beforeGame = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-17T03:00:00.000Z',
+  });
+  assert.equal(beforeGame.result.analyzed, 0);
+  appendSelectionResult(db, {
+    selectionId: db.prepare('SELECT id FROM prediction_selections LIMIT 1').get().id,
+    status: 'won', actualValue: 15, gradedAt: '2026-12-19T00:00:00.000Z', source: 'correction',
+  });
+  const asOfBeforeCorrection = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z',
+  });
+  assert.equal(asOfBeforeCorrection.result.analyzed, 1);
+  assert.equal(asOfBeforeCorrection.result.findings[0].resultStatus, 'lost');
+  const afterCorrection = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-20T00:00:00.000Z',
+  });
+  assert.equal(afterCorrection.result.findings[0].resultStatus, 'won');
   db.close();
 });

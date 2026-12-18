@@ -11,13 +11,15 @@ function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
 }
 
-function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameId = null} = {}) {
+function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameId = null, asOf = new Date().toISOString()} = {}) {
   const clauses = [];
-  const args = [];
+  const args = [asOf, asOf, sport, season, sport, season];
   clauses.push('pr.sport = ?', 'pr.season = ?', 'g.sport = ?', 'g.season = ?');
-  args.push(sport, season, sport, season);
   if (runId) { clauses.push('s.run_id = ?'); args.push(runId); }
   if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
+  clauses.push('s.created_at <= ?', 's.quote_captured_at <= ?', 'pr.generated_at <= ?', 'g.scheduled_at <= ?', 'g.updated_at <= ?',
+    '(p.actual_recorded_at IS NULL OR p.actual_recorded_at <= ?)');
+  args.push(asOf, asOf, asOf, asOf, asOf, asOf);
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
       p.minutes_json AS minutesJson, p.production_json AS productionJson, p.actual_json AS actualJson,
@@ -27,7 +29,9 @@ function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameI
     JOIN player_predictions p ON p.id = s.prediction_id
     JOIN games g ON g.id = s.game_id
     JOIN prediction_selection_results r ON r.selection_id = s.id
-      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2 WHERE r2.selection_id = s.id)
+      AND r.graded_at <= ?
+      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2
+        WHERE r2.selection_id = s.id AND r2.graded_at <= ?)
     WHERE ${clauses.join(' AND ')} ORDER BY s.id`).all(...args);
 }
 
@@ -58,7 +62,7 @@ function classify(row) {
   if (margin !== null && margin >= 20 && Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('BLOWOUT');
   if (Number.isFinite(projectedValue) && Number.isFinite(actualValue)) {
     const threshold = Math.max(5, Number.isFinite(deviation) && deviation > 0 ? deviation * 1.5 : 5);
-    if (Math.abs(projectedValue - actualValue) >= threshold) codes.push(['points', 'threes'].includes(row.market) ? 'SHOOTING_VARIANCE' : 'NORMAL_VARIANCE');
+    if (Math.abs(projectedValue - actualValue) >= threshold) codes.push('NORMAL_VARIANCE');
   }
   if (!codes.length) codes.push('NORMAL_VARIANCE');
   return {
@@ -76,7 +80,8 @@ function classify(row) {
 
 function runPostGameAnalyst(db, {sport = 'basketball', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
   if (sport !== 'basketball') throw new Error('post-game analyst currently supports basketball only');
-  const rows = runId || gameId ? settledRows(db, {sport, season, runId, gameId}) : [];
+  const asOf = new Date(now).toISOString();
+  const rows = runId || gameId ? settledRows(db, {sport, season, runId, gameId, asOf}) : [];
   const revision = crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
   return runAgent(db, {
     agentName: 'post-game', agentVersion: '1', sport, season,
