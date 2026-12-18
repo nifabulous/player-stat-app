@@ -1,0 +1,198 @@
+{
+ "note": "Trimmed real Flashscore PMS payload (Hull v Tottenham, 2026-12-14, event YcmJRJHO). Recorded 2026-12-18 to confirm card types are listed with explicit zeros.",
+ "settings": {
+  "findEventPMSById": {
+   "players": [
+    {
+     "teamId": "S66R0t75",
+     "position": {
+      "__typename": "PMSPlayerPosition",
+      "isGoalkeeper": false,
+      "name": "Centre back"
+     },
+     "participant": {
+      "id": "rL1xRV7U",
+      "name": "Egan John"
+     }
+    },
+    {
+     "teamId": "S66R0t75",
+     "position": {
+      "__typename": "PMSPlayerPosition",
+      "isGoalkeeper": false,
+      "name": "Wingback"
+     },
+     "participant": {
+      "id": "EkradkCg",
+      "name": "Giles Ryan"
+     }
+    },
+    {
+     "teamId": "S66R0t75",
+     "position": {
+      "__typename": "PMSPlayerPosition",
+      "isGoalkeeper": true,
+      "name": "Goalkeeper"
+     },
+     "participant": {
+      "id": "G0ZL7CGI",
+      "name": "Tzolakis Konstantinos"
+     }
+    },
+    {
+     "teamId": "S66R0t75",
+     "position": {
+      "__typename": "PMSPlayerPosition",
+      "isGoalkeeper": false,
+      "name": "Wingback"
+     },
+     "participant": {
+      "id": "thluq2xq",
+      "name": "Coyle Lewie"
+     }
+    },
+    {
+     "teamId": "S66R0t75",
+     "position": {
+      "__typename": "PMSPlayerPosition",
+      "isGoalkeeper": false,
+      "name": "Centre back"
+     },
+     "participant": {
+      "id": "2qbYQ9um",
+      "name": "Ajayi Semi"
+     }
+    }
+   ]
+  }
+ },
+ "stats": {
+  "findEventPMSById": {
+   "stats": {
+    "entries": [
+     {
+      "typeId": "CARDS_RED",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "EkradkCg"
+     },
+     {
+      "typeId": "CARDS_YELLOW",
+      "value": "1",
+      "rawValue": "1",
+      "playerId": "EkradkCg"
+     },
+     {
+      "typeId": "MATCH_MINUTES_PLAYED",
+      "value": "68",
+      "rawValue": "68",
+      "playerId": "EkradkCg"
+     },
+     {
+      "typeId": "SHOTS_TOTAL",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "EkradkCg"
+     },
+     {
+      "typeId": "CARDS_RED",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "rL1xRV7U"
+     },
+     {
+      "typeId": "CARDS_YELLOW",
+      "value": "1",
+      "rawValue": "1",
+      "playerId": "rL1xRV7U"
+     },
+     {
+      "typeId": "MATCH_MINUTES_PLAYED",
+      "value": "90",
+      "rawValue": "90",
+      "playerId": "rL1xRV7U"
+     },
+     {
+      "typeId": "SHOTS_TOTAL",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "rL1xRV7U"
+     },
+     {
+      "typeId": "CARDS_RED",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "2qbYQ9um"
+     },
+     {
+      "typeId": "CARDS_YELLOW",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "2qbYQ9um"
+     },
+     {
+      "typeId": "MATCH_MINUTES_PLAYED",
+      "value": "90",
+      "rawValue": "90",
+      "playerId": "2qbYQ9um"
+     },
+     {
+      "typeId": "SHOTS_TOTAL",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "2qbYQ9um"
+     },
+     {
+      "typeId": "CARDS_RED",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "thluq2xq"
+     },
+     {
+      "typeId": "CARDS_YELLOW",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "thluq2xq"
+     },
+     {
+      "typeId": "MATCH_MINUTES_PLAYED",
+      "value": "78",
+      "rawValue": "78",
+      "playerId": "thluq2xq"
+     },
+     {
+      "typeId": "SHOTS_TOTAL",
+      "value": "1",
+      "rawValue": "1",
+      "playerId": "thluq2xq"
+     },
+     {
+      "typeId": "CARDS_RED",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "G0ZL7CGI"
+     },
+     {
+      "typeId": "CARDS_YELLOW",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "G0ZL7CGI"
+     },
+     {
+      "typeId": "MATCH_MINUTES_PLAYED",
+      "value": "90",
+      "rawValue": "90",
+      "playerId": "G0ZL7CGI"
+     },
+     {
+      "typeId": "SHOTS_TOTAL",
+      "value": "0",
+      "rawValue": "0",
+      "playerId": "G0ZL7CGI"
+     }
+    ]
+   },
+   "ratings": []
+  }
+ }
+}
