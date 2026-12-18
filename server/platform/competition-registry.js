@@ -67,7 +67,7 @@ function resolveCompetition(sport, value) {
 }
 
 function getCompetition(sport, key) {
-  return byKey.get(`${sport}:${normalize(key)}`) || null;
+  return byKey.get(`${sport}:${String(key || '').trim().toLowerCase()}`) || byKey.get(`${sport}:${normalize(key)}`) || null;
 }
 
 function listCompetitions({sport = null, activeOnly = false} = {}) {

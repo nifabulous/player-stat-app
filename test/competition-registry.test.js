@@ -9,6 +9,7 @@ test('competition registry resolves aliases and preserves sport boundaries', () 
   assert.equal(resolveCompetition('football', 'EPL').key, 'premier-league');
   assert.equal(resolveCompetition('basketball', 'National Basketball Association').key, 'nba');
   assert.equal(resolveCompetition('football', 'NBA'), null);
+  assert.equal(getCompetition('football', 'premier-league').label, 'Premier League');
   assert.equal(getCompetition('basketball', 'euroleague').rules.playerFoulLimit, 5);
 });
 
