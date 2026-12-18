@@ -19,6 +19,7 @@ function normalizeFixture(input) {
   };
   if (fixture.homeTeamId === fixture.awayTeamId) throw new Error('fixture teams must differ');
   if ((fixture.homeScore !== null && !Number.isInteger(fixture.homeScore)) || (fixture.awayScore !== null && !Number.isInteger(fixture.awayScore))) throw new Error('fixture scores must be integers');
+  if (!['live', 'final'].includes(status) && (fixture.homeScore !== null || fixture.awayScore !== null)) throw new Error(`${status} fixture cannot carry scores`);
   if (status === 'final' && (fixture.homeScore === null || fixture.awayScore === null)) throw new Error('final fixture requires scores');
   return fixture;
 }

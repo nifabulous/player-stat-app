@@ -9,6 +9,7 @@ test('shared contracts normalize football and basketball fixtures', () => {
   assert.throws(() => normalizeFixture({id: 'g', sport: 'basketball', competition: 'NBA', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'scheduled', homeTeamId: 'h', awayTeamId: 'h'}), /teams must differ/);
   assert.throws(() => normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'final', homeTeamId: 'h', awayTeamId: 'a', homeScore: 'bad', awayScore: 1}), /homeScore/);
   assert.throws(() => normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'final', homeTeamId: 'h', awayTeamId: 'a', homeScore: 1.5, awayScore: 1}), /scores must be integers/);
+  assert.throws(() => normalizeFixture({id: 'g', sport: 'football', competition: 'Premier League', season: '2026/27', scheduledAt: '2026-12-18T10:00:00Z', status: 'scheduled', homeTeamId: 'h', awayTeamId: 'a', homeScore: 1, awayScore: 0}), /cannot carry scores/);
 });
 
 test('shared contracts enforce point-in-time prediction and market ordering', () => {
@@ -28,5 +29,6 @@ test('shared contracts validate settlements and agent decisions', () => {
   assert.equal(normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: 22, payout: 1.9, profit: 0.9, gradedAt: '2026-12-18T12:00:00Z'}).status, 'won');
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', gradedAt: '2026-12-18T12:00:00Z'}), /required/);
   assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: true, payout: ' ', profit: false, gradedAt: '2026-12-18T12:00:00Z'}), /valid number/);
+  assert.throws(() => normalizeSettlement({selectionId: 's', revision: 1, status: 'won', actualValue: 1, payout: 2, profit: -1, gradedAt: '2026-12-18T12:00:00Z'}), /cannot be negative/);
   assert.equal(normalizeAgentAssessment({agentName: 'critic', agentVersion: '1', sport: 'basketball', competition: 'NBA', season: '2026/27', gameId: 'g', decision: 'uncertain', decidedAt: '2026-12-18T09:00:00Z'}).decision, 'uncertain');
 });
