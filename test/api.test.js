@@ -86,6 +86,7 @@ test('GET /api/agents/insights reports agent health and decision totals', () => 
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.totals.executions, 3);
+  assert.equal(body.runs.length, 1);
   assert.equal(body.agents[0].agentName, 'head-analyst');
   assert.ok(body.agents.find(agent => agent.agentName === 'market-intelligence')?.lastRun);
   const invalid = await fetch(`${base}/api/agents/insights?limit=0`);

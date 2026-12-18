@@ -60,7 +60,7 @@ function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit =
     openFindings: findings.filter(row => row.status === 'open').reduce((sum, row) => sum + row.count, 0),
     decisions: decisions.reduce((sum, row) => sum + row.total, 0),
   };
-  return {sport, season, generatedAt: new Date().toISOString(), totals, agents: [...agents.values()], findings, decisions};
+  return {sport, season, generatedAt: new Date().toISOString(), limit: safeLimit, runs, totals, agents: [...agents.values()], findings, decisions};
 }
 
 module.exports = {getAgentInsights};
