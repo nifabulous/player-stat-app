@@ -10,9 +10,9 @@
 |---|---|---|---|
 | B01 | NBA assumptions audit & regression fixtures | Done | Merged in PR #69 |
 | B02 | Competition-aware basketball engine | Done | Merged in PR #69 (`competitions.js`, `prediction-generation.js`, `prediction-participation.js`, `team-prediction.js`, `team-context.js`) |
-| B03 | EuroLeague provider integration | Ready for PR | `server/providers/basketball/euroleague.js`, `flashscore-basketball.js`, `index.js`, `test/euroleague-provider.test.js` |
-| B04 | EuroLeague historical data & identity resolution | Next | Staging cross-competition identity/membership in `server/migration-drafts/basketball/` |
-| B05 | Cross-competition workload intelligence | Planned | `player_workload` integration |
+| B03 | EuroLeague provider integration | Done | Merged in PR #71 (`euroleague.js`, `flashscore-basketball.js`, `index.js`) |
+| B04 | EuroLeague historical data & identity resolution | Ready for PR | `server/basketball/identity.js`, `history-import.js`, `server/migration-drafts/basketball/001_basketball_memberships_and_workload.sql` |
+| B05 | Cross-competition workload intelligence | Next | `player_workload` & cross-competition minutes/fatigue windows |
 | B06–B11 | EuroLeague prediction, agents, replay, remaining P1s, UI, P2 | Planned | — |
 
 ## B01. Hardcoded NBA Assumptions Audit

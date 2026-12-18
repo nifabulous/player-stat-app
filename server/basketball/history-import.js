@@ -1,0 +1,275 @@
+'use strict';
+
+const {resolveBasketballCompetition} = require('./competitions');
+const {
+  resolveBasketballClubAndTeam,
+  resolveBasketballPlayer,
+} = require('./identity');
+const {
+  resolveGame,
+} = require('../identity');
+const {
+  putGameSource,
+  startImportRun,
+  finishImportRun,
+} = require('../canonical-store');
+
+function runTransaction(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function importBasketballBatch(db, batch, {
+  dryRun = false,
+  refreshFinal = false,
+  now = null,
+} = {}) {
+  if (!batch || batch.sport !== 'basketball' || !Array.isArray(batch.teams) || !Array.isArray(batch.games)) {
+    throw new Error('Normalized basketball batch with teams and games is required');
+  }
+  const competition = resolveBasketballCompetition(batch.league || 'NBA');
+  const fetchedAt = batch.fetchedAt || now || new Date().toISOString();
+  const runNow = now || fetchedAt;
+
+  if (dryRun) {
+    return {
+      dryRun: true,
+      league: competition.league,
+      competitionId: competition.id,
+      season: batch.season,
+      provider: batch.provider,
+      teamsSeen: batch.teams.length,
+      fixturesSeen: batch.games.length,
+      finalGamesSeen: batch.games.filter(g => g.status === 'final').length,
+      canonicalGamesChanged: 0,
+      playerLinesChanged: 0,
+    };
+  }
+
+  const run = startImportRun(db, {
+    season: batch.season,
+    requestedSource: batch.provider,
+    selectedSource: batch.provider,
+    now: runNow,
+    summary: {league: competition.league, competitionId: competition.id},
+  });
+
+  try {
+    const counters = runTransaction(db, () => {
+      const teamMap = new Map();
+      for (const team of batch.teams) {
+        const resolved = resolveBasketballClubAndTeam(db, {
+          provider: batch.provider,
+          providerTeamId: team.providerTeamId,
+          season: batch.season,
+          league: competition.league,
+          name: team.name,
+          sourceUrl: team.sourceUrl || null,
+          now: runNow,
+        });
+        teamMap.set(String(team.providerTeamId), resolved);
+      }
+
+      let canonicalGamesChanged = 0;
+      let playerLinesChanged = 0;
+      let skippedFinalGames = 0;
+      let finalGamesSeen = 0;
+
+      const deleteLines = db.prepare('DELETE FROM player_game_lines WHERE game_id = ? AND provider = ?');
+      const insertLine = db.prepare(`INSERT INTO player_game_lines
+        (game_id, player_id, team_id, provider, played, availability_status, started, position, minutes, points, counts_json, rating, source_url, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+
+      for (const game of batch.games) {
+        if (game.status === 'final') finalGamesSeen += 1;
+        const homeTeam = teamMap.get(String(game.homeProviderTeamId));
+        const awayTeam = teamMap.get(String(game.awayProviderTeamId));
+        if (!homeTeam || !awayTeam) {
+          throw new Error(`Game ${game.providerGameId} references unknown provider team`);
+        }
+
+        const existingSource = db.prepare(`SELECT g.id AS gameId, g.status
+          FROM game_sources gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.provider = ? AND gs.provider_game_id = ?`).get(batch.provider, String(game.providerGameId));
+
+        if (existingSource?.status === 'final' && !refreshFinal) {
+          skippedFinalGames += 1;
+          continue;
+        }
+
+        const resolvedGame = resolveGame(db, {
+          league: competition.league,
+          season: batch.season,
+          scheduledAt: game.scheduledAt,
+          homeTeamId: homeTeam.teamId,
+          awayTeamId: awayTeam.teamId,
+          provider: batch.provider,
+          providerGameId: String(game.providerGameId),
+        });
+        const canonicalGame = db.prepare('SELECT id, status FROM games WHERE id = ?').get(resolvedGame.id);
+        const canonicalIsFinal = canonicalGame?.status === 'final';
+        const incomingHasScores = Number.isFinite(game.homeScore) && Number.isFinite(game.awayScore);
+        const incomingIsDowngrade = canonicalIsFinal && (game.status !== 'final' || !incomingHasScores);
+        if (!canonicalIsFinal && game.status === 'final' && !incomingHasScores) {
+          throw new Error(`Final game ${game.providerGameId} is missing homeScore or awayScore`);
+        }
+
+        if (incomingIsDowngrade || (canonicalIsFinal && !refreshFinal)) {
+          putGameSource(db, {
+            gameId: resolvedGame.id,
+            provider: batch.provider,
+            providerGameId: String(game.providerGameId),
+            importRunId: run.id,
+            status: game.status,
+            scheduledAt: game.scheduledAt,
+            homeScore: game.homeScore ?? null,
+            awayScore: game.awayScore ?? null,
+            fetchedAt,
+            payload: game.payload || game,
+            sourceUrl: game.sourceUrl || null,
+          });
+          skippedFinalGames += 1;
+          continue;
+        }
+
+        db.prepare(`INSERT INTO games
+          (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+          VALUES (?, 'basketball', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            status = excluded.status,
+            scheduled_at = excluded.scheduled_at,
+            home_score = excluded.home_score,
+            away_score = excluded.away_score,
+            selected_source = excluded.selected_source,
+            updated_at = excluded.updated_at`).run(
+          resolvedGame.id,
+          competition.league,
+          batch.season,
+          game.scheduledAt,
+          game.status,
+          homeTeam.teamId,
+          awayTeam.teamId,
+          game.homeScore ?? null,
+          game.awayScore ?? null,
+          batch.provider,
+          fetchedAt,
+        );
+        canonicalGamesChanged += 1;
+
+        putGameSource(db, {
+          gameId: resolvedGame.id,
+          provider: batch.provider,
+          providerGameId: String(game.providerGameId),
+          importRunId: run.id,
+          status: game.status,
+          scheduledAt: game.scheduledAt,
+          homeScore: game.homeScore ?? null,
+          awayScore: game.awayScore ?? null,
+          fetchedAt,
+          payload: game.payload || game,
+          sourceUrl: game.sourceUrl || null,
+        });
+
+        if (Array.isArray(game.playerLines) && game.playerLines.length > 0) {
+          deleteLines.run(resolvedGame.id, batch.provider);
+        }
+        for (const line of game.playerLines || []) {
+          const lineTeam = teamMap.get(String(line.providerTeamId));
+          if (!lineTeam) {
+            throw new Error(`Player line ${line.providerPlayerId} references unknown team ${line.providerTeamId}`);
+          }
+          const resolvedPlayer = resolveBasketballPlayer(db, {
+            provider: batch.provider,
+            providerPlayerId: String(line.providerPlayerId),
+            providerName: line.providerName,
+            season: batch.season,
+            league: competition.league,
+            canonicalTeamId: lineTeam.teamId,
+            clubId: lineTeam.clubId,
+            birthDate: line.birthDate || null,
+            observedAt: game.scheduledAt,
+            knowledgeAt: fetchedAt,
+            sourceUrl: line.sourceUrl || game.sourceUrl || null,
+          });
+          const minutes = typeof line.minutes === 'number' && Number.isFinite(line.minutes) ? line.minutes : null;
+          const points = typeof line.points === 'number' && Number.isFinite(line.points) ? line.points : null;
+          const hasPositiveParticipation = (minutes !== null && minutes > 0) || (points !== null && points > 0);
+          const playedFlag = line.played === true
+            ? 1
+            : line.played === false
+              ? 0
+              : (game.status === 'final' && hasPositiveParticipation) ? 1 : 0;
+          const availabilityStatus = line.availabilityStatus || (
+            line.played === true
+              ? 'played'
+              : line.played === false
+                ? 'did-not-play'
+                : (game.status === 'final' && minutes === 0 && (points === 0 || points === null))
+                  ? 'did-not-play'
+                  : playedFlag === 1 ? 'played' : 'unknown'
+          );
+          insertLine.run(
+            resolvedGame.id,
+            resolvedPlayer.id,
+            lineTeam.teamId,
+            batch.provider,
+            playedFlag,
+            availabilityStatus,
+            line.started === true ? 1 : line.started === false ? 0 : null,
+            line.rawPosition || null,
+            minutes,
+            points,
+            JSON.stringify(line.counts || {}),
+            line.rating ?? null,
+            line.sourceUrl || game.sourceUrl || null,
+            fetchedAt,
+          );
+          playerLinesChanged += 1;
+        }
+      }
+
+      return {
+        fixturesSeen: batch.games.length,
+        finalGamesSeen,
+        canonicalGamesChanged,
+        playerLinesChanged,
+        skippedFinalGames,
+      };
+    });
+
+    finishImportRun(db, run.id, {
+      status: 'succeeded',
+      finishedAt: runNow,
+      counters,
+      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames},
+    });
+
+    return {
+      dryRun: false,
+      runId: run.id,
+      league: competition.league,
+      competitionId: competition.id,
+      season: batch.season,
+      provider: batch.provider,
+      ...counters,
+    };
+  } catch (error) {
+    finishImportRun(db, run.id, {
+      status: 'failed',
+      finishedAt: runNow,
+      summary: {league: competition.league, error: error.message},
+    });
+    throw error;
+  }
+}
+
+module.exports = {
+  importBasketballBatch,
+};
