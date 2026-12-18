@@ -395,6 +395,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
       };
     }),
     availability: {...availability},
+    minutesSemantics: 'conditional-on-playing',
+    playProbability,
     teamContext: matchup,
     opponentHistory,
     opportunity: {
