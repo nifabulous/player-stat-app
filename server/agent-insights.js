@@ -1,7 +1,11 @@
 'use strict';
 
+const MAX_INSIGHT_EXECUTIONS = 10000;
+
 function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit = 100} = {}) {
   const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  const totalRunCount = Number(db.prepare('SELECT COUNT(*) AS count FROM agent_runs WHERE sport = ? AND season = ?').get(sport, season).count || 0);
+  if (totalRunCount > MAX_INSIGHT_EXECUTIONS) throw new Error(`agent insight history exceeds ${MAX_INSIGHT_EXECUTIONS} executions; narrow retention before loading insights`);
   const runs = db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, status, provider, model,
       started_at AS startedAt, completed_at AS completedAt
     FROM agent_runs WHERE sport = ? AND season = ? ORDER BY started_at DESC, id DESC LIMIT ?`).all(sport, season, safeLimit);
@@ -48,7 +52,7 @@ function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit =
     WHERE r.sport = ? AND r.season = ? GROUP BY d.decision ORDER BY d.decision`).all(sport, season)
     .map(row => ({decision: row.decision, total: Number(row.total || 0), wins: Number(row.wins || 0), losses: Number(row.losses || 0), pushes: Number(row.pushes || 0), pending: Number(row.pending || 0)}));
   const totals = {
-    executions: executionCounts.reduce((sum, row) => sum + Number(row.count || 0), 0),
+    executions: totalRunCount,
     completed: executionCounts.filter(row => row.status === 'completed').reduce((sum, row) => sum + Number(row.count || 0), 0),
     failed: executionCounts.filter(row => row.status === 'failed').reduce((sum, row) => sum + Number(row.count || 0), 0),
     blocked: executionCounts.filter(row => row.status === 'blocked').reduce((sum, row) => sum + Number(row.count || 0), 0),
