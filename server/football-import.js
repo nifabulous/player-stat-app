@@ -12,6 +12,7 @@ const {
 const {stageSourceMatch, attachSourceMatch, recomputeMatch, dedupeCanonicalMatches} = require('./football-match-linking');
 const {linkSourceTeams} = require('./football-team-linking');
 const {writeMatchTeamStats} = require('./football-team-stats');
+const {loadTeamLinkOverrides} = require('./football-team-overrides');
 
 const STAT_COLUMNS = Object.freeze([
   'goals', 'own_goals', 'assists', 'shots', 'shots_on_target', 'shots_outside_box', 'key_passes', 'passes',
@@ -111,6 +112,23 @@ function applyTeamLinkOverrides(db, overrides = [], now, competitionId = null) {
   }
 }
 
+// Persisted decisions apply only to teams in this import, and only when they are safe: the target must exist here
+// (a database without that club simply has nothing to link to) and the source team must not already be linked to a
+// different entity, because remapping it would orphan matches already written. Anything skipped is reported.
+function applicablePersistedOverrides(db, source, matches, persisted) {
+  const inInput = new Set(matches.flatMap(match => [String(match.home.sourceTeamId), String(match.away.sourceTeamId)]));
+  const applicable = [];
+  const skipped = [];
+  for (const override of persisted.filter(item => item.source === source && inInput.has(item.sourceTeamId))) {
+    const target = resolve(db, override.sameAs.source, 'team', override.sameAs.sourceTeamId);
+    const current = resolve(db, source, 'team', override.sourceTeamId);
+    if (!target) skipped.push({sourceTeamId: override.sourceTeamId, reason: 'target-not-linked'});
+    else if (current && current !== target) skipped.push({sourceTeamId: override.sourceTeamId, reason: 'already-linked-to-another-team'});
+    else applicable.push(override);
+  }
+  return {applicable, skipped};
+}
+
 function validateMatch(match, source) {
   for (const key of ['sourceMatchId', 'date', 'status']) {
     if (match[key] === undefined || match[key] === null || match[key] === '') throw new Error(`${source} match is missing ${key}`);
@@ -120,7 +138,7 @@ function validateMatch(match, source) {
   }
 }
 
-function importSourceSeason(db, input, {now = () => new Date().toISOString()} = {}) {
+function importSourceSeason(db, input, {now = () => new Date().toISOString(), persistedTeamOverrides = undefined} = {}) {
   const {source, matches} = input || {};
   if (!source || !Array.isArray(matches)) throw new Error('importSourceSeason needs a source and a matches array');
   matches.forEach(match => validateMatch(match, source));
@@ -131,7 +149,8 @@ function importSourceSeason(db, input, {now = () => new Date().toISOString()} = 
     const result = transaction(db, () => {
       const competition = ensureCompetition(db, input.competition);
       const seasonId = ensureSeason(db, {competitionId: competition.id, label: normalized.label, format: normalized.format});
-      applyTeamLinkOverrides(db, input.teamLinkOverrides, now, competition.id);
+      const persisted = applicablePersistedOverrides(db, source, matches, persistedTeamOverrides ?? loadTeamLinkOverrides());
+      applyTeamLinkOverrides(db, [...(input.teamLinkOverrides || []), ...persisted.applicable], now, competition.id);
       for (const match of matches) {
         stageSourceMatch(db, {
           source, sourceMatchId: match.sourceMatchId, seasonId, seasonLabel: String(input.seasonLabel), matchDate: match.date,
@@ -177,7 +196,7 @@ function importSourceSeason(db, input, {now = () => new Date().toISOString()} = 
       const dedupe = dedupeCanonicalMatches(db, {seasonId});
       refreshSeasonDates(db, seasonId);
       return {seasonId, competitionId: competition.id, seasonLabel: normalized.label, matchesWritten, linesWritten,
-        lineupsWritten, held, teamReview: teams.review, dedupe};
+        lineupsWritten, held, teamReview: teams.review, dedupe, skippedTeamOverrides: persisted.skipped};
     });
     finishRun(db, runId, {...result, status: 'succeeded', lastSourceMatchId: matches.at(-1)?.sourceMatchId ?? null, now});
     return {...result, runId};

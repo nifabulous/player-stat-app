@@ -17,6 +17,11 @@ const {parseArgs} = require('../server/import-flashscore-football');
 const {parseArgs: parseRefreshArgs} = require('../server/refresh-flashscore-football');
 const {parseArgs: parseBackfillArgs, historicalSeasons, main: backfillMain} = require('../server/backfill-flashscore-football');
 
+test('the import migrates by default and skips pending migrations only when asked', () => {
+  assert.equal(parseArgs(['--competition', 'premier-league']).migrate, true);
+  assert.equal(parseArgs(['--competition', 'premier-league', '--no-migrate']).migrate, false);
+});
+
 test('parses Flashscore tournament feed into normalized finished and scheduled matches', () => {
   const feed = [
     '¬~AA÷finished-1¬AD÷1764000000¬AB÷3¬ER÷1¬PX÷team-home¬AE÷Alpha FC¬PY÷team-away¬AF÷Beta FC¬AG÷2¬AH÷1',
@@ -159,14 +164,14 @@ test('extracts upcoming fixtures from the same Flashscore tournament page', () =
 
 test('parses Flashscore football import options without changing the live dataset', () => {
   assert.deepEqual(parseArgs(['--competition', 'mls', '--max-matches', '5', '--no-player-stats']), {
-    competitions: ['mls'], maxMatches: 5, includePlayerStats: false,
+    competitions: ['mls'], maxMatches: 5, includePlayerStats: false, migrate: true,
   });
   assert.deepEqual(parseArgs([]), {
     competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
       'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league'],
-    maxMatches: undefined, includePlayerStats: true,
+    maxMatches: undefined, includePlayerStats: true, migrate: true,
   });
 });
 
