@@ -36,6 +36,12 @@ function marketSnapshots(db, {season = '2026/27', gameId = null, now = new Date(
 }
 
 function analyzeMovement(rows) {
+  const sideOdds = row => {
+    const raw = row.odds ?? (row.selection === 'under' ? row.underOdds : row.overOdds);
+    if (raw === null || raw === undefined || raw === '') return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+  };
   const groups = new Map();
   for (const row of rows) {
     const key = [row.provider, row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
@@ -47,12 +53,6 @@ function analyzeMovement(rows) {
     const first = snapshots[0];
     const latest = snapshots[snapshots.length - 1];
     const lineMoved = first.line !== null && latest.line !== null && Number(first.line) !== Number(latest.line);
-    const sideOdds = row => {
-      const raw = row.odds ?? (row.selection === 'under' ? row.underOdds : row.overOdds);
-      if (raw === null || raw === undefined || raw === '') return null;
-      const value = Number(raw);
-      return Number.isFinite(value) ? value : null;
-    };
     const firstOdds = sideOdds(first);
     const latestOdds = sideOdds(latest);
     const priceMoved = Number.isFinite(firstOdds) && Number.isFinite(latestOdds) && Math.abs(firstOdds - latestOdds) >= 0.1;
@@ -64,6 +64,26 @@ function analyzeMovement(rows) {
       recommendation: lineMoved ? 'recheck_model_edge' : 'monitor_price', evidenceIds: [],
       movement: {firstCapturedAt: first.capturedAt, latestCapturedAt: latest.capturedAt, firstLine: first.line, latestLine: latest.line, firstOdds, latestOdds, snapshots: snapshots.length},
     });
+  }
+  const providerGroups = new Map();
+  for (const row of rows) {
+    const key = [row.gameId, row.playerId || row.teamId || 'game', row.market, row.selection || ''].join('|');
+    if (!providerGroups.has(key)) providerGroups.set(key, new Map());
+    const provider = providerGroups.get(key);
+    const current = provider.get(row.provider);
+    if (!current || row.capturedAt > current.capturedAt) provider.set(row.provider, row);
+  }
+  for (const snapshots of providerGroups.values()) {
+    const providers = [...snapshots.values()];
+    if (providers.length < 2) continue;
+    const lines = new Set(providers.filter(row => row.line !== null && row.line !== undefined).map(row => Number(row.line)));
+    const odds = providers.map(sideOdds).filter(value => value !== null);
+    const oddsDiffer = odds.length >= 2 && Math.max(...odds) - Math.min(...odds) >= 0.1;
+    if (lines.size < 2 && !oddsDiffer) continue;
+    const first = providers[0];
+    findings.push({findingType: 'PROVIDER_DISAGREEMENT', severity: 'low', gameId: first.gameId, playerId: first.playerId,
+      summary: `providers disagree on ${first.market} ${first.selection || ''} for ${first.playerId || first.teamId || 'game market'}`.trim(),
+      recommendation: 'compare_provider_prices', evidenceIds: [], movement: {providers: providers.map(row => row.provider), lines: [...lines], odds}});
   }
   return findings;
 }
