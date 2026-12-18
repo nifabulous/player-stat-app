@@ -12,8 +12,11 @@ function json(value, fallback = {}) {
 }
 
 function settledRows(db, {runId, gameId = null} = {}) {
-  const gameClause = gameId ? ' AND s.game_id = ?' : '';
-  const args = gameId ? [runId, gameId] : [runId];
+  const clauses = [];
+  const args = [];
+  if (runId) { clauses.push('s.run_id = ?'); args.push(runId); }
+  if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
+  if (!clauses.length) return [];
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
       p.minutes_json AS minutesJson, p.production_json AS productionJson, p.actual_json AS actualJson,
@@ -24,7 +27,13 @@ function settledRows(db, {runId, gameId = null} = {}) {
     JOIN games g ON g.id = s.game_id
     JOIN prediction_selection_results r ON r.selection_id = s.id
       AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2 WHERE r2.selection_id = s.id)
-    WHERE s.run_id = ?${gameClause} ORDER BY s.id`).all(...args);
+    WHERE ${clauses.join(' AND ')} ORDER BY s.id`).all(...args);
+}
+
+function finiteOrNull(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
 function classify(row) {
@@ -32,12 +41,12 @@ function classify(row) {
   const minutes = json(row.minutesJson, {});
   const production = json(row.productionJson, {});
   const snapshot = json(row.snapshotJson, {});
-  const actualMinutes = Number(actual.minutes);
-  const projectedMinutes = Number(minutes.estimate);
-  const actualValue = row.actualValue === null || row.actualValue === undefined ? null : Number(row.actualValue);
+  const actualMinutes = finiteOrNull(actual.minutes);
+  const projectedMinutes = finiteOrNull(minutes.estimate);
+  const actualValue = finiteOrNull(row.actualValue);
   const metric = production[row.market] || {};
-  const projectedValue = Number(metric.estimate);
-  const deviation = Number(metric.deviation);
+  const projectedValue = finiteOrNull(metric.estimate);
+  const deviation = finiteOrNull(metric.deviation);
   const margin = Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore))
     ? Math.abs(Number(row.homeScore) - Number(row.awayScore)) : null;
   const codes = [];

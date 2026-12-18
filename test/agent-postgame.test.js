@@ -62,3 +62,23 @@ test('post-game analyst returns unknown when the settled value is unavailable', 
   assert.equal(result.result.findings[0].codes.includes('UNKNOWN'), true);
   db.close();
 });
+
+test('post-game analyst supports game-only scope', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', gameId: 'post-game', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.analyzed, 1);
+  db.close();
+});
+
+test('post-game analyst preserves nullable minutes and projections as unknown', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE player_predictions SET minutes_json = ?, production_json = ?, actual_json = ? WHERE id = 'post-prediction'")
+    .run(JSON.stringify({estimate: null}), JSON.stringify({points: {estimate: null, deviation: null}}), JSON.stringify({played: true, status: 'played', minutes: null, points: null}));
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.findings[0].facts.actualMinutes, null);
+  assert.equal(result.result.findings[0].facts.projectedMinutes, null);
+  assert.equal(result.result.findings[0].codes.includes('MINUTES_ERROR'), false);
+  db.close();
+});
