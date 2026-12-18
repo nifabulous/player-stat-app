@@ -27,7 +27,7 @@ test('agent shadow workflow uses the football adapter without invoking basketbal
   const result = runAgentShadowWorkflow(db, {sport: 'football', competition: 'Premier League', season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
   assert.equal(result.status, 'completed');
   assert.equal(result.head.status, 'skipped');
-  assert.equal(result.head.reason, 'agent-not-supported-for-sport');
+  assert.equal(result.head.reason, 'agent-not-scoped-to-competition');
   assert.equal(result.postgame.reason, 'no-prediction-run');
   db.close();
 });

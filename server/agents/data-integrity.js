@@ -7,6 +7,7 @@ const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {auditPredictionIntegrity} = require('../prediction-integrity');
 const {runAgent} = require('./runner');
+const {competitionLeague} = require('./sport-adapters');
 
 function integrityInputRevision(db, {runId = null} = {}) {
   if (!runId) return 'no-run';
@@ -31,8 +32,11 @@ function integrityInputRevision(db, {runId = null} = {}) {
 }
 
 function runDataIntegrityAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', runId = null, now = new Date().toISOString()} = {}) {
+  const league = competitionLeague(competition);
+  const runFilter = league ? 'sport = ? AND league = ? AND season = ?' : 'sport = ? AND season = ?';
+  const runArgs = league ? [sport, league, season] : [sport, season];
   const selectedRunId = runId || db.prepare(`SELECT id FROM prediction_runs
-    WHERE sport = ? AND season = ? ORDER BY generated_at DESC, id DESC LIMIT 1`).get(sport, season)?.id || null;
+    WHERE ${runFilter} ORDER BY generated_at DESC, id DESC LIMIT 1`).get(...runArgs)?.id || null;
   return runAgent(db, {
     agentName: 'data-integrity', agentVersion: '1', sport, competition, season,
     scope: {competition, runId: selectedRunId, dataRevision: integrityInputRevision(db, {runId: selectedRunId})}, now,

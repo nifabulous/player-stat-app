@@ -54,21 +54,22 @@ function runOne(db, name, options) {
   const {sport, competition, season, now, gameId, runId, horizonHours, minSample, question} = options;
   const adapter = resolveAgentAdapter({sport, competition});
   if (!supportsAgent(adapter, name)) return skippedAgentResult(adapter, name);
-  if (name === 'integrity') return runDataIntegrityAgent(db, {sport, competition: adapter.competition, season, runId, now});
-  if (name === 'research') return runNBAResearchAgent(db, {sport, competition: adapter.competition, season, gameId, now, horizonHours});
-  if (name === 'minutes') return runPlayingMinutesAgent(db, {sport, competition: adapter.competition, season, gameId, now, horizonHours});
-  if (name === 'analyst') return runPredictionAnalyst(db, {sport, competition: adapter.competition, season, gameId, now, horizonHours});
-  if (name === 'critic') return runPredictionCritic(db, {sport, competition: adapter.competition, season, gameId, now, horizonHours});
+  const normalizedSport = adapter.sport;
+  if (name === 'integrity') return runDataIntegrityAgent(db, {sport: normalizedSport, competition: adapter.competition, season, runId, now});
+  if (name === 'research') return runNBAResearchAgent(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (name === 'minutes') return runPlayingMinutesAgent(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (name === 'analyst') return runPredictionAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (name === 'critic') return runPredictionCritic(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'postgame') {
-    const selectedRunId = runId ? validatePredictionRun(db, {runId, sport, season, now}) : latestRunId(db, {sport, season, now});
-    return runPostGameAnalyst(db, {sport, competition: adapter.competition, season, runId: selectedRunId, gameId, now});
+    const selectedRunId = runId ? validatePredictionRun(db, {runId, sport: normalizedSport, season, now}) : latestRunId(db, {sport: normalizedSport, season, now});
+    return runPostGameAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, runId: selectedRunId, gameId, now});
   }
-  if (name === 'market') return runMarketIntelligenceAgent(db, {sport, competition: adapter.competition, season, gameId, now, horizonHours});
-  if (name === 'head') return runHeadAnalyst(db, {sport, competition: adapter.competition, season, now, horizonHours});
-  if (name === 'strategy') return runStrategyResearch(db, {sport, competition: adapter.competition, season, minSample, now});
-  if (name === 'model-improvement') return runModelImprovementAgent(db, {sport, competition: adapter.competition, season, minSample, now});
-  if (name === 'ticket-analysis') return runTicketAnalysisAgent(db, {sport, competition: adapter.competition, season, now});
-  if (name === 'briefing') return runDailyBriefingAgent(db, {sport, competition: adapter.competition, season, minSample, now});
+  if (name === 'market') return runMarketIntelligenceAgent(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (name === 'head') return runHeadAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, now, horizonHours});
+  if (name === 'strategy') return runStrategyResearch(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
+  if (name === 'model-improvement') return runModelImprovementAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
+  if (name === 'ticket-analysis') return runTicketAnalysisAgent(db, {sport: normalizedSport, competition: adapter.competition, season, now});
+  if (name === 'briefing') return runDailyBriefingAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'conversational') {
     if (!question) throw new Error('--question is required for conversational');
     return {status: 'completed', result: answerAnalystQuestion(db, {sport, season, question, now})};
@@ -86,7 +87,7 @@ function runAgents(db, {agent = 'all', sport = 'basketball', competition = null,
       const result = runOne(db, name, {sport, competition, season, now, gameId, runId, horizonHours, minSample, question});
       const status = result?.status === 'failed' ? 'failed'
         : ['blocked', 'partial'].includes(result?.status) ? result.status
-          : result?.status === 'skipped' && result?.reason === 'agent-not-supported-for-sport' ? 'skipped' : 'succeeded';
+        : result?.status === 'skipped' && ['agent-not-supported-for-sport', 'agent-not-scoped-to-competition'].includes(result?.reason) ? 'skipped' : 'succeeded';
       return {agent: name, status, result};
     }
     catch (error) { return {agent: name, status: 'failed', error: error.message}; }

@@ -1,6 +1,6 @@
 'use strict';
 
-const {resolveCompetition} = require('../platform/competition-registry');
+const {getCompetition, resolveCompetition} = require('../platform/competition-registry');
 
 const AGENT_CAPABILITIES = Object.freeze({
   basketball: Object.freeze(['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational']),
@@ -26,13 +26,23 @@ function resolveAgentAdapter({sport = 'basketball', competition = null} = {}) {
 }
 
 function supportsAgent(adapter, agentName) {
-  return adapter.capabilities.includes(agentName);
+  if (!adapter.capabilities.includes(agentName)) return false;
+  // Only loaders that filter their source rows by competition may run under
+  // an explicit competition scope. The remaining agents stay available in
+  // global sport mode until their loaders are competition-aware.
+  return adapter.competition === 'global' || ['integrity', 'postgame'].includes(agentName);
+}
+
+function competitionLeague(competition) {
+  if (!competition || competition === 'global') return null;
+  const [sport, key] = String(competition).split(':');
+  return getCompetition(sport, key)?.league || null;
 }
 
 function skippedAgentResult(adapter, agentName) {
   return {
     status: 'skipped',
-    reason: 'agent-not-supported-for-sport',
+    reason: adapter.competition === 'global' ? 'agent-not-supported-for-sport' : 'agent-not-scoped-to-competition',
     agent: agentName,
     sport: adapter.sport,
     competition: adapter.competition,
@@ -40,4 +50,4 @@ function skippedAgentResult(adapter, agentName) {
   };
 }
 
-module.exports = {AGENT_CAPABILITIES, resolveAgentAdapter, skippedAgentResult, supportsAgent};
+module.exports = {AGENT_CAPABILITIES, competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent};

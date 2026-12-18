@@ -36,10 +36,18 @@ test('agent control scopes football execution by competition and skips basketbal
   const results = runAgents(db, {sport: 'football', competition: 'Premier League', season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
   const byAgent = new Map(results.map(result => [result.agent, result]));
   assert.equal(byAgent.get('research').status, 'skipped');
-  assert.equal(byAgent.get('research').result.reason, 'agent-not-supported-for-sport');
+  assert.equal(byAgent.get('research').result.reason, 'agent-not-scoped-to-competition');
   assert.equal(byAgent.get('postgame').status, 'succeeded');
   assert.equal(byAgent.get('integrity').result.competition, 'football:premier-league');
   assert.equal(db.prepare('SELECT competition FROM agent_runs WHERE agent_name = ?').get('data-integrity').competition, 'football:premier-league');
+  db.close();
+});
+
+test('agent dispatch normalizes mixed-case sports before querying the database', () => {
+  const db = openDb(':memory:');
+  const result = runAgents(db, {sport: 'FOOTBALL', competition: 'Premier League', season: '2026/27', agent: 'integrity', now: '2026-12-18T00:00:00Z'})[0];
+  assert.equal(result.result.sport, 'football');
+  assert.equal(db.prepare("SELECT sport FROM agent_runs WHERE agent_name = 'data-integrity'").get().sport, 'football');
   db.close();
 });
 
@@ -49,6 +57,20 @@ test('identical agent inputs in separate competitions keep independent run ident
   runAgents(db, {sport: 'basketball', competition: 'WNBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T00:00:00.000Z'});
   const rows = db.prepare("SELECT competition FROM agent_runs WHERE agent_name = 'data-integrity' ORDER BY competition").all();
   assert.deepEqual(rows.map(row => row.competition), ['basketball:nba', 'basketball:wnba']);
+  db.close();
+});
+
+test('competition-scoped integrity selects the matching prediction run', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare(`INSERT INTO prediction_runs
+    (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  insert.run('nba-run', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'succeeded', '{}');
+  insert.run('wnba-run', 'basketball', 'WNBA', '2026/27', 'm', '1', 1, '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z', 'succeeded', '{}');
+  const nba = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'integrity', now: '2026-12-18T01:00:00Z'})[0];
+  const wnba = runAgents(db, {sport: 'basketball', competition: 'WNBA', season: '2026/27', agent: 'integrity', now: '2026-12-19T01:00:00Z'})[0];
+  assert.equal(nba.result.result.report.run.id, 'nba-run');
+  assert.equal(wnba.result.result.report.run.id, 'wnba-run');
   db.close();
 });
 

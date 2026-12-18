@@ -495,7 +495,8 @@ npm run stake:agent-job -- --season 2026/27 --capture-window t1
 
 Agent executions are scoped by sport and competition in `agent_runs`. The football adapter runs the shared integrity and
 post-game agents and reports basketball-only agents as explicit skips, so a multi-sport command never masquerades as a
-successful run for the wrong sport. The Stake job refreshes forecasts after player-market capture, runs the shadow
+successful run for the wrong sport. Explicit competition scopes run only agents whose loaders filter that competition;
+other agents return an explicit not-scoped skip until their loaders are upgraded. The Stake job refreshes forecasts after player-market capture, runs the shadow
 workflow, and stores an immutable shortlist snapshot. The daily import and market scheduler also invoke the shadow
 workflow automatically when enabled.
 
