@@ -22,6 +22,14 @@ function getAgentInsights(db, {sport = 'basketball', season = '2026/27', limit =
     const summary = agents.get(run.agentName);
     if (!summary.lastRun) summary.lastRun = run;
   }
+  const latestRuns = db.prepare(`SELECT id, agent_name AS agentName, agent_version AS agentVersion, status, provider, model,
+      started_at AS startedAt, completed_at AS completedAt
+    FROM (SELECT ar.*, ROW_NUMBER() OVER (PARTITION BY agent_name ORDER BY started_at DESC, id DESC) AS runRank
+      FROM agent_runs ar WHERE sport = ? AND season = ?) ranked WHERE runRank = 1`).all(sport, season);
+  for (const run of latestRuns) {
+    if (!agents.has(run.agentName)) agents.set(run.agentName, {agentName: run.agentName, executions: 0, completed: 0, failed: 0, blocked: 0, partial: 0, lastRun: null});
+    agents.get(run.agentName).lastRun = run;
+  }
   const findings = db.prepare(`SELECT finding_type AS findingType, severity, f.status AS status, COUNT(*) AS count
     FROM agent_findings f JOIN agent_runs r ON r.id = f.agent_run_id
     WHERE r.sport = ? AND r.season = ? GROUP BY finding_type, severity, f.status ORDER BY count DESC, findingType ASC`).all(sport, season)

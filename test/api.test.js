@@ -78,12 +78,16 @@ test('GET /api/agents/insights reports agent health and decision totals', () => 
   db.prepare(`INSERT INTO agent_runs
     (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at)
     VALUES ('insight-run-2', 'head-analyst', '1', 'basketball', '2026/27', '{}', 'insight-hash-2', 'blocked', '2026-12-18T00:01:00.000Z')`).run();
+  db.prepare(`INSERT INTO agent_runs
+    (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at)
+    VALUES ('insight-run-3', 'market-intelligence', '1', 'basketball', '2026/27', '{}', 'insight-hash-3', 'completed', '2026-12-18T00:02:00.000Z')`).run();
 }, async base => {
   const response = await fetch(`${base}/api/agents/insights?season=2026/27&limit=1`);
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(body.totals.executions, 2);
+  assert.equal(body.totals.executions, 3);
   assert.equal(body.agents[0].agentName, 'head-analyst');
+  assert.ok(body.agents.find(agent => agent.agentName === 'market-intelligence')?.lastRun);
   const invalid = await fetch(`${base}/api/agents/insights?limit=0`);
   assert.equal(invalid.status, 400);
 }));
