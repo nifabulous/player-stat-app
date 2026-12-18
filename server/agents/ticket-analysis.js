@@ -164,7 +164,6 @@ function analyzeTicket(db, {
   iterations = 5000,
 } = {}) {
   if (sport !== 'basketball') throw new Error('ticket analysis agent currently supports basketball only');
-  assertGlobalCompetition(competition, 'ticket analysis agent');
   const parsedNow = new Date(now);
   if (!Number.isFinite(parsedNow.getTime())) throw new Error('now must be a valid timestamp');
   const asOf = parsedNow.toISOString();
@@ -468,6 +467,7 @@ function runTicketAnalysisAgent(db, {
   now = new Date().toISOString(),
 } = {}) {
   if (sport !== 'basketball') throw new Error('ticket analysis agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'ticket analysis agent');
   const analysis = analyzeTicket(db, {sport, season, legs, minEdge, maxLegs, maxSameGameLegs, maxPerPlayer, now});
   const revision = ticketRevision(analysis);
 
