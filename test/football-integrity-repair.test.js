@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const linking = require('../server/football-linking');
 const {normalizeKickoff} = require('../server/football-normalize');
-const {planFootballIntegrityRepairs, applyFootballIntegrityRepairs} = require('../server/football-integrity-repair');
+const {planFootballIntegrityRepairs, applyFootballIntegrityRepairs, applyFootballIntegrityRepairsAtomically} = require('../server/football-integrity-repair');
 
 const NOW = () => '2026-12-18T12:00:00.000Z';
 const scheduled = (sourceMatchId, date, kickoffTime) => ({sourceMatchId, date, kickoffTime, status: 'scheduled',
@@ -27,6 +27,8 @@ test('normalizeKickoff returns UTC instants and rejects bare or zone-less times'
   assert.equal(normalizeKickoff(''), null);
   assert.equal(normalizeKickoff(null), null);
   assert.equal(normalizeKickoff('2026-13-45T99:00:00Z'), null);
+  assert.equal(normalizeKickoff('2026-02-30T20:00:00Z'), null);
+  assert.equal(normalizeKickoff('2028-02-29T20:00:00Z'), '2028-02-29T20:00:00.000Z');
 });
 
 test('a bare FBref kickoff time is not stored as the canonical kickoff', () => {
@@ -124,5 +126,43 @@ test('repair attaches an unattached bare twin to the legacy row\'s match before 
   const rows = db.prepare('SELECT source_match_id AS id, match_id AS m FROM football_source_matches').all();
   assert.deepEqual(rows.map(r => ({...r})), [{id: 'evt3', m: matchId}]);
   assert.equal(db.prepare('SELECT kickoff_time AS k FROM football_matches').get().k, '2026-12-19T13:00:00.000Z');
+  db.close();
+});
+
+test('repair rewrites an offset-bearing canonical kickoff as UTC', () => {
+  const db = openDb(':memory:');
+  importFlashscore(db, [scheduled('evt4', '2026-12-19', '2026-12-19T13:00:00.000Z')]);
+  db.prepare("UPDATE football_source_matches SET kickoff_time = '2026-12-19T15:00:00+02:00'").run();
+  db.prepare("UPDATE football_matches SET kickoff_time = '2026-12-19T15:00:00+02:00'").run();
+  assert.equal(planFootballIntegrityRepairs(db).nonIsoKickoffMatches, 1);
+  assert.equal(applyFootballIntegrityRepairs(db).kickoffRecomputed, 1);
+  assert.equal(db.prepare('SELECT kickoff_time AS k FROM football_matches').get().k, '2026-12-19T13:00:00.000Z');
+  assert.equal(planFootballIntegrityRepairs(db).nonIsoKickoffMatches, 0);
+  db.close();
+});
+
+test('the atomic repair rolls everything back and throws when a pair cannot be repaired', () => {
+  const db = openDb(':memory:');
+  const keeperId = legacyDuplicateState(db);
+  const teams = db.prepare('SELECT home_team_id AS h FROM football_matches WHERE id = ?').get(keeperId);
+  db.prepare("INSERT INTO football_players (id, display_name) VALUES ('p1', 'Same Player')").run();
+  // The same source player line on both canonical matches makes them impossible to reconcile.
+  for (const matchId of [keeperId, 'fm_twin']) {
+    db.prepare(`INSERT INTO football_player_lines (match_id, source, source_player_id, player_id, source_team_id, team_id, minutes)
+      VALUES (?, 'flashscore', 's1', 'p1', 'fs-home', ?, 90)`).run(matchId, teams.h);
+  }
+  const before = {matches: count(db, 'SELECT COUNT(*) AS n FROM football_matches'), prefixed: planFootballIntegrityRepairs(db).prefixedSourceMatches};
+  assert.throws(() => applyFootballIntegrityRepairsAtomically(db), /nothing was changed/);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), before.matches);
+  assert.equal(planFootballIntegrityRepairs(db).prefixedSourceMatches, before.prefixed);
+  db.close();
+});
+
+test('the atomic repair commits when every pair is repaired', () => {
+  const db = openDb(':memory:');
+  legacyDuplicateState(db);
+  const result = applyFootballIntegrityRepairsAtomically(db);
+  assert.equal(result.merged, 1);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), 1);
   db.close();
 });

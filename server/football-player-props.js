@@ -42,6 +42,23 @@ const PROP_MARKET_SPECS = Object.freeze({
   player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => reported(row.tackles)},
 });
 
+// Kickoff as a comparable timestamp. Rows written before kickoffs were normalized can hold a bare time such as
+// "20:00"; those fall back to the end of the match date until the integrity repair has been applied.
+const KICKOFF_OR_END_OF_DAY = `CASE WHEN m.kickoff_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
+    THEN m.kickoff_time ELSE m.match_date || 'T23:59:59.000Z' END`;
+
+// Timestamps are compared to the millisecond; datetime() would truncate to whole seconds.
+const MS = expression => `strftime('%Y-%m-%d %H:%M:%f', ${expression})`;
+// A player line is available at a cutoff only when the latest successful import of its source, competition and
+// season is at or before it, and any recorded result observation is too. Imports rewrite a source's lines and
+// there is no per-record timestamp, so this fails closed: it can understate old-cutoff history, never leak.
+// Uses aliases l (player line) and m (match) and two cutoff placeholders.
+const LINE_AVAILABLE = `${MS(`(SELECT MAX(r.finished_at) FROM football_import_runs r
+        JOIN football_seasons rs ON rs.id = m.season_id
+        WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
+          AND r.season_label = rs.label)`)} <= ${MS('?')}
+      AND (m.result_observed_at IS NULL OR ${MS('m.result_observed_at')} <= ${MS('?')})`;
+
 const SUPPORTED_PROP_MARKETS = Object.freeze(Object.keys(PROP_MARKET_SPECS));
 
 function matchTimestamp(row) {
@@ -119,19 +136,18 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
   const rows = db.prepare(`SELECT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId,
       COUNT(DISTINCT l.match_id) AS teamGames,
-      MAX(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) AS lastPlayedAt,
+      MAX(${KICKOFF_OR_END_OF_DAY}) AS lastPlayedAt,
       0 AS inLineup
     FROM football_player_lines l
     JOIN football_players p ON p.id = l.player_id
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.team_id IN (?, ?)
       AND m.status = 'finished'
-      AND m.result_observed_at IS NOT NULL
-      AND datetime(m.result_observed_at) <= datetime(?)
-      AND (m.lineups_observed_at IS NULL OR datetime(m.lineups_observed_at) <= datetime(?))
+      AND ${LINE_AVAILABLE}
+      AND (m.lineups_observed_at IS NULL OR ${MS('m.lineups_observed_at')} <= ${MS('?')})
       AND m.match_date >= ?
-      AND datetime(COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z')) < datetime(?)
-    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, floorDate, cutoffAt);
+      AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
+    GROUP BY p.id, l.team_id`).all(homeTeamId, awayTeamId, cutoffAt, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const lineupRows = matchId
     ? db.prepare(`SELECT DISTINCT p.id AS playerId, p.display_name AS displayName, lu.team_id AS teamId,
           0 AS teamGames, m.lineups_observed_at AS lastPlayedAt,
@@ -142,7 +158,7 @@ function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt
         WHERE lu.match_id = ?
           AND m.lineups_source = lu.source
           AND m.lineups_observed_at IS NOT NULL
-          AND datetime(m.lineups_observed_at) <= datetime(?)`).all(matchId, cutoffAt)
+          AND ${MS('m.lineups_observed_at')} <= ${MS('?')}`).all(matchId, cutoffAt)
     : [];
 
   const byId = new Map();
@@ -280,25 +296,19 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const aliases = aliasPlayerIds(db, playerIds);
   const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
-  // result_observed_at is only recorded for live-captured results. For a historical import the latest successful
-  // import of that source, competition and season bounds when the data existed in this system. A match with
-  // neither is excluded because its availability cannot be established.
   const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
       l.shots_on_target, l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
-      COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt, m.id AS matchId
+      ${KICKOFF_OR_END_OF_DAY} AS playedAt, m.id AS matchId
     FROM football_player_lines l
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.player_id IN (${queryIds.map(() => '?').join(', ')})
       AND m.status = 'finished'
-      AND datetime(COALESCE(m.result_observed_at, (SELECT MAX(r.finished_at) FROM football_import_runs r
-        JOIN football_seasons rs ON rs.id = m.season_id
-        WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
-          AND r.season_label = rs.label))) <= datetime(?)
+      AND ${LINE_AVAILABLE}
       AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
-      AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?
+      AND ${KICKOFF_OR_END_OF_DAY} < ?
       AND l.minutes > 0
-    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, floorDate, cutoffAt);
+    ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const rowsByAlias = new Map();
   for (const row of rows) {
     if (!rowsByAlias.has(row.playerId)) rowsByAlias.set(row.playerId, []);
@@ -546,7 +556,7 @@ function listFootballPlayerProps(db, {
     JOIN football_teams ht ON ht.id = m.home_team_id
     JOIN football_teams at ON at.id = m.away_team_id
     ${whereClause}
-    ORDER BY COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') ASC
+    ORDER BY ${KICKOFF_OR_END_OF_DAY} ASC
     LIMIT 100`).all(...params);
 
   const allProps = [];
@@ -586,4 +596,5 @@ module.exports = {
   listFootballPlayerProps,
   projectPropStats,
   batchPlayerHistoryBefore,
+  indexSquadPlayers,
 };

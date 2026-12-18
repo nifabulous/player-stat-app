@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {projectPropStats, batchPlayerHistoryBefore} = require('../server/football-player-props');
+const {projectPropStats, batchPlayerHistoryBefore, indexSquadPlayers} = require('../server/football-player-props');
 const {parseFlashscorePlayerStats} = require('../server/providers/flashscore-football');
 
 const row = (overrides = {}) => ({
@@ -58,14 +58,17 @@ function historyFixture(db) {
   db.exec(`
     INSERT INTO football_competitions (id, name, country, kind) VALUES ('premier-league', 'Premier League', 'England', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000001, 'premier-league', '2026/27', 'split');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-11-02T00:00:00.000Z', '2026-11-02T00:05:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES ('ft-h', 'Arsenal', 'England'), ('ft-a', 'Chelsea', 'England');
-    INSERT INTO football_players (id, display_name, birth_date) VALUES ('fp-1', 'Bukayo Saka', '2001-09-05'),
+    INSERT INTO football_players (id, display_name, birth_date) VALUES ('fp-mix', 'Only Mixed', '1990-02-02'), ('fp-1', 'Bukayo Saka', '2001-09-05'),
       ('fp-2', 'bukayo saka', '2001-09-05'), ('fp-other', 'Bukayo Saka', '1999-01-01');
     INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, lines_source, result_observed_at) VALUES
       ('fm-a', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'flashscore', '2026-11-01T17:30:00.000Z'),
       ('fm-late', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'flashscore', '2026-12-20T09:00:00.000Z'),
       ('fm-hist', 1000001, '2026-10-01', '2026-10-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', NULL),
-      ('fm-norun', 1000001, '2026-10-02', '2026-10-02T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'statsbomb', NULL);
+      ('fm-norun', 1000001, '2026-10-02', '2026-10-02T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'statsbomb', NULL),
+      ('fm-mix', 1000001, '2026-10-05', '2026-10-05T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', '2026-10-05T18:00:00.000Z');
     INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
       ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded'),
       ('statsbomb', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', NULL, 'failed');
@@ -85,6 +88,7 @@ function historyFixture(db) {
   insertAlias.run('fm-a', 'fbref', 'fb-2', 'fp-2', 3);
   insertAlias.run('fm-hist', 'fbref', 'fb-o', 'fp-other', 9);
   insertAlias.run('fm-norun', 'statsbomb', 'sb-1', 'fp-1', 4);
+  insertAlias.run('fm-mix', 'fbref', 'fb-mix', 'fp-mix', 6);
 }
 
 test('a match with lines from two sources contributes one appearance', () => {
@@ -102,6 +106,46 @@ test('a historical import is available from its latest successful import, and ne
   assert.ok(ids('2026-12-01T00:00:00.000Z').includes('fm-hist'));
   // The fbref season was imported on 2026-11-28, so a cutoff before that could not have seen it.
   assert.ok(!ids('2026-11-20T00:00:00.000Z').includes('fm-hist'));
+  db.close();
+});
+
+test('a live result observation does not make later-imported lines from another source available', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-mix'], cutoff).get('fp-mix').map(r => r.matchId);
+  // fm-mix result was observed 2026-10-05 but its selected fbref lines were imported 2026-11-28.
+  assert.deepEqual(ids('2026-11-20T00:00:00.000Z'), []);
+  assert.deepEqual(ids('2026-12-01T00:00:00.000Z'), ['fm-mix']);
+  db.close();
+});
+
+test('a Flashscore result observed before the cutoff does not make lines imported after it available', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  // fm-a's result was observed 2026-11-01T17:30Z but the Flashscore season was last imported 2026-11-02T00:05Z.
+  assert.ok(!ids('2026-11-01T20:00:00.000Z').includes('fm-a'));
+  assert.ok(ids('2026-11-03T00:00:00.000Z').includes('fm-a'));
+  db.close();
+});
+
+test('a legacy bare kickoff time does not drop a match from history', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_matches SET kickoff_time = '20:00' WHERE id = 'fm-a'").run();
+  const history = batchPlayerHistoryBefore(db, ['fp-1'], '2026-12-01T00:00:00.000Z').get('fp-1');
+  assert.deepEqual(history.map(r => r.matchId), ['fm-a', 'fm-hist']);
+  db.close();
+});
+
+test('availability is compared to the millisecond, not the second', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare(`INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status)
+    VALUES ('statsbomb', 'premier-league', '2026/27', '2026-12-05T11:59:00.000Z', '2026-12-05T12:00:00.900Z', 'succeeded')`).run();
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  assert.ok(!ids('2026-12-05T12:00:00.500Z').includes('fm-norun'));
+  assert.ok(ids('2026-12-05T12:00:00.950Z').includes('fm-norun'));
   db.close();
 });
 
@@ -131,5 +175,35 @@ test('history excludes results first observed after the prediction cutoff', () =
   historyFixture(db);
   const history = batchPlayerHistoryBefore(db, ['fp-1'], '2026-12-01T00:00:00.000Z').get('fp-1');
   assert.deepEqual(history.map(r => r.matchId), ['fm-a', 'fm-hist']);
+  db.close();
+});
+
+const squadIds = (db, cutoffAt) => indexSquadPlayers(db, {homeTeamId: 'ft-h', awayTeamId: 'ft-a', cutoffAt}).map(p => p.playerId);
+
+test('the squad index applies the same import availability rule as history', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // fm-a's Flashscore result was observed at 2026-11-01T17:30Z but its lines were imported at 2026-11-02T00:05Z.
+  assert.ok(!squadIds(db, '2026-11-01T20:00:00.000Z').includes('fp-1'));
+  assert.ok(squadIds(db, '2026-11-03T00:00:00.000Z').includes('fp-1'));
+  db.close();
+});
+
+test('the squad index compares observation times to the millisecond', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  db.prepare("UPDATE football_import_runs SET finished_at = '2026-10-31T00:00:00.000Z' WHERE source = 'flashscore'").run();
+  db.prepare("UPDATE football_matches SET result_observed_at = '2026-11-01T17:30:00.900Z' WHERE id = 'fm-a'").run();
+  assert.ok(!squadIds(db, '2026-11-01T17:30:00.500Z').includes('fp-1'));
+  assert.ok(squadIds(db, '2026-11-01T17:30:00.950Z').includes('fp-1'));
+  db.close();
+});
+
+test('the squad index admits a historical import with no result observation once it has been imported', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  // fm-hist has no result_observed_at; its fbref season was imported 2026-11-28 and fp-2 played there.
+  assert.ok(squadIds(db, '2026-12-01T00:00:00.000Z').includes('fp-2'));
+  assert.ok(!squadIds(db, '2026-11-20T00:00:00.000Z').includes('fp-2'));
   db.close();
 });

@@ -17,6 +17,8 @@ function footballPropsFixture(db) {
       ('premier-league', 'Premier League', 'England', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
       (1000001, 'premier-league', '2026/27', 'split', '2026-08-01', '2027-05-31');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-11-29T00:00:00.000Z', '2026-11-29T00:05:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES
       ('ft-home', 'Arsenal', 'England'),
       ('ft-away', 'Chelsea', 'England');
@@ -32,7 +34,7 @@ function footballPropsFixture(db) {
   `);
   const insertLine = db.prepare(`INSERT INTO football_player_lines
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, passes, tackles, fouls, yellow_cards, red_cards, xg, xa)
-    VALUES (?, 'fixture', ?, ?, 'st-h', 'ft-home', 'FW', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`);
+    VALUES (?, 'flashscore', ?, ?, 'st-h', 'ft-home', 'FW', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`);
   for (const id of ['fm-1', 'fm-2', 'fm-3', 'fm-4']) {
     insertLine.run(id, 'saka', 'fp-saka', 90, 1, 1, 4, 2, 35, 1, 1, 0, 0.7, 0.4);
     insertLine.run(id, 'nwan', 'fp-sub', 80, 1, 0, 3, 1, 25, 1, 1, 0, 0.5, 0.2);
@@ -120,6 +122,8 @@ test('prefers recently active Last-First duplicate player row over stale First-L
     INSERT INTO football_competitions (id, name, country, kind) VALUES ('premier-league', 'Premier League', 'England', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
       (1000001, 'premier-league', '2026/27', 'split', '2025-08-01', '2027-05-31');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-11-29T00:00:00.000Z', '2026-11-29T00:05:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES
       ('ft-home', 'Aston Villa', 'England'),
       ('ft-away', 'PSG', 'France');
@@ -150,18 +154,22 @@ test('prefers recently active Last-First duplicate player row over stale First-L
   db.close();
 });
 
-test('does not rank duplicate player rows using null or post-cutoff observation timestamps', () => {
+test('does not rank duplicate player rows using lines imported or observed after the cutoff', () => {
   const db = openDb(':memory:');
   db.exec(`
     INSERT INTO football_competitions (id, name, country, kind) VALUES ('premier-league', 'Premier League', 'England', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
       (1000001, 'premier-league', '2026/27', 'split', '2025-08-01', '2027-05-31');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-12-08T14:30:00.000Z', '2026-12-08T15:00:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES
       ('ft-home', 'Aston Villa', 'England'),
       ('ft-away', 'PSG', 'France');
     INSERT INTO football_players (id, display_name, birth_date) VALUES
       ('fp-old', 'Aaron Wan-Bissaka', '1997-11-26'),
       ('fp-late', 'Wan-Bissaka Aaron', NULL);
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded');
     INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, result_observed_at, lineups_source, lineups_observed_at) VALUES
       ('fm-old', 1000001, '2025-12-14', '2025-12-14T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 1, 1, '2025-12-14T17:30:00.000Z', NULL, NULL),
       ('fm-late-obs', 1000001, '2026-11-21', '2026-11-21T15:00:00.000Z', 'ft-home', 'ft-away', 'finished', 2, 0, '2026-12-08T16:00:00.000Z', NULL, NULL),

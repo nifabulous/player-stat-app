@@ -21,9 +21,10 @@ function prefixedRows(db) {
     WHERE p.source = 'flashscore' AND p.source_match_id LIKE ?`).all(PREFIX.length + 1, PREFIX.length + 1, `${PREFIX}%`);
 }
 
+// Every canonical kickoff that is not already a UTC instant: bare times, zone-less values and offset-bearing ones.
 function nonIsoKickoffMatchIds(db) {
   return db.prepare('SELECT id, kickoff_time AS kickoffTime FROM football_matches WHERE kickoff_time IS NOT NULL')
-    .all().filter(row => normalizeKickoff(row.kickoffTime) === null).map(row => row.id);
+    .all().filter(row => normalizeKickoff(row.kickoffTime) !== row.kickoffTime).map(row => row.id);
 }
 
 function planFootballIntegrityRepairs(db) {
@@ -78,4 +79,25 @@ function applyFootballIntegrityRepairs(db) {
   return result;
 }
 
-module.exports = {planFootballIntegrityRepairs, applyFootballIntegrityRepairs};
+// All or nothing. A pair that cannot be repaired, or a postcondition that still fails, rolls everything back so
+// a run never reports success while leaving prefixed ids or duplicate matches behind.
+function applyFootballIntegrityRepairsAtomically(db) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = applyFootballIntegrityRepairs(db);
+    if (result.skipped.length) {
+      throw new Error(`${result.skipped.length} source matches could not be repaired and nothing was changed; first: ${result.skipped[0].sourceMatchId}: ${result.skipped[0].reason}`);
+    }
+    const remaining = planFootballIntegrityRepairs(db);
+    if (remaining.prefixedSourceMatches !== 0 || remaining.nonIsoKickoffMatches !== 0) {
+      throw new Error(`repair postcondition failed and nothing was changed: ${JSON.stringify(remaining)}`);
+    }
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+module.exports = {planFootballIntegrityRepairs, applyFootballIntegrityRepairs, applyFootballIntegrityRepairsAtomically};

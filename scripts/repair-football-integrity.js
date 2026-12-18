@@ -5,11 +5,18 @@ const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 const {openDb} = require('../server/db');
 const {backupDatabase} = require('../server/migrations');
-const {planFootballIntegrityRepairs, applyFootballIntegrityRepairs} = require('../server/football-integrity-repair');
+const {planFootballIntegrityRepairs, applyFootballIntegrityRepairsAtomically} = require('../server/football-integrity-repair');
 
 function argValue(argv, name) {
   const index = argv.indexOf(name);
   return index >= 0 ? argv[index + 1] : null;
+}
+
+function assertOutsideImportWindow(now = new Date()) {
+  const lagos = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit', hour12: false})
+    .formatToParts(now).map(part => [part.type, Number(part.value)]));
+  const minuteOfDay = (lagos.hour % 24) * 60 + lagos.minute;
+  if (minuteOfDay >= 7 * 60 + 30 && minuteOfDay < 8 * 60 + 30) throw new Error('refusing to run during the 07:30 to 08:30 WAT daily import window');
 }
 
 function main(argv = process.argv.slice(2)) {
@@ -20,8 +27,7 @@ function main(argv = process.argv.slice(2)) {
     finally { readOnly.close(); }
     return;
   }
-  const hour = Number(new Date().toLocaleString('en-GB', {timeZone: 'Africa/Lagos', hour: '2-digit', hour12: false}));
-  if (hour === 7 || hour === 8) throw new Error('refusing to run during the 07:30 to 08:30 WAT daily import window');
+  assertOutsideImportWindow();
   const db = openDb(dbPath);
   try {
     const plan = planFootballIntegrityRepairs(db);
@@ -30,15 +36,10 @@ function main(argv = process.argv.slice(2)) {
       return;
     }
     const backup = backupDatabase(dbPath);
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = applyFootballIntegrityRepairs(db);
-      db.exec('COMMIT');
-      process.stdout.write(`${JSON.stringify({status: 'applied', plan, result, backup}, null, 2)}\n`);
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    // The backup can take minutes, so check the window again immediately before writing.
+    assertOutsideImportWindow();
+    const result = applyFootballIntegrityRepairsAtomically(db);
+    process.stdout.write(`${JSON.stringify({status: 'applied', plan, result, backup}, null, 2)}\n`);
   } finally {
     db.close();
   }
@@ -48,4 +49,4 @@ if (require.main === module) {
   try { main(); } catch (error) { process.stderr.write(`Repair failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = {main};
+module.exports = {main, assertOutsideImportWindow};
