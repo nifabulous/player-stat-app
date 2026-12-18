@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+'use strict';
+
+const crypto = require('node:crypto');
+const path = require('node:path');
+const {openDb, readSport} = require('../db');
+const {loadDotEnv} = require('../env');
+const {recordAgentDecisions} = require('./decisions');
+const {runAgent} = require('./runner');
+
+const DEFAULT_HORIZON_HOURS = 24;
+const MAX_HORIZON_HOURS = 72;
+
+function parseJson(value, fallback = {}) {
+  try { return JSON.parse(value || ''); } catch { return fallback; }
+}
+
+function number(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const result = Number(value);
+  return Number.isFinite(result) ? result : null;
+}
+
+function timestamp(value, field) {
+  const result = new Date(value);
+  if (!Number.isFinite(result.getTime())) throw new Error(`${field} must be a valid timestamp`);
+  return result.toISOString();
+}
+
+function horizon(value) {
+  const result = Number(value ?? DEFAULT_HORIZON_HOURS);
+  if (!Number.isFinite(result) || result <= 0 || result > MAX_HORIZON_HOURS) throw new Error(`hours must be between 1 and ${MAX_HORIZON_HOURS}`);
+  return result;
+}
+
+function pendingSelections(db, {season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+  const asOf = timestamp(now, 'now');
+  const end = new Date(Date.parse(asOf) + horizon(horizonHours) * 60 * 60 * 1000).toISOString();
+  const clauses = [
+    'pr.sport = \'basketball\'', 'pr.season = ?', "g.status = 'scheduled'", 'g.scheduled_at >= ?', 'g.scheduled_at < ?',
+    'g.updated_at <= ?', 's.created_at <= ?', 's.quote_captured_at <= ?', 'pr.generated_at <= ?',
+    'pp.generated_at <= ?', 'pp.cutoff_at <= ?', 'r.selection_id IS NULL',
+  ];
+  const args = [season, asOf, end, asOf, asOf, asOf, asOf, asOf, asOf];
+  if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
+  return db.prepare(`SELECT s.id AS selectionId, s.game_id AS gameId, s.player_id AS playerId, s.market, s.side, s.line, s.odds,
+      s.model_probability AS modelProbability, s.edge, s.expected_value AS expectedValue, s.quote_captured_at AS quoteCapturedAt,
+      s.snapshot_json AS selectionSnapshotJson, pp.production_json AS productionJson, pp.minutes_json AS minutesJson,
+      pp.feature_snapshot_json AS featureSnapshotJson, g.scheduled_at AS scheduledAt,
+      COALESCE(p.preferred_name, p.display_name) AS playerName
+    FROM prediction_selections s
+    JOIN prediction_runs pr ON pr.id = s.run_id
+    JOIN player_predictions pp ON pp.id = s.prediction_id
+    JOIN games g ON g.id = s.game_id
+    JOIN canonical_players p ON p.id = s.player_id
+    LEFT JOIN prediction_selection_results r ON r.selection_id = s.id
+      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2 WHERE r2.selection_id = s.id)
+    WHERE ${clauses.join(' AND ')} ORDER BY g.scheduled_at ASC, s.id ASC`).all(...args)
+    .map(row => ({...row, selectionSnapshot: parseJson(row.selectionSnapshotJson, {}), production: parseJson(row.productionJson, {}),
+      minutes: parseJson(row.minutesJson, {}), featureSnapshot: parseJson(row.featureSnapshotJson, {})}));
+}
+
+function analyze(row, asOf) {
+  const availability = row.featureSnapshot?.availability || {};
+  const status = availability.effectiveStatus || availability.status || 'unknown';
+  const probability = number(row.modelProbability);
+  const edge = number(row.edge);
+  const expectedValue = number(row.expectedValue);
+  const reasons = [];
+  const supporting = [];
+  const opposing = [];
+  if (probability === null) reasons.push('MISSING_MODEL_PROBABILITY');
+  else if (probability >= 0.65) { supporting.push('MODEL_PROBABILITY_HIGH'); } else opposing.push('MODEL_PROBABILITY_BELOW_SUPPORT_THRESHOLD');
+  if (edge === null) reasons.push('MISSING_EDGE');
+  else if (edge > 0.05) supporting.push('POSITIVE_MODEL_EDGE'); else opposing.push('EDGE_NOT_ABOVE_5_PERCENT');
+  if (expectedValue !== null && expectedValue > 0) supporting.push('POSITIVE_EXPECTED_VALUE');
+  if (status === 'out') { opposing.push('PLAYER_OUT'); reasons.push('AVAILABILITY_BLOCKS_SELECTION'); }
+  else if (status === 'questionable') { opposing.push('PLAYER_QUESTIONABLE'); reasons.push('AVAILABILITY_REQUIRES_REVIEW'); }
+  if (availability.observedAt && new Date(availability.observedAt) > new Date(asOf)) reasons.push('POST_CUTOFF_AVAILABILITY');
+  const quoteAgeHours = Math.max(0, (Date.parse(asOf) - Date.parse(row.quoteCapturedAt)) / 3600000);
+  if (!Number.isFinite(quoteAgeHours) || quoteAgeHours > 36) { reasons.push('STALE_QUOTE'); opposing.push('STALE_QUOTE'); }
+  let decision = 'uncertain';
+  if (status === 'out') decision = 'unsupported';
+  else if (reasons.includes('STALE_QUOTE')) decision = 'wait';
+  else if (status === 'questionable' || probability === null || edge === null) decision = 'uncertain';
+  else if (probability >= 0.65 && edge > 0.05 && (expectedValue === null || expectedValue > 0)) decision = 'supported';
+  return {
+    selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
+    decision, reasonCodes: [...new Set(reasons)], supportingEvidence: [...new Set(supporting)], opposingEvidence: [...new Set(opposing)],
+    observed: {market: row.market, side: row.side, line: row.line, odds: row.odds, modelProbability: probability, edge, expectedValue,
+      availability: status, availabilityObservedAt: availability.observedAt || null, quoteCapturedAt: row.quoteCapturedAt, quoteAgeHours: Number.isFinite(quoteAgeHours) ? Math.round(quoteAgeHours * 100) / 100 : null},
+  };
+}
+
+function runPredictionAnalyst(db, {sport = 'basketball', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
+  if (sport !== 'basketball') throw new Error('prediction analyst currently supports basketball only');
+  const asOf = timestamp(now, 'now');
+  const rows = pendingSelections(db, {season, gameId, now: asOf, horizonHours});
+  const analyses = rows.map(row => analyze(row, asOf));
+  const inputRevision = crypto.createHash('sha256').update(JSON.stringify(analyses)).digest('hex');
+  return runAgent(db, {
+    agentName: 'prediction-analyst', agentVersion: '1', sport, season,
+    scope: {gameId, horizonHours: horizon(horizonHours), asOf, inputRevision}, now,
+    execute: ({id}) => {
+      const stored = recordAgentDecisions(db, {agentRunId: id, decisions: analyses.map(item => ({
+        selectionId: item.selectionId, decision: item.decision, reasonCodes: item.reasonCodes,
+        supportingEvidence: item.supportingEvidence, opposingEvidence: item.opposingEvidence,
+      })), now: asOf});
+      return {status: analyses.length ? 'completed' : 'skipped', asOf, horizonHours: horizon(horizonHours), analyzed: analyses.length,
+        decisions: stored.inserted, analyses};
+    },
+  });
+}
+
+function main(argv = process.argv.slice(2), env = process.env) {
+  const args = {};
+  for (let index = 0; index < argv.length; index++) {
+    if (argv[index] === '--season') args.season = argv[++index];
+    else if (argv[index] === '--game-id') args.gameId = argv[++index];
+    else if (argv[index] === '--hours') args.horizonHours = Number(argv[++index]);
+    else throw new Error(`unknown argument: ${argv[index]}`);
+  }
+  const db = openDb(env.PSL_DB || path.join(__dirname, '..', '..', 'data', 'app.db'));
+  try {
+    const season = args.season || readSport(db, 'basketball').meta.season || '2026/27';
+    const result = runPredictionAnalyst(db, {season, gameId: args.gameId || null, horizonHours: args.horizonHours});
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return result.status === 'failed' ? 1 : 0;
+  } finally { db.close(); }
+}
+
+if (require.main === module) {
+  loadDotEnv(path.join(__dirname, '..', '..', '.env'));
+  try { process.exitCode = main(); } catch (error) { process.stderr.write(`Prediction analyst failed: ${error.message}\n`); process.exitCode = 2; }
+}
+
+module.exports = {analyze, main, pendingSelections, runPredictionAnalyst};
