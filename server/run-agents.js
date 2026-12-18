@@ -51,7 +51,11 @@ function runAgents(db, {agent = 'all', sport = 'basketball', season = '2026/27',
   const names = agent === 'all' ? AGENT_NAMES.filter(name => name !== 'conversational') : [agent];
   if (agent !== 'all' && !AGENT_NAMES.includes(agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
   return names.map(name => {
-    try { return {agent: name, status: 'succeeded', result: runOne(db, name, {sport, season, now, gameId, runId, horizonHours, minSample, question})}; }
+    try {
+      const result = runOne(db, name, {sport, season, now, gameId, runId, horizonHours, minSample, question});
+      const status = result?.status === 'failed' ? 'failed' : ['blocked', 'partial'].includes(result?.status) ? result.status : 'succeeded';
+      return {agent: name, status, result};
+    }
     catch (error) { return {agent: name, status: 'failed', error: error.message}; }
   });
 }
@@ -80,7 +84,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
     const season = args.season || readSport(db, 'basketball').meta.season || '2026/27';
     const results = runAgents(db, {...args, season, now: new Date().toISOString()});
     process.stdout.write(`${JSON.stringify({season, results})}\n`);
-    return results.some(result => result.status === 'failed') ? 1 : 0;
+    return results.some(result => ['failed', 'blocked', 'partial'].includes(result.status)) ? 1 : 0;
   } finally { db.close(); }
 }
 
