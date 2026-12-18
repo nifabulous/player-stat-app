@@ -120,7 +120,10 @@ function recordAgentFindings(db, {agentRunId, findings = [], now = new Date().to
         text(item.playerId ?? item.player_id, 'playerId'), findingType, severity, summary, JSON.stringify(evidenceIds),
         text(item.recommendation, 'recommendation'), status, fingerprint, createdAt, createdAt);
       if (result.changes) inserted++;
-      ids.push(id);
+      const persistedId = result.changes ? id : db.prepare('SELECT id FROM agent_findings WHERE agent_run_id = ? AND fingerprint = ?')
+        .get(agentRunId, fingerprint)?.id;
+      if (!persistedId) throw new Error('agent finding deduplication did not return a stored record');
+      ids.push(persistedId);
     }
     db.exec('COMMIT');
   } catch (error) {

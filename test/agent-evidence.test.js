@@ -48,6 +48,7 @@ test('agent findings are validated, deduplicated, and filterable', () => {
   const db = openDb(':memory:');
   seedRun(db);
   const finding = {
+    id: 'finding-persisted',
     findingType: 'ROTATION_CHANGE', severity: 'medium', summary: 'Projected minutes need review',
     evidenceIds: [], recommendation: 'recalculate',
   };
@@ -56,7 +57,9 @@ test('agent findings are validated, deduplicated, and filterable', () => {
   }]});
   finding.evidenceIds = [evidence.ids[0]];
   assert.equal(recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [finding]}).inserted, 1);
-  assert.equal(recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [finding]}).inserted, 0);
+  const duplicateFinding = recordAgentFindings(db, {agentRunId: 'evidence-run', findings: [{...finding, id: 'not-the-persisted-finding'}]});
+  assert.equal(duplicateFinding.inserted, 0);
+  assert.equal(duplicateFinding.ids[0], 'finding-persisted');
   const rows = listAgentFindings(db, {agentRunId: 'evidence-run', status: 'open'});
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].evidenceIds, [evidence.ids[0]]);
