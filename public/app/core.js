@@ -437,6 +437,7 @@ const state = {
   aiInsights:{data:null, season:null, loading:false, error:null},
   aiEffectiveness:{data:null, season:null, loading:false, error:null},
   aiPostGame:{data:null, season:null, code:null, loading:false, error:null},
+  aiStrategy:{data:null, season:null, loading:false, error:null},
   aiSelectionHistory:{selectionId:null, data:null, loading:false, error:null},
   insightsSection:'overview',
   insightsSelectionFilter:'ALL',
@@ -477,6 +478,8 @@ const state = {
   aiSelectionHistoryAbortController:null,
   aiPostGameRequestToken:0,
   aiPostGameAbortController:null,
+  aiStrategyRequestToken:0,
+  aiStrategyAbortController:null,
 };
 
 const URL_STATE_API = window.PlayerStatViewState;
