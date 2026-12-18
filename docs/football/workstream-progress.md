@@ -128,6 +128,43 @@ What this supports and what it does not:
   those teams are linked. That is the expected review step, not a defect.
 - football-data.co.uk codes for the new leagues have not been looked up. They must come from the provider.
 
+### EFL Championship first import review (2026-12-18)
+
+First reviewed import of a competition from `OPT_IN_COMPETITIONS`, run against a copy of the live database
+(`node server/import-flashscore-football.js --competition efl-championship`). **Not yet imported into the live
+database.**
+
+| Check | Result |
+|---|---|
+| Matches | 552 written (253 finished, 299 scheduled) = 24 teams x 23 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 24. 7 matched existing teams (Burnley, Norwich, Sheffield Utd, Southampton, Watford, West Ham, Wolves, all with Premier League history). 16 are new clubs. 1 would have been a duplicate (below) |
+| Player lines | 7,846 over 253 finished matches (about 31 per match, at least 12 per side, none under 11). Shots, passes, tackles, xG and cards populated for 100 percent of lines, ratings 92.5 percent, the same as the Premier League import from the same source. Maximum minutes 90 |
+| Team statistics | All 253 finished matches have shots, corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches and compared with ESPN's Championship standings: 23 of 24 teams match on played, points, goals for and against. Southampton matches on played and goals but is 4 points higher in ours; ESPN records a 4 point deduction for them, which a table built from results cannot show. An aggregate check, not match by match |
+| Nothing else changed | Matches outside the Championship are unchanged (49,776 before, 50,328 after, +552) |
+
+**Finding: West Brom was created as a second club.** The Flashscore team "West Brom" did not link to the existing
+"West Bromwich Albion" (FBref and Transfermarkt ids, 38 Premier League 2020/21 matches), because team linking works within
+one competition and season and the names differ. A heuristic search of the 17 teams the import created for near
+duplicates found only this one real case; the other hits were shared words ("West", "Utd", "City").
+
+**Fix.** `data/football-team-link-overrides.json` holds reviewed link decisions and `server/football-import.js` applies
+them on every import (`server/football-team-overrides.js` validates the file). An override applies only to teams in the
+import, is skipped and reported (`skippedTeamOverrides`) when its target club is not in that database or the source team
+is already linked to a different club, and never remaps a team that already has matches. With it, a second import on a
+fresh copy gives one West Bromwich Albion with 84 matches (38 Premier League plus 46 Championship) and 16 new teams.
+
+**For the live import.** `import-flashscore-football.js` opens the database with the migrating `openDb`, which would apply
+the pending platform migrations (030, 031) to the live file. Pass `--no-migrate`:
+
+```sh
+PSL_DB=data/app.db node server/import-flashscore-football.js --competition efl-championship --no-migrate
+```
+
+Take a backup first and run outside the 07:30 to 08:30 WAT import window. It makes about 800 requests (three per
+finished match, 253 today, plus the results pages) at the provider's default concurrency of 4. After a successful live import, add `efl-championship`
+to `DEFAULT_COMPETITION_KEYS` so the scheduled refresh keeps it current; until then it stays opt-in.
+
 ## F05 goal kicks: provider probe (2026-12-18)
 
 No goal-kick support exists in the code yet. The probe asked which provider exposes goal kicks, at what level and for
@@ -244,6 +281,8 @@ fixture being forecast or any match that kicked off after it.
 - `server/providers/flashscore-football.js` (25 opt-in competition configs, `DEFAULT_COMPETITION_KEYS`)
 - `server/refresh-flashscore-football.js`, `server/import-flashscore-football.js`, `server/import-transfermarkt.js` (defaults and scope unchanged)
 - `test/football-competition-registry.test.js` (new)
+- `server/football-team-overrides.js`, `data/football-team-link-overrides.json`, `test/football-team-overrides.test.js` (new; reviewed team link decisions)
+- `server/football-import.js` (applies persisted team overrides), `server/import-flashscore-football.js` (`--no-migrate`)
 - `test/football-integrity.test.js` (new)
 - `test/football-coverage-audit.test.js` (new)
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
@@ -269,6 +308,6 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 ## Next
 
 1. The F01 data repair was applied to the live database on 2026-12-18 (see the runbook above); no further repair is pending.
-2. F02: a reviewed first import per new competition (team linking, held matches), then move it into the scheduled defaults. Look up football-data.co.uk codes for the new leagues.
+2. F02: EFL Championship is reviewed (see above) and ready for the live import. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
