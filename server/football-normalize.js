@@ -42,6 +42,21 @@ const COMPETITIONS = Object.freeze({
   'africa-cup-of-nations': {name: 'African Cup of Nations', country: null, kind: 'international', format: 'calendar', aliases: ['Africa Cup of Nations', 'AFCON']},
 });
 
+// A canonical kickoff is a UTC ISO instant or nothing. FBref supplies only a bare local time such as "20:00",
+// which has no date or zone; stored as a timestamp it sorts and compares wrongly against ISO cutoffs. A value
+// with an offset is converted to UTC because history compares kickoffs to cutoffs as text.
+const ZONED_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+function normalizeKickoff(value) {
+  const text = String(value ?? '').trim();
+  if (!ZONED_INSTANT.test(text)) return null;
+  // Date.parse rolls an impossible day such as 02-30 into the next month, so check the calendar date itself.
+  const [year, month, day] = text.slice(0, 10).split('-').map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
 function normalizeText(value) {
   return String(value ?? '')
     .normalize('NFD')
@@ -159,6 +174,7 @@ function shiftDate(date, days) {
 
 module.exports = {
   STOP_TOKENS,
+  normalizeKickoff,
   COMPETITIONS,
   normalizeText,
   nameTokens,

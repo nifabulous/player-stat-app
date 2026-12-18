@@ -7,7 +7,7 @@ Platform contracts, migration numbering and shared entry points belong to the pl
 
 | PR | Deliverable | State |
 |---|---|---|
-| F01 | Football data integrity | In progress. Audit done, first three defects fixed (below). |
+| F01 | Football data integrity | Audit complete. Code fixes in PR #74 (merged) and the follow-up PR; two data repairs ready to run (below). |
 | F02 | Top 30 leagues and priority cups | Target list and coverage audit done. Provider wiring not started. |
 | F03 to F13 | Everything else | Not started. |
 
@@ -21,14 +21,48 @@ The defects are on the read side and in a few provider assumptions.
 | 1 | A stat the provider never reported was read as 0 but its minutes still counted as exposure, deflating per-90 rates. Measured: 1.359 shots per 90 against 2.304 for the same player once unreported rows are ignored. | `server/football-player-props.js` `projectPropStats` and the `PROP_MARKET_SPECS` rate functions | Fixed |
 | 2 | Player history joined `football_player_lines` without matching `lines_source`, so a match with lines from two sources counted twice. | `batchPlayerHistoryBefore` | Fixed |
 | 3 | Player history had no `result_observed_at` cutoff, so a result first observed after the prediction cutoff could feed that prediction. `indexSquadPlayers` already applied the cutoff, so the two paths disagreed. | `batchPlayerHistoryBefore` | Fixed |
-| 4 | Legacy API-Football adapter writes `sotf` and `sv` as 0 for every outfield player, a fabricated zero. | `server/providers/api-football.js` | Open. Reachable through `providers/index.js`; confirm it is unused for football before changing. |
+| 4 | Legacy API-Football adapter writes `sotf` and `sv` as 0 for outfield players. Retracted: an outfield player cannot make saves or face shots on target, so these are structural zeros, and `test/providers.test.js` asserts them. No API-Football rows exist in the canonical football tables. | `server/providers/api-football.js` | Not a defect. |
 | 5 | Flashscore parser reads a stat that appears in the match feed but not for a given player as 0 (`countValue`). Checked against one recorded payload (Hull v Tottenham, 2026-12-14): every stat type listed an entry for all 40 players, including the 8 with 0 minutes, so no player-level gap occurred. One top-flight match only. | `server/providers/flashscore-football.js` | Low risk on this evidence. Re-check on a lower-tier or older match. |
 | 6 | A line with no minutes is stored as 0 minutes (`Number(line.counts?.min ?? 0)`), which reads as "did not play" rather than "unknown". Schema has `minutes NOT NULL`. | `server/football-source-adapters.js` | Open. Fix needs a decision: skip the line or add a nullable minutes marker. |
 | 7 | Team red cards default to 0 when yellow cards are reported and red is not (`football-team-stats.js`). Player feed evidence says card types come with explicit zeros, but the team stats parser reads a different payload. | `server/football-team-stats.js` | Open. Needs its own recorded payload. |
 | 8 | `player_carded` read a missing card column as 0. It now requires both card columns and skips incomplete appearances, like the other markets. Loopkeeper objected to every variant tried over 7 rounds, including contradictory advice on StatsBomb rows; its residual objection is that dropping incomplete rows is a complete-case sample. Evidence gathered 2026-12-18 for the follow-up: (a) the recorded Flashscore player payload lists `CARDS_RED` and `CARDS_YELLOW` for every player with an explicit `"0"`; (b) Flashscore player-line card sums equal Flashscore's own team-stats feed for 9,022 of 9,086 team-matches on yellows and 9,083 of 9,086 on reds; (c) 10 of 10 sampled Premier League matches matched ESPN exactly on yellow and red totals, including 6 with a red card (team totals only, one league); (d) live DB: 420 of 658,136 appearances lack a card column, all from statsbomb (420 of 10,518). fbref and transfermarkt disagree on red cards (47 percent agreement where either shows a red, 11,375 shared matches). The residual complete-case concern is bounded by (d): about 0.06 percent of rows. | `server/football-player-props.js` `player_carded` | Fixed. Residual review concern tracked as a GitHub issue. |
 
-Not yet audited: player identity mappings, duplicate matches, transfers, historical lineup and market timestamps,
-season filtering. These are the next F01 items.
+### Second pass (live database, read-only, 2026-12-18)
+
+| # | Finding | Evidence | State |
+|---|---|---|---|
+| 9 | `result_observed_at` is only recorded for live-captured Flashscore results. fbref, transfermarkt and statsbomb matches (17,068 finished matches with lines) all have it NULL, meaning a historical import. PR #74 required it to be non-NULL in player history, which would have dropped all of them once identities were merged. Treating NULL as available would leak data into forecasts with an earlier cutoff, so history now treats a selected line as available only when both conditions hold, for every source: the latest successful import of its source, competition and season (`football_import_runs.finished_at`) is at or before the cutoff, and any recorded result observation is too. The squad index (which players can be matched to a quote) uses the same rule. It used to require a non-NULL `result_observed_at`, which excluded every fbref, transfermarkt and statsbomb match from squad candidates; those matches are now eligible once imported, so more quoted players can be matched. A match with no establishable availability is excluded. Known limitation, chosen deliberately: availability uses the latest successful import, not the latest one at or before the cutoff, because a re-import rewrites a source's lines and may have added matches the earlier import lacked. A backtest with a cutoff between two imports therefore sees less history than existed, never more. Exact reconstruction needs a per-record import timestamp, which is a schema change for the platform workstream. Every NULL match has such an import run (all imported 2026-11-28), so live forecasts are unaffected. A forecast with a cutoff before 2026-11-28 sees no fbref, transfermarkt or statsbomb history, which is intended: this system did not have it. | 12,547 fbref, 4,174 transfermarkt, 347 statsbomb NULL; 4,556 flashscore set; 17,068 of 17,068 have an import run | Fixed |
+| 10 | FBref `kickoff_time` is a bare local time such as `20:00` with no date or zone. `recomputeMatch` copied it into 12,469 canonical matches. Compared as text with ISO cutoffs it sorted wrongly and silently dropped evening matches from history. Canonical kickoff is now a UTC ISO instant or NULL (an offset is converted to UTC, a value with no zone is rejected); the raw value stays on the source row. | 12,469 bare, 7,347 ISO, none of the bare ones had an ISO alternative | Fixed. Repair clears existing rows. |
+| 11 | Legacy Flashscore `source_match_id` values carry the `flashscore-football-match-` prefix (38,832 of 46,179). Current code writes the bare id, so a re-import staged a second source match, which attached to a second canonical match because a match accepts one Flashscore source. Result: 105 duplicate scheduled fixtures (Eredivisie 99, La Liga 5, Scottish Premiership 1), and any re-import of a historical season would have duplicated finished matches. Staging now renames a legacy row to the bare id first. | 6,582 prefixed rows have a bare twin; 105 of those sit on two canonical matches | Fixed. Repair merges existing rows. |
+| 12 | The same person exists once per provider and the importers never merge them: 6,439 players have a twin with the same name and birth date (fbref and transfermarkt). Player history keyed by one id missed the other provider's matches. History now merges ids that share a name and birth date. Each match is still read from its one selected lines source, so nothing is double counted. | 6,439 pairs, 5,702 share at least one match across sources, 0 share a match within one source | Fixed at read time. The stored identities are not merged; that needs a reviewed identity migration. |
+| 13 | 25,643 finished matches have no player lines (7,867 in the last two years). A coverage gap, not a defect. Prop projections for those matches have no history. | | Reported. Belongs in F03 coverage assessment. |
+| 14 | 1 of 58 Flashscore lineups was observed after kickoff. | | Reported. Negligible. |
+
+Checked and clean: duplicate canonical matches on the same date, a player on both teams in one match, lines for a team that did not play, lines on unfinished matches, stat-less lines, match dates outside their season window, and market quotes captured after kickoff (none of 329,812).
+
+Not covered by an automated check: transfers. A player on two teams in one match or on one day does not occur, so transfers do not currently corrupt history. Date-effective squad membership is part of the basketball identity work and the football equivalent is future work.
+
+### Data repair runbook
+
+`scripts/repair-football-integrity.js` fixes findings 10 and 11 in existing data. It is idempotent and the default is a dry run that opens the database read-only.
+
+```sh
+node scripts/repair-football-integrity.js
+node scripts/repair-football-integrity.js --apply
+```
+
+`--apply` takes a full backup first and refuses to run during the 07:30 to 08:30 WAT import window. Tested on a copy of the live database (taken read-only, not the live file):
+
+| Measure | Before | After |
+|---|---:|---:|
+| Canonical matches | 49,881 | 49,776 |
+| Near-duplicate match pairs | 105 | 0 |
+| Prefixed Flashscore ids | 38,832 | 0 |
+| Bare FBref kickoffs | 12,469 | 0 |
+| Player lines, lineups, predictions, quotes | unchanged | unchanged |
+| Matches left without a source, orphaned lines | 0 | 0 |
+
+The repair ran with nothing skipped. It has not been run on the live database.
 
 ## F02 coverage assessment
 
@@ -62,7 +96,13 @@ Player markets stay unavailable until a provider verifies per-event attribution.
 
 ## Changed files
 
-- `server/football-player-props.js` (null-safe rates, history source and cutoff filters, two new exports)
+- `server/football-player-props.js` (null-safe rates, history source and cutoff filters, alias identities, two new exports)
+- `server/football-normalize.js` (`normalizeKickoff`)
+- `server/football-match-linking.js` (ISO-only canonical kickoff, legacy Flashscore id healing)
+- `server/football-integrity-repair.js` (new)
+- `scripts/repair-football-integrity.js` (new)
+- `test/football-integrity-repair.test.js` (new)
+- `test/football-match-linking.test.js` (kickoff fixture now ISO)
 - `server/football/competition-targets.js` (new)
 - `server/football/coverage-audit.js` (new)
 - `test/football-integrity.test.js` (new)
@@ -86,7 +126,7 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 ## Next
 
-1. Finish F01: identity mapping, duplicate matches, transfers, lineup and market timestamps, season filtering.
-2. Decide findings 4 to 7 with a recorded payload where needed.
-3. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
-4. Goal-kick provider probe.
+1. Run the data repair on the live database, after a backup, outside the import window.
+2. F02: register the 21 missing competitions, then wire providers only where a real source is confirmed.
+3. Goal-kick provider probe, including the Flashscore team statistics feed.
+4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.

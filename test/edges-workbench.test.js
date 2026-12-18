@@ -30,6 +30,8 @@ function unifiedEdgesFixture(db) {
       ('premier-league', 'Premier League', 'England', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format, start_date, end_date) VALUES
       (1000001, 'premier-league', '2026/27', 'split', '2026-08-01', '2027-05-31');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-11-29T00:00:00.000Z', '2026-11-29T00:05:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES
       ('fb-h', 'Arsenal', 'England'),
       ('fb-a', 'Everton', 'England');
@@ -58,7 +60,7 @@ function unifiedEdgesFixture(db) {
   }), 'fp-m-1');
   const insertLine = db.prepare(`INSERT INTO football_player_lines
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, goals, assists, shots, shots_on_target, xg, xa)
-    VALUES (?, 'fixture', 'saka', 'fb-saka', 'st-h', 'fb-h', 'FW', 90, 1, 1, 4, 2, 0.7, 0.4)`);
+    VALUES (?, 'flashscore', 'saka', 'fb-saka', 'st-h', 'fb-h', 'FW', 90, 1, 1, 4, 2, 0.7, 0.4)`);
   for (const id of ['fm-past-1', 'fm-past-2', 'fm-past-3', 'fm-past-4']) insertLine.run(id);
   db.prepare(`INSERT INTO football_market_quotes
     (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name, captured_at)
@@ -266,6 +268,8 @@ test('migration 024 leaves legacy finished matches without synthetic result_obse
     INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES
       (1000001, 'premier-league', '2026/27', 'split'),
       (1000002, 'uefa-champions-league', '2026/27', 'split');
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('flashscore', 'premier-league', '2026/27', '2026-11-29T00:00:00.000Z', '2026-11-29T00:05:00.000Z', 'succeeded');
     INSERT INTO football_teams (id, name, country) VALUES
       ('fb-minnow', 'Minnow FC', NULL),
       ('fb-opp', 'League Rival', 'England'),
