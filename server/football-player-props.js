@@ -42,10 +42,12 @@ const PROP_MARKET_SPECS = Object.freeze({
   player_tackles: {distribution: 'negbin', priorPer90: 1.6, priorMinutes: 270, rate: row => reported(row.tackles)},
 });
 
-// Kickoff as a comparable timestamp. Rows written before kickoffs were normalized can hold a bare time such as
-// "20:00"; those fall back to the end of the match date until the integrity repair has been applied.
+// Kickoff as a comparable UTC timestamp, used for filtering, ordering and MAX. A kickoff with an offset is converted
+// to UTC. Rows written before kickoffs were normalized can hold a bare time such as "20:00"; those fall back to the
+// end of the match date.
 const KICKOFF_OR_END_OF_DAY = `CASE WHEN m.kickoff_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
-    THEN m.kickoff_time ELSE m.match_date || 'T23:59:59.000Z' END`;
+    THEN COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', m.kickoff_time), m.match_date || 'T23:59:59.000Z')
+    ELSE m.match_date || 'T23:59:59.000Z' END`;
 
 // Timestamps are compared to the millisecond; datetime() would truncate to whole seconds.
 const MS = expression => `strftime('%Y-%m-%d %H:%M:%f', ${expression})`;
