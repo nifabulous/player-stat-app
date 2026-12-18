@@ -19,8 +19,13 @@ test('agent control command can trigger the full set without throwing on an empt
   const db = openDb(':memory:');
   const results = runAgents(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
   assert.equal(results.length, AGENT_NAMES.length - 1);
-  assert.equal(results.some(result => result.agent === 'head'), true);
-  assert.equal(results.every(result => ['succeeded', 'failed', 'blocked', 'partial'].includes(result.status)), true);
+  const byAgent = new Map(results.map(result => [result.agent, result]));
+  assert.equal(byAgent.get('integrity').status, 'blocked');
+  assert.equal(byAgent.get('research').status, 'succeeded');
+  assert.equal(byAgent.get('research').result.status, 'skipped');
+  assert.equal(byAgent.get('minutes').status, 'succeeded');
+  assert.equal(byAgent.get('minutes').result.status, 'skipped');
+  assert.equal(byAgent.get('head').status, 'blocked');
   db.close();
 });
 
