@@ -16,7 +16,7 @@ function validateCutoff(value, cutoffAt, path = 'prediction') {
   if (!value || typeof value !== 'object') return;
   for (const [key, item] of Object.entries(value)) {
     const itemPath = `${path}.${key}`;
-    if (/(At|_at|Timestamp|timestamp)(Ms|_ms)?$/i.test(key)) {
+    if (/(At|_at|Timestamp|timestamp|Date|date)(Ms|_ms)?$/i.test(key)) {
       const observedAt = timestamp(item, itemPath);
       if (observedAt > cutoffAt) throw new Error(`${itemPath} is after prediction.cutoffAt`);
       continue;
