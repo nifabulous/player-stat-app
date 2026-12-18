@@ -17,6 +17,7 @@
     "agents:analyse": "node --disable-warning=ExperimentalWarning server/agents/prediction-analyst.js",
     "agents:critic": "node --disable-warning=ExperimentalWarning server/agents/prediction-critic.js",
     "agents:daily": "node --disable-warning=ExperimentalWarning server/agents/head-analyst.js",
+    "agents:market": "node --disable-warning=ExperimentalWarning server/agents/market-intelligence.js",
     "agents:postgame": "node --disable-warning=ExperimentalWarning server/agents/post-game.js",
     "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
