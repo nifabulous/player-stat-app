@@ -24,7 +24,7 @@ test('applies canonical migrations once and preserves legacy rows', () => {
   assert.equal(fs.existsSync(backup), true);
   applyMigrations(db, {now: () => '2026-11-24T09:00:00.000Z'});
   assert.equal(pendingMigrations(db).length, 0);
-  for (const table of ['canonical_teams', 'team_aliases', 'canonical_players', 'player_aliases', 'games', 'game_sources', 'game_source_observations', 'player_game_lines', 'player_positions', 'import_runs', 'prediction_runs', 'player_availability_evidence', 'player_predictions', 'prediction_selections', 'prediction_selection_results', 'backtest_runs', 'team_logos', 'agent_runs', 'agent_evidence', 'agent_findings', 'agent_decisions']) {
+  for (const table of ['canonical_teams', 'team_aliases', 'canonical_players', 'player_aliases', 'games', 'game_sources', 'game_source_observations', 'player_game_lines', 'player_positions', 'import_runs', 'prediction_runs', 'player_availability_evidence', 'player_predictions', 'prediction_selections', 'prediction_selection_results', 'backtest_runs', 'team_logos', 'agent_runs', 'agent_evidence', 'agent_findings', 'agent_decisions', 'agent_shortlists']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
   }
   assert.equal(db.prepare('SELECT name FROM players WHERE id = ?').get('legacy-player').name, 'Legacy Player');
