@@ -40,6 +40,9 @@ test('prediction critic challenges small and fragile samples independently', () 
   ]}}), '2026-12-18T00:00:00.000Z');
   assert.equal(neutral.decision, 'uncertain');
   assert.ok(neutral.reasonCodes.includes('NEUTRAL_HIT_RATE'));
+  const fiveGameSupport = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 20}]}}), '2026-12-18T00:00:00.000Z');
+  assert.notEqual(fiveGameSupport.decision, 'supported');
+  assert.ok(fiveGameSupport.reasonCodes.includes('SMALL_HISTORICAL_SAMPLE'));
   const staleAvailability = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-16T00:00:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 22}, {points: 23}]}}), '2026-12-18T00:00:00.000Z');
   assert.notEqual(staleAvailability.decision, 'supported');
   assert.ok(staleAvailability.reasonCodes.includes('STALE_OR_MISSING_AVAILABILITY'));
