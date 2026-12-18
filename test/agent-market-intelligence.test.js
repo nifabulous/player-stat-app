@@ -31,8 +31,8 @@ test('market intelligence identifies line and price movement', () => {
     {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'over', line: 20.5, odds: 1.9, capturedAt: '2026-12-17T22:00:00Z'},
     {provider: 'other', gameId: 'g', playerId: 'p', market: 'points', selection: 'over', line: 22.5, odds: 1.7, capturedAt: '2026-12-17T23:00:00Z'},
   ]);
-  assert.equal(crossProvider.length, 1);
-  assert.equal(crossProvider[0].findingType, 'PROVIDER_DISAGREEMENT');
+  assert.equal(crossProvider.some(item => item.findingType === 'PROVIDER_SWITCH'), true);
+  assert.equal(crossProvider.some(item => item.findingType === 'PROVIDER_DISAGREEMENT'), true);
   const under = analyzeMovement([
     {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'under', line: 20.5, underOdds: 1.8, overOdds: 2.2, capturedAt: '2026-12-17T22:00:00Z'},
     {provider: 'stake', gameId: 'g', playerId: 'p', market: 'points', selection: 'under', line: 20.5, underOdds: 1.4, overOdds: 2.3, capturedAt: '2026-12-17T23:00:00Z'},

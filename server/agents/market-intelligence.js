@@ -76,11 +76,14 @@ function analyzeMovement(rows) {
   for (const snapshots of providerGroups.values()) {
     const providers = [...snapshots.values()];
     if (providers.length < 2) continue;
+    const first = providers[0];
+    findings.push({findingType: 'PROVIDER_SWITCH', severity: 'low', gameId: first.gameId, playerId: first.playerId,
+      summary: `market source changed providers for ${first.market} ${first.selection || ''}`.trim(),
+      recommendation: 'compare_provider_prices', evidenceIds: [], movement: {providers: providers.map(row => row.provider)}});
     const lines = new Set(providers.filter(row => row.line !== null && row.line !== undefined).map(row => Number(row.line)));
     const odds = providers.map(sideOdds).filter(value => value !== null);
     const oddsDiffer = odds.length >= 2 && Math.max(...odds) - Math.min(...odds) >= 0.1;
     if (lines.size < 2 && !oddsDiffer) continue;
-    const first = providers[0];
     findings.push({findingType: 'PROVIDER_DISAGREEMENT', severity: 'low', gameId: first.gameId, playerId: first.playerId,
       summary: `providers disagree on ${first.market} ${first.selection || ''} for ${first.playerId || first.teamId || 'game market'}`.trim(),
       recommendation: 'compare_provider_prices', evidenceIds: [], movement: {providers: providers.map(row => row.provider), lines: [...lines], odds}});
