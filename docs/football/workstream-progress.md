@@ -172,6 +172,52 @@ per competition unchanged except the added `efl-championship`; schema version un
 `foreign_key_check` clean. `efl-championship` is now in `SCHEDULED_OPT_IN_KEYS`, so the scheduled refresh keeps it
 current.
 
+### 2. Bundesliga first import review (2026-12-19)
+
+Run against a fresh copy of the live database (`--competition 2-bundesliga --no-migrate`). **Not yet imported live.**
+
+| Check | Result |
+|---|---|
+| Matches | 306 written (137 finished, 169 scheduled) = 18 teams x 17 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 18. Nine linked to existing teams through their Flashscore ids (Bochum, Hertha Berlin, Heidenheim, Wolfsburg, Holstein Kiel, Darmstadt, Arminia Bielefeld, Greuther Furth, St. Pauli). Nine are new clubs (VfL Osnabruck, Kaiserslautern, Karlsruher SC, Magdeburg, Braunschweig, SG Dynamo Dresden, Nurnberg, Cottbus, Hannover). No duplicates of the nine: a name-token search and a direct search for each German spelling found no look-alike. The only hits were "SG" matching "Royale Union SG" |
+| Player lines | 4,262 over 137 finished matches (about 31 per match, none under 11 per side). Shots, passes, xG and cards populated for 100 percent of lines, ratings 90.8 percent. Maximum minutes 90 |
+| Team statistics | All 137 finished matches have corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches matches ESPN's 2. Bundesliga standings for 18 of 18 teams on played, goals for, goals against and points. An aggregate check, not match by match |
+| Overrides needed | None |
+
+### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
+
+Not caused by this import and not fixed here. Team linking works within one competition and season, so a club that two
+sources name differently was created twice when the sources' seasons were imported separately. The duplicate-match
+audit earlier in F01 only looked for two matches with the same team ids, so it could not see this.
+
+A scan for matches in the same season, within a day, with the same score and with each side being the same or a
+similarly named club in the same country (a one-off script run on a copy of the live database, not committed) found about 1,560
+suspected duplicate match pairs in 15 clubs stored twice:
+
+| Competition | Seasons | Suspected duplicate pairs | Clubs stored twice |
+|---|---|---:|---|
+| Bundesliga | 2021/22 to 2025/26 | 412 | Mainz and Mainz 05; B. Monchengladbach and Monchengladbach; Hertha Berlin and Hertha BSC; Schalke and Schalke 04 |
+| Eredivisie | 2021/22 to 2025/26 | 629 | Ajax, Twente, Vitesse, Heracles, Waalwijk, Zwolle, Willem II (short names and full names) |
+| Premier League | 2021/22 to 2025/26 | 224 | Leeds and Leeds United; Leicester and Leicester City |
+| Serie A | 2021/22 to 2025/26 | 170 | Verona and Hellas Verona |
+| Ligue 1 | 2021/22, 2024/25 | 64 | St Etienne and Saint-Etienne |
+| UEFA Champions and Europa League | 2020/21 to 2025/26 | 60 | Ajax, Twente |
+
+Examples: the 2021/22 Bundesliga holds 432 matches instead of 306. Each pair is one real match stored as two
+canonical matches, one from Flashscore (score only, no player lines) and one from FBref. The scan also flagged 23 K
+League 1 and 1 J1 League pairs that are false positives from shared generic words ("Football Club", "Osaka",
+"Yokohama") and are not duplicates.
+
+Why it matters: anything that reads a season's matches counts these games twice for the affected clubs (team form,
+standings, forecasts, replay). In the Bundesliga sample checked (Mainz) the Flashscore copies have no player lines, so
+player history is not doubled there; the other leagues were not checked for that.
+
+Proposed fix, not done: a reviewed team merge. For each confirmed pair, move the duplicate club's matches, lines,
+lineups, team statistics, source ids and aliases onto the surviving entity, then merge the canonical matches that
+become identical (the existing `dedupeCanonicalMatches` does this for same-date, same-team pairs). It must use an
+explicit reviewed list, not the heuristic, and run with a backup like the earlier repair.
+
 ## F05 goal kicks: provider probe (2026-12-18)
 
 No goal-kick support exists in the code yet. The probe asked which provider exposes goal kicks, at what level and for
@@ -314,7 +360,7 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 ## Next
 
-1. The F01 data repair was applied to the live database on 2026-12-18 (see the runbook above); no further repair is pending.
-2. F02: EFL Championship is reviewed (see above) and ready for the live import. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
+1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) is not repaired.
+2. F01 finding 15: review and merge the clubs stored twice (above). F02: EFL Championship is live. 2. Bundesliga is reviewed and ready for the live import. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
