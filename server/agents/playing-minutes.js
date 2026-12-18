@@ -78,9 +78,9 @@ function upcomingForecasts(db, {season = '2026/27', gameId = null, now = new Dat
     .map(row => ({...row, minutes: parseJson(row.minutesJson, {}), snapshot: parseJson(row.snapshotJson, {})}));
 }
 
-function history(db, {playerId, season, before, teamId = null}) {
-  const clauses = ['l.player_id = ?', 'g.sport = \'basketball\'', 'g.league = \'NBA\'', 'g.season = ?', "g.status = 'final'", 'g.scheduled_at < ?'];
-  const args = [playerId, season, before];
+function history(db, {playerId, season, before, asOf, teamId = null}) {
+  const clauses = ['l.player_id = ?', 'g.sport = \'basketball\'', 'g.league = \'NBA\'', 'g.season = ?', "g.status = 'final'", 'g.scheduled_at < ?', 'g.scheduled_at <= ?', 'l.updated_at <= ?'];
+  const args = [playerId, season, before, asOf, asOf];
   if (teamId) { clauses.push('l.team_id = ?'); args.push(teamId); }
   return db.prepare(`SELECT l.game_id AS gameId, l.minutes, l.started, l.updated_at AS updatedAt
     FROM player_game_lines l JOIN games g ON g.id = l.game_id
@@ -142,7 +142,7 @@ function runPlayingMinutesAgent(db, {sport = 'basketball', season = '2026/27', g
   if (sport !== 'basketball') throw new Error('playing minutes agent currently supports basketball only');
   const asOf = timestamp(now, 'now');
   const forecasts = upcomingForecasts(db, {season, gameId, now: asOf, horizonHours});
-  const assessments = forecasts.map(row => assess(row, history(db, {playerId: row.playerId, season, before: row.scheduledAt, teamId: row.snapshot.teamId || null}), availability(db, {gameId: row.gameId, playerId: row.playerId, asOf})));
+  const assessments = forecasts.map(row => assess(row, history(db, {playerId: row.playerId, season, before: row.scheduledAt, asOf, teamId: row.snapshot.teamId || null}), availability(db, {gameId: row.gameId, playerId: row.playerId, asOf})));
   const inputRevision = crypto.createHash('sha256').update(JSON.stringify(assessments)).digest('hex');
   return runAgent(db, {
     agentName: 'playing-minutes', agentVersion: '1', sport, season,

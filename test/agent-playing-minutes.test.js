@@ -47,6 +47,7 @@ test('playing minutes agent preserves baseline and produces a bounded challenger
 test('playing minutes agent persists rotation evidence and findings without rewriting forecasts', () => {
   const db = openDb(':memory:');
   seedMinutes(db);
+  db.prepare("UPDATE player_game_lines SET updated_at = '2026-12-18T00:30:00.000Z' WHERE game_id = 'minutes-history-3'").run();
   const forecast = JSON.stringify({estimate: 30, lower: 25, upper: 35});
   db.prepare("UPDATE player_predictions SET feature_snapshot_json = ?, minutes_json = ? WHERE id = 'minutes-prediction'")
     .run(JSON.stringify({teamId: 'minutes-home'}), forecast);
@@ -55,6 +56,7 @@ test('playing minutes agent persists rotation evidence and findings without rewr
   assert.equal(result.result.analyzed, 1);
   assert.equal(result.result.assessments[0].baselineMinutes, 30);
   assert.equal(result.result.assessments[0].revisedMinutes, 24);
+  assert.equal(result.result.assessments[0].gamesRead, 2);
   assert.equal(db.prepare('SELECT minutes_json AS value FROM player_predictions WHERE id = ?').get('minutes-prediction').value, forecast);
   const findings = listAgentFindings(db, {agentRunId: result.id});
   assert.equal(findings.some(finding => finding.findingType === 'MINUTES_RESTRICTION_QUESTIONABLE' && finding.evidenceIds.length === 1), true);
