@@ -17,8 +17,8 @@ function validateCutoff(value, cutoffAt, path = 'prediction') {
   for (const [key, item] of Object.entries(value)) {
     const itemPath = `${path}.${key}`;
     if (/(At|_at|Timestamp|timestamp)(Ms|_ms)?$/i.test(key)) {
-      if (typeof item !== 'string' || !Number.isFinite(Date.parse(item))) throw new Error(`${itemPath} must be a valid ISO timestamp`);
-      if (Date.parse(item) > Date.parse(cutoffAt)) throw new Error(`${itemPath} is after prediction.cutoffAt`);
+      const observedAt = timestamp(item, itemPath);
+      if (observedAt > cutoffAt) throw new Error(`${itemPath} is after prediction.cutoffAt`);
       continue;
     }
     if (item && typeof item === 'object') { validateCutoff(item, cutoffAt, itemPath); continue; }
