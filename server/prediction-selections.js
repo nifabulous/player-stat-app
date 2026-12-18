@@ -262,4 +262,5 @@ module.exports = {
   createBacktestRun,
   completeBacktestRun,
   selectionClvBatch,
+  stableSelectionKey,
 };

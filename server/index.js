@@ -31,6 +31,7 @@ const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-
 const {handleTicketPlanRequest} = require('./ticket-plan-route');
 const {handleTicketExportRequest} = require('./ticket-export-route');
 const {handlePredictionLedgerRequest} = require('./prediction-ledger-route');
+const {handlePredictionIntegrityRequest} = require('./prediction-integrity-route');
 const {handleEdgesRequest} = require('./edges-route');
 const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
@@ -320,6 +321,10 @@ function createHandler({db, env = process.env}) {
 
     if (url.pathname === '/api/predictions/ledger') {
       return handlePredictionLedgerRequest({db, url, validId, send: (status, body) => send(res, status, body)});
+    }
+
+    if (url.pathname === '/api/predictions/integrity') {
+      return handlePredictionIntegrityRequest({db, url, validId, send: (status, body) => send(res, status, body)});
     }
 
     if (url.pathname === '/api/predictions/history') {
