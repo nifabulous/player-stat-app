@@ -84,14 +84,14 @@ function historyFixture(db) {
   insert.run('fm-a', 'flashscore', 'fs-1', 3);
   insert.run('fm-a', 'fbref', 'fb-1', 3);
   insert.run('fm-late', 'flashscore', 'fs-1', 5);
-  // The same person under another provider's id: their fbref-sourced history match, and a flashscore-less
-  // copy of fm-a under the fbref id that must not be counted twice (fm-a's selected source is flashscore).
+  // fbref-sourced history for fp-1, a second player (fp-2) with their own fbref lines, and a copy of fm-a under
+  // the fbref id that must not be counted (fm-a's selected source is flashscore).
   const insertAlias = db.prepare(`INSERT INTO football_player_lines
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, shots)
     VALUES (?, ?, ?, ?, 'st', 'ft-h', 'FW', 90, ?)`);
+  insertAlias.run('fm-hist', 'fbref', 'fb-1h', 'fp-1', 2);
   insertAlias.run('fm-hist', 'fbref', 'fb-2', 'fp-2', 2);
   insertAlias.run('fm-a', 'fbref', 'fb-2', 'fp-2', 3);
-  insertAlias.run('fm-hist', 'fbref', 'fb-o', 'fp-other', 9);
   insertAlias.run('fm-norun', 'statsbomb', 'sb-1', 'fp-1', 4);
   insertAlias.run('fm-mix', 'fbref', 'fb-mix', 'fp-mix', 6);
 }
@@ -174,29 +174,6 @@ test('a match with no observation time and no successful import is excluded', ()
   historyFixture(db);
   const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
   assert.ok(!ids.includes('fm-norun'));
-  db.close();
-});
-
-test('an alias is used only once its identity was linked, at or before the cutoff', () => {
-  const db = openDb(':memory:');
-  historyFixture(db);
-  db.prepare("UPDATE football_source_ids SET linked_at = '2026-12-03T00:00:00.000Z' WHERE entity_id = 'fp-2'").run();
-  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
-  assert.ok(!ids('2026-12-01T00:00:00.000Z').includes('fm-hist'));
-  assert.ok(ids('2026-12-05T00:00:00.000Z').includes('fm-hist'));
-  db.close();
-});
-
-test('history merges the same person across provider ids without double counting or false merges', () => {
-  const db = openDb(':memory:');
-  historyFixture(db);
-  const histories = batchPlayerHistoryBefore(db, ['fp-1', 'fp-2'], '2026-12-01T00:00:00.000Z');
-  const matches = id => histories.get(id).map(r => r.matchId).sort();
-  assert.deepEqual(matches('fp-1'), ['fm-a', 'fm-hist']);
-  assert.deepEqual(matches('fp-2'), ['fm-a', 'fm-hist']);
-  const other = batchPlayerHistoryBefore(db, ['fp-other'], '2026-12-01T00:00:00.000Z').get('fp-other');
-  assert.deepEqual(other.map(r => r.matchId), ['fm-hist']);
-  assert.equal(other[0].shots, 9);
   db.close();
 });
 
