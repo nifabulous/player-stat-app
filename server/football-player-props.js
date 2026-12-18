@@ -280,8 +280,9 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const aliases = aliasPlayerIds(db, playerIds);
   const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
-  // result_observed_at is only recorded for live-captured results. NULL means a historical import whose
-  // observation time is unknown, so it stays eligible; a known later observation is excluded.
+  // result_observed_at is only recorded for live-captured results. For a historical import the latest successful
+  // import of that source, competition and season bounds when the data existed in this system. A match with
+  // neither is excluded because its availability cannot be established.
   const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
       l.shots_on_target, l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
       COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') AS playedAt, m.id AS matchId
@@ -289,7 +290,10 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
     JOIN football_matches m ON m.id = l.match_id
     WHERE l.player_id IN (${queryIds.map(() => '?').join(', ')})
       AND m.status = 'finished'
-      AND (m.result_observed_at IS NULL OR datetime(m.result_observed_at) <= datetime(?))
+      AND datetime(COALESCE(m.result_observed_at, (SELECT MAX(r.finished_at) FROM football_import_runs r
+        JOIN football_seasons rs ON rs.id = m.season_id
+        WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
+          AND r.season_label = rs.label))) <= datetime(?)
       AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
       AND COALESCE(m.kickoff_time, m.match_date || 'T23:59:59.000Z') < ?

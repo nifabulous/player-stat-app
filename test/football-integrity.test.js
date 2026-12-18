@@ -64,7 +64,11 @@ function historyFixture(db) {
     INSERT INTO football_matches (id, season_id, match_date, kickoff_time, home_team_id, away_team_id, status, home_score, away_score, lines_source, result_observed_at) VALUES
       ('fm-a', 1000001, '2026-11-01', '2026-11-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'flashscore', '2026-11-01T17:30:00.000Z'),
       ('fm-late', 1000001, '2026-11-08', '2026-11-08T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'flashscore', '2026-12-20T09:00:00.000Z'),
-      ('fm-hist', 1000001, '2026-10-01', '2026-10-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', NULL);
+      ('fm-hist', 1000001, '2026-10-01', '2026-10-01T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'fbref', NULL),
+      ('fm-norun', 1000001, '2026-10-02', '2026-10-02T15:00:00.000Z', 'ft-h', 'ft-a', 'finished', 1, 0, 'statsbomb', NULL);
+    INSERT INTO football_import_runs (source, competition_id, season_label, started_at, finished_at, status) VALUES
+      ('fbref', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', '2026-11-28T16:30:00.000Z', 'succeeded'),
+      ('statsbomb', 'premier-league', '2026/27', '2026-11-28T16:00:00.000Z', NULL, 'failed');
   `);
   const insert = db.prepare(`INSERT INTO football_player_lines
     (match_id, source, source_player_id, player_id, source_team_id, team_id, position, minutes, shots)
@@ -80,6 +84,7 @@ function historyFixture(db) {
   insertAlias.run('fm-hist', 'fbref', 'fb-2', 'fp-2', 2);
   insertAlias.run('fm-a', 'fbref', 'fb-2', 'fp-2', 3);
   insertAlias.run('fm-hist', 'fbref', 'fb-o', 'fp-other', 9);
+  insertAlias.run('fm-norun', 'statsbomb', 'sb-1', 'fp-1', 4);
 }
 
 test('a match with lines from two sources contributes one appearance', () => {
@@ -90,11 +95,21 @@ test('a match with lines from two sources contributes one appearance', () => {
   db.close();
 });
 
-test('history keeps historical imports whose result observation time is unknown', () => {
+test('a historical import is available from its latest successful import, and never before it', () => {
   const db = openDb(':memory:');
   historyFixture(db);
-  const history = batchPlayerHistoryBefore(db, ['fp-1'], '2026-12-01T00:00:00.000Z').get('fp-1');
-  assert.ok(history.some(r => r.matchId === 'fm-hist'));
+  const ids = cutoff => batchPlayerHistoryBefore(db, ['fp-1'], cutoff).get('fp-1').map(r => r.matchId);
+  assert.ok(ids('2026-12-01T00:00:00.000Z').includes('fm-hist'));
+  // The fbref season was imported on 2026-11-28, so a cutoff before that could not have seen it.
+  assert.ok(!ids('2026-11-20T00:00:00.000Z').includes('fm-hist'));
+  db.close();
+});
+
+test('a match with no observation time and no successful import is excluded', () => {
+  const db = openDb(':memory:');
+  historyFixture(db);
+  const ids = batchPlayerHistoryBefore(db, ['fp-1'], '2027-01-01T00:00:00.000Z').get('fp-1').map(r => r.matchId);
+  assert.ok(!ids.includes('fm-norun'));
   db.close();
 });
 

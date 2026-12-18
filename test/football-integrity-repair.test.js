@@ -17,12 +17,16 @@ const importFlashscore = (db, matches) => linking.importSourceSeason(db,
   {source: 'flashscore', competition: 'Premier League', seasonLabel: '2026/27', matches}, {now: NOW});
 const count = (db, sql) => db.prepare(sql).get().n;
 
-test('normalizeKickoff keeps full ISO instants and rejects bare times', () => {
+test('normalizeKickoff returns UTC instants and rejects bare or zone-less times', () => {
   assert.equal(normalizeKickoff('2026-12-19T13:00:00.000Z'), '2026-12-19T13:00:00.000Z');
+  assert.equal(normalizeKickoff('2026-12-19T13:00:00Z'), '2026-12-19T13:00:00.000Z');
+  assert.equal(normalizeKickoff('2026-12-18T21:30:00-02:00'), '2026-12-18T23:30:00.000Z');
+  assert.equal(normalizeKickoff('2026-12-18T21:30:00'), null);
+  assert.equal(normalizeKickoff('2026-12-18'), null);
   assert.equal(normalizeKickoff('20:00'), null);
   assert.equal(normalizeKickoff(''), null);
   assert.equal(normalizeKickoff(null), null);
-  assert.equal(normalizeKickoff('2026-13-45T99:00'), null);
+  assert.equal(normalizeKickoff('2026-13-45T99:00:00Z'), null);
 });
 
 test('a bare FBref kickoff time is not stored as the canonical kickoff', () => {

@@ -42,11 +42,15 @@ const COMPETITIONS = Object.freeze({
   'africa-cup-of-nations': {name: 'African Cup of Nations', country: null, kind: 'international', format: 'calendar', aliases: ['Africa Cup of Nations', 'AFCON']},
 });
 
-// A canonical kickoff is a full ISO instant or nothing. FBref supplies only a bare local time such as "20:00",
-// which has no date or zone; stored as a timestamp it sorts and compares wrongly against ISO cutoffs.
+// A canonical kickoff is a UTC ISO instant or nothing. FBref supplies only a bare local time such as "20:00",
+// which has no date or zone; stored as a timestamp it sorts and compares wrongly against ISO cutoffs. A value
+// with an offset is converted to UTC because history compares kickoffs to cutoffs as text.
+const ZONED_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 function normalizeKickoff(value) {
   const text = String(value ?? '').trim();
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text) && Number.isFinite(Date.parse(text)) ? text : null;
+  if (!ZONED_INSTANT.test(text)) return null;
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }
 
 function normalizeText(value) {
