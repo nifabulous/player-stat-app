@@ -55,6 +55,10 @@ test('playing minutes agent preserves baseline and produces a bounded challenger
     {id: 5, status: 'questionable', source: 'espn-injuries', observedAt: '2026-12-17T23:30:00.000Z', confidence: 0.9, expectedRole: null, starterStatus: 'unknown'});
   assert.equal(unverified.revisedMinutes, 30);
   assert.equal(unverified.minutesBasis, 'unverified-forecast-semantics');
+  const unknown = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}},
+    [{gameId: 'h1', minutes: 28, started: 1}], null);
+  assert.equal(unknown.playProbability, null);
+  assert.equal(unknown.minutesBasis, 'unknown-availability');
   const out = assess({predictionId: 'p', gameId: 'g', playerId: 'minutes-player', playerName: 'Minutes Player', minutes: {estimate: 30}, snapshot: {
     minutesSemantics: 'conditional-on-playing', playProbability: 0.8, availability: {status: 'out'},
   }},
