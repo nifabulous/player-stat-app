@@ -17,8 +17,10 @@ const {buildTeamStrengthMap, buildMatchupContext} = require('./team-context');
 const {buildResidualCalibration} = require('./prediction-calibration');
 const {RECOMMENDATION_MIN_PLAY_PROBABILITY, recentParticipation, zeroHeavyRecentLog, recommendationGuard} = require('./prediction-participation');
 const {recordPredictionSelections} = require('./prediction-selections');
+const {getCompetitionRules} = require('./basketball/competitions');
 
-function upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds = null, targetDate = null, timeZone = 'Africa/Lagos'}) {
+function upcomingGames(db, {sport, league = 'NBA', season, cutoffAt, horizon, affectedGameIds = null, targetDate = null, timeZone = 'Africa/Lagos'}) {
+  const competition = getCompetitionRules(league);
   const ids = Array.isArray(affectedGameIds) ? [...new Set(affectedGameIds.filter(Boolean))] : [];
   const idClause = ids.length ? ` AND g.id IN (${ids.map(() => '?').join(', ')})` : '';
   const dateBounds = targetDate ? utcBoundsForLocalDate(targetDate, timeZone) : null;
@@ -29,8 +31,8 @@ function upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds = 
     FROM games g
     JOIN canonical_teams home ON home.id = g.home_team_id
     JOIN canonical_teams away ON away.id = g.away_team_id
-    WHERE g.sport = ? AND g.league = 'NBA' AND g.season = ? AND g.status = 'scheduled' AND g.scheduled_at > ?${dateClause}${idClause}
-    ORDER BY g.scheduled_at ASC, g.id ASC LIMIT 500`).all(sport, season, cutoffAt, ...(dateBounds ? [dateBounds.start, dateBounds.end] : []), ...ids);
+    WHERE g.sport = ? AND g.league = ? AND g.season = ? AND g.status = 'scheduled' AND g.scheduled_at > ? AND g.updated_at <= ?${dateClause}${idClause}
+    ORDER BY g.scheduled_at ASC, g.id ASC LIMIT 500`).all(sport, competition.league, season, cutoffAt, cutoffAt, ...(dateBounds ? [dateBounds.start, dateBounds.end] : []), ...ids);
   const appearances = new Map();
   const selected = [];
   for (const game of games) {
@@ -54,30 +56,32 @@ function upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds = 
   return selected;
 }
 
-function recentLines(db, {playerId, teamId, season, before}) {
+function recentLines(db, {playerId, teamId, season, league = 'NBA', before}) {
+  const competition = getCompetitionRules(league);
   return db.prepare(`SELECT l.game_id AS gameId, g.scheduled_at AS scheduledAt, l.started, l.minutes, l.points,
       l.counts_json AS countsJson, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
       g.home_score AS homeScore, g.away_score AS awayScore
     FROM player_game_lines l
     JOIN games g ON g.id = l.game_id
-    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = 'NBA'
-      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ?
+    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = ?
+      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ? AND g.updated_at <= ? AND l.updated_at <= ?
       AND COALESCE(l.played, 1) = 1
-    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 10`).all(playerId, teamId, season, before);
+    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 10`).all(playerId, teamId, competition.league, season, before, before, before);
 }
 
-function opponentLines(db, {playerId, teamId, opponentId, season, before}) {
+function opponentLines(db, {playerId, teamId, opponentId, season, league = 'NBA', before}) {
+  const competition = getCompetitionRules(league);
   return db.prepare(`SELECT l.game_id AS gameId, g.scheduled_at AS scheduledAt, l.started, l.minutes, l.points,
       l.counts_json AS countsJson, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
       g.home_score AS homeScore, g.away_score AS awayScore
     FROM player_game_lines l
     JOIN games g ON g.id = l.game_id
-    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = 'NBA'
-      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ?
+    WHERE l.player_id = ? AND l.team_id = ? AND g.sport = 'basketball' AND g.league = ?
+      AND g.season = ? AND g.status = 'final' AND g.scheduled_at < ? AND g.updated_at <= ? AND l.updated_at <= ?
       AND COALESCE(l.played, 1) = 1
       AND ((g.home_team_id = ? AND g.away_team_id = ?) OR (g.away_team_id = ? AND g.home_team_id = ?))
     ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 10`).all(
-    playerId, teamId, season, before, teamId, opponentId, teamId, opponentId);
+    playerId, teamId, competition.league, season, before, before, before, teamId, opponentId, teamId, opponentId);
 }
 
 function opponentHistorySnapshot(lines) {
@@ -135,7 +139,8 @@ function confidenceDetails({availability, lines, minutesValues, teamContext, opp
   };
 }
 
-function playersForGame(db, {teamIds, season, before}) {
+function playersForGame(db, {teamIds, season, league = 'NBA', before}) {
+  const competition = getCompetitionRules(league);
   const ids = [...new Set(teamIds.filter(Boolean))];
   if (!ids.length) return [];
   const rows = db.prepare(`SELECT l.player_id AS playerId, COALESCE(p.preferred_name, p.display_name) AS playerName, l.team_id AS teamId,
@@ -144,9 +149,9 @@ function playersForGame(db, {teamIds, season, before}) {
     JOIN canonical_players p ON p.id = l.player_id
     JOIN games g ON g.id = l.game_id
     WHERE l.team_id IN (${ids.map(() => '?').join(', ')})
-      AND g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ?
-      AND g.status = 'final' AND g.scheduled_at < ?
-    ORDER BY g.scheduled_at DESC, g.id DESC, l.updated_at DESC, l.team_id ASC, COALESCE(p.preferred_name, p.display_name) ASC`).all(...ids, season, before);
+      AND g.sport = 'basketball' AND g.league = ? AND g.season = ?
+      AND g.status = 'final' AND g.scheduled_at < ? AND g.updated_at <= ? AND l.updated_at <= ?
+    ORDER BY g.scheduled_at DESC, g.id DESC, l.updated_at DESC, l.team_id ASC, COALESCE(p.preferred_name, p.display_name) ASC`).all(...ids, competition.league, season, before, before, before);
   const latestByPlayer = new Map();
   for (const row of rows) {
     if (!latestByPlayer.has(row.playerId)) latestByPlayer.set(row.playerId, row);
@@ -223,11 +228,12 @@ function metricForecast(estimate, observed, threshold, distribution = 'normal', 
 
 // The team's previous fixture before this one, played or still scheduled. Rest is a schedule
 // fact: the second game of a horizon-2 run is a back-to-back even though it has not been played.
-function previousTeamGameAt(db, {teamId, season, before}) {
+function previousTeamGameAt(db, {teamId, season, league = 'NBA', before, cutoffAt = before}) {
+  const competition = getCompetitionRules(league);
   return db.prepare(`SELECT scheduled_at AS scheduledAt FROM games
-    WHERE sport = 'basketball' AND league = 'NBA' AND season = ? AND scheduled_at < ?
+    WHERE sport = 'basketball' AND league = ? AND season = ? AND scheduled_at < ? AND updated_at <= ?
       AND (home_team_id = ? OR away_team_id = ?) AND status NOT IN ('postponed', 'cancelled')
-    ORDER BY scheduled_at DESC LIMIT 1`).get(season, before, teamId, teamId)?.scheduledAt || null;
+    ORDER BY scheduled_at DESC LIMIT 1`).get(competition.league, season, before, cutoffAt, teamId, teamId)?.scheduledAt || null;
 }
 
 function daysBetween(earlier, later) {
@@ -261,19 +267,20 @@ function opportunitySnapshot(game, teamId, lines, {previousTeamGame = null} = {}
   };
 }
 
-function buildForecast(db, {game, player, teamId, teamName, opponentId, season, cutoffAt, thresholds, strengths, historicalPriors, nameKeysById = null, intervalCalibration = null, marketSelection = {}, marketMaxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS, gameMarkets: cachedGameMarkets = null}) {
-  const lines = recentLines(db, {playerId: player.playerId, teamId, season, before: cutoffAt});
+function buildForecast(db, {game, player, teamId, teamName, opponentId, season, league = 'NBA', cutoffAt, thresholds, strengths, historicalPriors, nameKeysById = null, intervalCalibration = null, marketSelection = {}, marketMaxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS, gameMarkets: cachedGameMarkets = null}) {
+  const competition = getCompetitionRules(league);
+  const lines = recentLines(db, {playerId: player.playerId, teamId, season, league: competition.league, before: cutoffAt});
   if (!lines.length) return null;
-  const participationQuality = zeroHeavyRecentLog(recentParticipation(db, {playerId: player.playerId, teamId, season, before: cutoffAt}));
+  const participationQuality = zeroHeavyRecentLog(recentParticipation(db, {playerId: player.playerId, teamId, season, league: competition.league, before: cutoffAt}));
   const historicalPrior = lookupHistoricalPrior(historicalPriors, {playerName: player.playerName, teamName, nameKeys: [...(nameKeysById?.get(player.playerId) || [])]});
   const priorWeight = historicalPrior && historicalPrior.games >= 2
     ? round(clamp((6 - lines.length) / 6 * 0.35, 0, 0.35) * (historicalPrior.teamMatched ? 1 : 0.5), 4)
     : 0;
-  const matchup = buildMatchupContext(strengths || buildTeamStrengthMap(db, {season, before: cutoffAt}), {teamId, opponentId});
-  const versusLines = opponentLines(db, {playerId: player.playerId, teamId, opponentId, season, before: cutoffAt});
+  const matchup = buildMatchupContext(strengths || buildTeamStrengthMap(db, {season, league: competition.league, before: cutoffAt}), {teamId, opponentId});
+  const versusLines = opponentLines(db, {playerId: player.playerId, teamId, opponentId, season, league: competition.league, before: cutoffAt});
   const opponentHistory = opponentHistorySnapshot(versusLines);
   const availability = latestAvailability(db, {gameId: game.gameId, playerId: player.playerId, cutoffAt});
-  const opportunity = opportunitySnapshot(game, teamId, lines, {previousTeamGame: previousTeamGameAt(db, {teamId, season, before: game.scheduledAt})});
+  const opportunity = opportunitySnapshot(game, teamId, lines, {previousTeamGame: previousTeamGameAt(db, {teamId, season, league: competition.league, before: game.scheduledAt, cutoffAt})});
   const minutesValues = lines.map(line => finite(line.minutes)).filter(value => value !== null);
   const currentMinutes = weightedMean(minutesValues);
   const priorMinutes = finite(historicalPrior?.minutesPerGame);
@@ -375,7 +382,14 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const confidence = confidenceBreakdown.score;
   const featureSnapshot = {
     sport: 'basketball',
-    league: 'NBA',
+    league: competition.league,
+    competitionId: competition.id,
+    competitionRules: {
+      regulationMinutes: competition.regulationMinutes,
+      periodCount: competition.periodCount,
+      periodMinutes: competition.periodMinutes,
+      foulLimit: competition.foulLimit,
+    },
     season,
     gameId: game.gameId,
     playerId: player.playerId,
@@ -474,6 +488,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
 
 function generatePredictions(db, {
   sport = 'basketball',
+  league = 'NBA',
   season = '2026/27',
   horizon = DEFAULT_HORIZON,
   model = MODEL_NAME,
@@ -488,6 +503,7 @@ function generatePredictions(db, {
   marketMaxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS,
 } = {}) {
   if (sport !== 'basketball') throw new Error('predictions currently support basketball only');
+  const competition = getCompetitionRules(league);
   if (model !== MODEL_NAME) throw new Error(`unknown prediction model: ${model}`);
   if (!Number.isInteger(horizon) || horizon < 1 || horizon > 2) throw new Error('horizon must be 1 or 2');
   if (targetDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(targetDate))) throw new Error('targetDate must be YYYY-MM-DD or null');
@@ -495,14 +511,24 @@ function generatePredictions(db, {
   if (!Number.isFinite(nowMs)) throw new Error('now must be an ISO timestamp');
   const cutoffAt = now;
   const config = {
+    competition: {
+      id: competition.id,
+      league: competition.league,
+      regulationMinutes: competition.regulationMinutes,
+      periodCount: competition.periodCount,
+      periodMinutes: competition.periodMinutes,
+      foulLimit: competition.foulLimit,
+    },
     thresholds: {...DEFAULT_THRESHOLDS, ...thresholds},
     recentGames: 10,
     availability: 'latest-evidence-with-36h-freshness-decay',
     availabilityFreshnessHours: AVAILABILITY_FRESHNESS_HOURS,
     teamContext: 'season-to-date possession-adjusted team context with PPG fallback',
-    intervalCalibration: 'point-in-time settled residuals where metric sample >= 50',
+    intervalCalibration: competition.id === 'nba' ? 'point-in-time settled residuals where metric sample >= 50' : null,
     opponentHistory: {maxGames: 10, shrinkageCap: 0.25},
-    historicalPrior: {season: previousSeasonLabel(season), source: 'hoopR-nba-stats', maxWeight: 0.35, decayGames: 6},
+    historicalPrior: competition.id === 'nba'
+      ? {season: previousSeasonLabel(season), source: 'hoopR-nba-stats', maxWeight: 0.35, decayGames: 6}
+      : null,
     marketSelection: {minEdge: 0.03, minExpectedValue: 0, minProbability: 0.5, allowStale: false, ...marketSelection},
     marketMaxAgeHours,
     recommendationGuard: {minimumPlayProbability: RECOMMENDATION_MIN_PLAY_PROBABILITY},
@@ -512,24 +538,29 @@ function generatePredictions(db, {
     configFingerprint: MODEL_CONFIG_FINGERPRINT,
     cycleKey: cycleKey || null,
   };
-  if (cycleKey) {
+  const effectiveCycleKey = cycleKey
+    ? (competition.id === 'nba' ? cycleKey : `${competition.id}:${cycleKey}`)
+    : null;
+  if (effectiveCycleKey) {
     const existing = db.prepare(`SELECT id, sport, league, season, model_name AS modelName, model_version AS modelVersion,
         horizon, generated_at AS generatedAt, cutoff_at AS cutoffAt, status, config_json AS configJson
-      FROM prediction_runs WHERE sport = ? AND season = ? AND cycle_key = ?`).get(sport, season, cycleKey);
+      FROM prediction_runs WHERE sport = ? AND league = ? AND season = ? AND cycle_key = ?`).get(sport, competition.league, season, effectiveCycleKey);
     if (existing) {
       return {run: {...existing, config: JSON.parse(existing.configJson || '{}')}, predictions: [], skippedExisting: true};
     }
   }
   const runInsert = db.prepare(`INSERT INTO prediction_runs
     (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json, cycle_key)
-    VALUES (?, ?, 'NBA', ?, ?, ?, ?, ?, ?, 'succeeded', ?, ?)`);
-  const run = {id: runId, sport, league: 'NBA', season, modelName: MODEL_NAME, modelVersion: MODEL_VERSION, horizon, generatedAt: now, cutoffAt, status: 'succeeded', config};
-  const games = upcomingGames(db, {sport, season, cutoffAt, horizon, affectedGameIds, targetDate, timeZone});
-  const strengths = buildTeamStrengthMap(db, {season, before: cutoffAt});
-  const intervalCalibration = buildResidualCalibration(db, {
-    sport, season, modelName: MODEL_NAME, before: cutoffAt, minSamples: 50,
-  });
-  const historicalPriors = loadHistoricalPriors(db, {season: previousSeasonLabel(season), source: 'hoopR-nba-stats'});
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'succeeded', ?, ?)`);
+  const run = {id: runId, sport, league: competition.league, season, modelName: MODEL_NAME, modelVersion: MODEL_VERSION, horizon, generatedAt: now, cutoffAt, status: 'succeeded', config};
+  const games = upcomingGames(db, {sport, league: competition.league, season, cutoffAt, horizon, affectedGameIds, targetDate, timeZone});
+  const strengths = buildTeamStrengthMap(db, {season, league: competition.league, before: cutoffAt});
+  const intervalCalibration = competition.id === 'nba'
+    ? buildResidualCalibration(db, {sport, season, modelName: MODEL_NAME, before: cutoffAt, minSamples: 50})
+    : null;
+  const historicalPriors = competition.id === 'nba'
+    ? loadHistoricalPriors(db, {season: previousSeasonLabel(season), source: 'hoopR-nba-stats'})
+    : null;
   // Every name each player is known by, so last season's hoopR line is found under ESPN or Flashscore names.
   const nameKeysById = playerNameKeys(db);
   const insertPrediction = db.prepare(`INSERT INTO player_predictions
@@ -539,7 +570,7 @@ function generatePredictions(db, {
   const selections = [];
   db.exec('BEGIN IMMEDIATE');
   try {
-    runInsert.run(run.id, sport, season, MODEL_NAME, MODEL_VERSION, horizon, now, cutoffAt, JSON.stringify(config), cycleKey || null);
+    runInsert.run(run.id, sport, competition.league, season, MODEL_NAME, MODEL_VERSION, horizon, now, cutoffAt, JSON.stringify(config), effectiveCycleKey);
     for (const game of games) {
       const gameMarkets = gameMarketSnapshot(db, {
         gameId: game.gameId,
@@ -553,10 +584,10 @@ function generatePredictions(db, {
       ];
       const selectedSides = sides.filter(value => game.predictionTeamIds?.includes(value.teamId) ?? true);
       const sideByTeam = new Map(selectedSides.map(side => [side.teamId, side]));
-      for (const player of playersForGame(db, {teamIds: selectedSides.map(side => side.teamId), season, before: cutoffAt})) {
+      for (const player of playersForGame(db, {teamIds: selectedSides.map(side => side.teamId), season, league: competition.league, before: cutoffAt})) {
         const side = sideByTeam.get(player.teamId);
         if (!side) continue;
-        const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours, gameMarkets});
+        const forecast = buildForecast(db, {game, player, teamId: side.teamId, teamName: side.teamName, opponentId: side.opponentId, season, league: competition.league, cutoffAt, thresholds: config.thresholds, strengths, historicalPriors, nameKeysById, intervalCalibration, marketSelection, marketMaxAgeHours, gameMarkets});
         if (!forecast) continue;
         // Research trials must be locked at the forecast's point-in-time, not
         // at the wall clock of the process replaying or regenerating it.

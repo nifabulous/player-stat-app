@@ -1,6 +1,7 @@
 'use strict';
 
 const {finite, round, mean, clamp, countsFromJson} = require('./prediction-core');
+const {getCompetitionRules} = require('./basketball/competitions');
 
 function addTeamGame(target, row) {
   const current = target.get(`${row.gameId}:${row.teamId}`) || {
@@ -55,13 +56,16 @@ function possessionStats(rows) {
   return teamTotals;
 }
 
-function buildTeamStrengthMap(db, {season, before}) {
+function buildTeamStrengthMap(db, {season, league = 'NBA', before}) {
+  const competition = getCompetitionRules(league);
   const rows = db.prepare(`SELECT g.id AS gameId, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
       g.home_score AS homeScore, g.away_score AS awayScore, l.team_id AS teamId, l.counts_json AS countsJson
     FROM games g
     LEFT JOIN player_game_lines l ON l.game_id = g.id AND COALESCE(l.played, 1) = 1
-    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ?
-      AND g.status = 'final' AND g.scheduled_at < ?`).all(season, before);
+      AND l.updated_at IS NOT NULL AND l.updated_at GLOB '[0-9][0-9][0-9][0-9]-*' AND l.updated_at <= ?
+    WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ?
+      AND g.status = 'final' AND g.scheduled_at < ?
+      AND g.updated_at IS NOT NULL AND g.updated_at GLOB '[0-9][0-9][0-9][0-9]-*' AND g.updated_at <= ?`).all(before, competition.league, season, before, before);
   const grouped = new Map();
   const scoreRows = [];
   const seenScores = new Set();

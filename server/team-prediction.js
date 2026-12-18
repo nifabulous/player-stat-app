@@ -2,6 +2,7 @@
 
 const {finite, mean, round, standardDeviation, weightedMean, clamp} = require('./prediction-core');
 const {marketComparisons, gameMarketSnapshot} = require('./market-lines');
+const {getCompetitionRules} = require('./basketball/competitions');
 
 const COUNT_MARKETS = Object.freeze({
   threes: 'tpm',
@@ -74,20 +75,21 @@ function calibratedPointForecast(stats, opponentStats, {leagueAverage = 112, hom
   };
 }
 
-function gameStats(db, {teamId, season, cutoffAt}) {
+function gameStats(db, {teamId, season, league = 'NBA', cutoffAt}) {
+  const competition = getCompetitionRules(league);
   const games = db.prepare(`SELECT g.id AS gameId, g.scheduled_at AS scheduledAt,
       CASE WHEN g.home_team_id = ? THEN g.home_score ELSE g.away_score END AS pointsFor,
       CASE WHEN g.home_team_id = ? THEN g.away_score ELSE g.home_score END AS pointsAgainst
     FROM games g
-    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ?
-      AND g.status = 'final' AND g.scheduled_at < ? AND (g.home_team_id = ? OR g.away_team_id = ?)
-    ORDER BY g.scheduled_at DESC, g.id DESC`).all(teamId, teamId, season, cutoffAt, teamId, teamId);
+    WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ?
+      AND g.status = 'final' AND g.scheduled_at < ? AND g.updated_at <= ? AND (g.home_team_id = ? OR g.away_team_id = ?)
+    ORDER BY g.scheduled_at DESC, g.id DESC`).all(teamId, teamId, competition.league, season, cutoffAt, cutoffAt, teamId, teamId);
   if (!games.length) return [];
   const linesByGame = new Map();
   const placeholders = games.map(() => '?').join(',');
   const allLines = db.prepare(
-    `SELECT game_id AS gameId, points, counts_json AS countsJson FROM player_game_lines WHERE team_id = ? AND game_id IN (${placeholders}) AND COALESCE(played, 1) = 1`
-  ).all(teamId, ...games.map(g => g.gameId));
+    `SELECT game_id AS gameId, points, counts_json AS countsJson FROM player_game_lines WHERE team_id = ? AND game_id IN (${placeholders}) AND COALESCE(played, 1) = 1 AND updated_at IS NOT NULL AND updated_at GLOB '[0-9][0-9][0-9][0-9]-*' AND updated_at <= ?`
+  ).all(teamId, ...games.map(g => g.gameId), cutoffAt);
   for (const line of allLines) {
     if (!linesByGame.has(line.gameId)) linesByGame.set(line.gameId, []);
     linesByGame.get(line.gameId).push(line);
@@ -162,15 +164,16 @@ function latestAvailabilityForGame(db, {gameId, cutoffAt}) {
   return latest;
 }
 
-function availabilityAdjustment(db, {gameId, teamId, stats, cutoffAt, baselinePoints}) {
+function availabilityAdjustment(db, {gameId, teamId, stats, cutoffAt, baselinePoints, starterRoleMinutesBenchmark = 36}) {
   const contributors = recentTeamContributors(db, {teamId, stats});
   const availability = latestAvailabilityForGame(db, {gameId, cutoffAt});
   const players = [];
   let rawPoints = 0;
+  const minutesBenchmark = Math.max(1, finite(starterRoleMinutesBenchmark) ?? 36);
   for (const contributor of contributors) {
     const evidence = availability.get(contributor.playerId);
     const evidenceWeight = evidence ? availabilityWeight(evidence, cutoffAt) : {weight: 0};
-    const roleWeight = clamp(0.75 + Math.min((finite(contributor.minutesPerGame) || 0) / 36, 1) * 0.25
+    const roleWeight = clamp(0.75 + Math.min((finite(contributor.minutesPerGame) || 0) / minutesBenchmark, 1) * 0.25
       + Math.min(finite(contributor.starterRate) || 0, 1) * 0.1, 0.75, 1.1);
     const weight = evidenceWeight.weight * roleWeight;
     if (!weight) continue;
@@ -258,25 +261,32 @@ function winnerDecision({home, away} = {}) {
   };
 }
 
-function projectTeamMarkets(db, {gameId, season = '2026/27', cutoffAt = new Date().toISOString()} = {}) {
-  const game = db.prepare(`SELECT g.id AS gameId, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
+function projectTeamMarkets(db, {gameId, season = '2026/27', league = null, cutoffAt = new Date().toISOString()} = {}) {
+  const requestedCompetition = league ? getCompetitionRules(league) : null;
+  const game = db.prepare(`SELECT g.id AS gameId, g.league, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
       home.name AS homeTeamName, away.name AS awayTeamName
     FROM games g JOIN canonical_teams home ON home.id = g.home_team_id JOIN canonical_teams away ON away.id = g.away_team_id
-    WHERE g.id = ? AND g.sport = 'basketball' AND g.league = 'NBA'`).get(gameId);
+    WHERE g.id = ? AND g.sport = 'basketball' AND g.updated_at <= ?${requestedCompetition ? ' AND g.league = ?' : ''}`).get(...(requestedCompetition ? [gameId, cutoffAt, requestedCompetition.league] : [gameId, cutoffAt]));
   if (!game) throw new Error('game does not exist');
-  const homeStats = gameStats(db, {teamId: game.homeTeamId, season, cutoffAt});
-  const awayStats = gameStats(db, {teamId: game.awayTeamId, season, cutoffAt});
-  const leagueAverage = db.prepare(`SELECT AVG((home_score + away_score) / 2.0) AS points
-    FROM games WHERE sport = 'basketball' AND league = 'NBA' AND season = ? AND status = 'final'
-      AND scheduled_at < ? AND home_score IS NOT NULL AND away_score IS NOT NULL`).get(season, cutoffAt)?.points;
+  const competition = getCompetitionRules(game.league || league || 'NBA');
+  const homeStats = gameStats(db, {teamId: game.homeTeamId, season, league: competition.league, cutoffAt});
+  const awayStats = gameStats(db, {teamId: game.awayTeamId, season, league: competition.league, cutoffAt});
+  const rawLeagueAverage = db.prepare(`SELECT AVG((home_score + away_score) / 2.0) AS points
+    FROM games WHERE sport = 'basketball' AND league = ? AND season = ? AND status = 'final'
+      AND scheduled_at < ? AND updated_at <= ? AND home_score IS NOT NULL AND away_score IS NOT NULL`).get(competition.league, season, cutoffAt, cutoffAt)?.points;
+  const leagueAverage = finite(rawLeagueAverage) ?? competition.defaultLeagueScoringAverage;
   const home = teamProjection(homeStats, awayStats, {leagueAverage, home: true});
   const away = teamProjection(awayStats, homeStats, {leagueAverage, home: false});
   const rawHomePoints = home.points ? {...home.points} : null;
   const rawAwayPoints = away.points ? {...away.points} : null;
-  const homeAvailability = availabilityAdjustment(db, {gameId, teamId: game.homeTeamId, stats: homeStats, cutoffAt,
-    baselinePoints: home.points?.estimate});
-  const awayAvailability = availabilityAdjustment(db, {gameId, teamId: game.awayTeamId, stats: awayStats, cutoffAt,
-    baselinePoints: away.points?.estimate});
+  const homeAvailability = availabilityAdjustment(db, {
+    gameId, teamId: game.homeTeamId, stats: homeStats, cutoffAt,
+    baselinePoints: home.points?.estimate, starterRoleMinutesBenchmark: competition.starterRoleMinutesBenchmark,
+  });
+  const awayAvailability = availabilityAdjustment(db, {
+    gameId, teamId: game.awayTeamId, stats: awayStats, cutoffAt,
+    baselinePoints: away.points?.estimate, starterRoleMinutesBenchmark: competition.starterRoleMinutesBenchmark,
+  });
   applyAvailabilityAdjustment(home, homeAvailability);
   applyAvailabilityAdjustment(away, awayAvailability);
   home.rawPoints = rawHomePoints;
