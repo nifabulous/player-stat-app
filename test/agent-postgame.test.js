@@ -1,0 +1,64 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {recordPredictionSelections, appendSelectionResult} = require('../server/prediction-selections');
+const {runPostGameAnalyst} = require('../server/agents/post-game');
+
+function seedPostGame(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active)
+      VALUES ('post-home', 'basketball', 'NBA', 'Post Home', 1), ('post-away', 'basketball', 'NBA', 'Post Away', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('post-player', 'basketball', 'Post Player', '2026-12-01T00:00:00.000Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+      VALUES ('post-game', 'basketball', 'NBA', '2026/27', '2026-12-17T00:00:00.000Z', 'final', 'post-home', 'post-away', 120, 90, 'fixture', '2026-12-17T04:00:00.000Z');
+    INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+      VALUES ('post-run', 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, '2026-12-16T20:00:00.000Z', '2026-12-16T20:00:00.000Z', 'succeeded', '{}');
+  `);
+  db.prepare(`INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json, actual_json, actual_recorded_at)
+      VALUES ('post-prediction', 'post-run', 'post-game', 'post-player', ?, ?, ?, ?, ?, '{}', ?, '2026-12-17T04:00:00.000Z')`).run(
+    '2026-12-16T20:00:00.000Z', '2026-12-16T20:00:00.000Z',
+    JSON.stringify({availability: {status: 'available'}, recent: []}),
+    JSON.stringify({estimate: 33, bands: {}}),
+    JSON.stringify({points: {estimate: 14.6, deviation: 4}, minutes: {estimate: 33}}),
+    JSON.stringify({played: true, status: 'played', minutes: 19, points: 3}),
+  );
+  recordPredictionSelections(db, {
+    createdAt: '2026-12-16T20:00:00.000Z', selections: [{
+      predictionId: 'post-prediction', runId: 'post-run', gameId: 'post-game', playerId: 'post-player',
+      provider: 'fixture', quoteCapturedAt: '2026-12-16T19:55:00.000Z', market: 'points', side: 'over', line: 12.5, odds: 1.9,
+      modelProbability: 0.7, edge: 0.1, expectedValue: 0.2, snapshot: {},
+    }],
+  });
+  const selectionId = db.prepare('SELECT id FROM prediction_selections WHERE prediction_id = ?').get('post-prediction').id;
+  appendSelectionResult(db, {selectionId, status: 'lost', actualValue: 3, gradedAt: '2026-12-17T04:00:00.000Z', source: 'fixture'});
+}
+
+test('post-game analyst classifies a material minutes miss and preserves observed facts', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.status, 'completed');
+  assert.equal(result.result.analyzed, 1);
+  const finding = result.result.findings[0];
+  assert.equal(finding.selectionId !== undefined, true);
+  assert.ok(finding.codes.includes('MINUTES_ERROR'));
+  assert.equal(finding.facts.projectedMinutes, 33);
+  assert.equal(finding.facts.actualMinutes, 19);
+  assert.equal(finding.facts.actualValue, 3);
+  assert.equal(finding.inference, null);
+  db.close();
+});
+
+test('post-game analyst returns unknown when the settled value is unavailable', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  const selectionId = db.prepare('SELECT id FROM prediction_selections LIMIT 1').get().id;
+  db.prepare('UPDATE prediction_selection_results SET actual_value = NULL WHERE selection_id = ?').run(selectionId);
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.findings[0].codes.includes('UNKNOWN'), true);
+  db.close();
+});

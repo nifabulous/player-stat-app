@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+'use strict';
+
+const crypto = require('node:crypto');
+const path = require('node:path');
+const {openDb, readSport} = require('../db');
+const {loadDotEnv} = require('../env');
+const {runAgent} = require('./runner');
+
+function json(value, fallback = {}) {
+  try { return JSON.parse(value || ''); } catch { return fallback; }
+}
+
+function settledRows(db, {runId, gameId = null} = {}) {
+  const gameClause = gameId ? ' AND s.game_id = ?' : '';
+  const args = gameId ? [runId, gameId] : [runId];
+  return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
+      s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
+      p.minutes_json AS minutesJson, p.production_json AS productionJson, p.actual_json AS actualJson,
+      p.feature_snapshot_json AS snapshotJson, g.home_score AS homeScore, g.away_score AS awayScore,
+      g.scheduled_at AS scheduledAt
+    FROM prediction_selections s
+    JOIN player_predictions p ON p.id = s.prediction_id
+    JOIN games g ON g.id = s.game_id
+    JOIN prediction_selection_results r ON r.selection_id = s.id
+      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2 WHERE r2.selection_id = s.id)
+    WHERE s.run_id = ?${gameClause} ORDER BY s.id`).all(...args);
+}
+
+function classify(row) {
+  const actual = json(row.actualJson, {});
+  const minutes = json(row.minutesJson, {});
+  const production = json(row.productionJson, {});
+  const snapshot = json(row.snapshotJson, {});
+  const actualMinutes = Number(actual.minutes);
+  const projectedMinutes = Number(minutes.estimate);
+  const actualValue = row.actualValue === null || row.actualValue === undefined ? null : Number(row.actualValue);
+  const metric = production[row.market] || {};
+  const projectedValue = Number(metric.estimate);
+  const deviation = Number(metric.deviation);
+  const margin = Number.isFinite(Number(row.homeScore)) && Number.isFinite(Number(row.awayScore))
+    ? Math.abs(Number(row.homeScore) - Number(row.awayScore)) : null;
+  const codes = [];
+  if (!Number.isFinite(actualValue)) codes.push('UNKNOWN');
+  if (Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('MINUTES_ERROR');
+  if (margin !== null && margin >= 20 && Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('BLOWOUT');
+  if (Number.isFinite(projectedValue) && Number.isFinite(actualValue)) {
+    const threshold = Math.max(5, Number.isFinite(deviation) && deviation > 0 ? deviation * 1.5 : 5);
+    if (Math.abs(projectedValue - actualValue) >= threshold) codes.push(['points', 'threes'].includes(row.market) ? 'SHOOTING_VARIANCE' : 'NORMAL_VARIANCE');
+  }
+  if (!codes.length) codes.push('NORMAL_VARIANCE');
+  return {
+    selectionId: row.selectionId, predictionId: row.predictionId, gameId: row.gameId, playerId: row.playerId,
+    market: row.market, resultStatus: row.resultStatus, codes: [...new Set(codes)], inference: null,
+    facts: {
+      line: row.line, odds: row.odds, actualValue: Number.isFinite(actualValue) ? actualValue : null,
+      projectedValue: Number.isFinite(projectedValue) ? projectedValue : null,
+      projectedMinutes: Number.isFinite(projectedMinutes) ? projectedMinutes : null,
+      actualMinutes: Number.isFinite(actualMinutes) ? actualMinutes : null,
+      gameMargin: margin, availability: snapshot.availability?.status || null,
+    },
+  };
+}
+
+function runPostGameAnalyst(db, {sport = 'basketball', season = '2026/27', runId = null, gameId = null, now = new Date().toISOString()} = {}) {
+  if (sport !== 'basketball') throw new Error('post-game analyst currently supports basketball only');
+  const rows = runId || gameId ? settledRows(db, {runId, gameId}) : [];
+  const revision = crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+  return runAgent(db, {
+    agentName: 'post-game', agentVersion: '1', sport, season,
+    scope: {runId, gameId, revision}, now,
+    execute: () => {
+      const findings = rows.map(classify);
+      return {status: 'completed', analyzed: findings.length, findings, summary: {
+      selections: rows.length, wins: rows.filter(row => row.resultStatus === 'won').length,
+      losses: rows.filter(row => row.resultStatus === 'lost').length,
+      codes: Object.fromEntries([...new Set(findings.flatMap(item => item.codes))].map(code => [code, findings.filter(item => item.codes.includes(code)).length])),
+    }};
+    },
+  });
+}
+
+function main(argv = process.argv.slice(2), env = process.env) {
+  const args = {};
+  for (let index = 0; index < argv.length; index++) {
+    if (argv[index] === '--season') args.season = argv[++index];
+    else if (argv[index] === '--run-id') args.runId = argv[++index];
+    else if (argv[index] === '--game-id') args.gameId = argv[++index];
+    else throw new Error(`unknown argument: ${argv[index]}`);
+  }
+  const db = openDb(env.PSL_DB || path.join(__dirname, '..', '..', 'data', 'app.db'));
+  try {
+    const season = args.season || readSport(db, 'basketball').meta.season || '2026/27';
+    const result = runPostGameAnalyst(db, {sport: 'basketball', season, runId: args.runId || null, gameId: args.gameId || null});
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return result.status === 'failed' ? 1 : 0;
+  } finally { db.close(); }
+}
+
+if (require.main === module) {
+  loadDotEnv(path.join(__dirname, '..', '..', '.env'));
+  try { process.exitCode = main(); } catch (error) { process.stderr.write(`Post-game analyst failed: ${error.message}\n`); process.exitCode = 2; }
+}
+
+module.exports = {classify, main, runPostGameAnalyst, settledRows};
