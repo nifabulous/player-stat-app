@@ -306,7 +306,7 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
       AND ${LINE_AVAILABLE}
       AND l.source = COALESCE(m.lines_source, (SELECT MIN(x.source) FROM football_player_lines x WHERE x.match_id = l.match_id))
       AND m.match_date >= ?
-      AND ${KICKOFF_OR_END_OF_DAY} < ?
+      AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
       AND l.minutes > 0
     ORDER BY playedAt DESC, m.id DESC`).all(...queryIds, cutoffAt, cutoffAt, floorDate, cutoffAt);
   const rowsByAlias = new Map();
