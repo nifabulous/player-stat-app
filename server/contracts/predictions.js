@@ -5,6 +5,7 @@ const {finite, object, text, timestamp} = require('./validation');
 function normalizeProbabilities(value, path = 'prediction.probabilities') {
   const output = {};
   for (const [key, item] of Object.entries(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') throw new Error(`${path}.${key} is not a safe probability key`);
     if (item === null || item === undefined) { output[key] = null; continue; }
     if (typeof item === 'object' && !Array.isArray(item)) { output[key] = normalizeProbabilities(item, `${path}.${key}`); continue; }
     output[key] = finite(item, `${path}.${key}`, {min: 0, max: 1});
@@ -12,11 +13,17 @@ function normalizeProbabilities(value, path = 'prediction.probabilities') {
   return output;
 }
 
+function isTemporalKey(key) {
+  const normalized = String(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  return normalized === 'at' || normalized === 'date' || normalized === 'time' || normalized === 'timestamp'
+    || /(?:^|_)(?:at|date|time|timestamp)(?:_ms)?$/.test(normalized);
+}
+
 function validateCutoff(value, cutoffAt, path = 'prediction') {
   if (!value || typeof value !== 'object') return;
   for (const [key, item] of Object.entries(value)) {
     const itemPath = `${path}.${key}`;
-    if (/(At|_at|Timestamp|timestamp|Date|date)(Ms|_ms)?$/i.test(key)) {
+    if (isTemporalKey(key)) {
       const observedAt = timestamp(item, itemPath);
       if (observedAt > cutoffAt) throw new Error(`${itemPath} is after prediction.cutoffAt`);
       continue;
