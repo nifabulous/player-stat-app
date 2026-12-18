@@ -39,6 +39,10 @@ function competitionLeague(competition) {
   return getCompetition(sport, key)?.league || null;
 }
 
+function assertGlobalCompetition(competition, agentName) {
+  if (competition && competition !== 'global') throw new Error(`${agentName} is not competition-scoped`);
+}
+
 function skippedAgentResult(adapter, agentName) {
   return {
     status: 'skipped',
@@ -50,4 +54,4 @@ function skippedAgentResult(adapter, agentName) {
   };
 }
 
-module.exports = {AGENT_CAPABILITIES, competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent};
+module.exports = {AGENT_CAPABILITIES, assertGlobalCompetition, competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent};

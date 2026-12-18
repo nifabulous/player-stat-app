@@ -11,6 +11,7 @@ const {runPlayingMinutesAgent} = require('./playing-minutes');
 const {runPredictionAnalyst} = require('./prediction-analyst');
 const {runPredictionCritic} = require('./prediction-critic');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 
@@ -56,6 +57,7 @@ function runWithRecovery(fn, {maxAttempts = 2} = {}) {
 
 function runHeadAnalyst(db, {sport = 'basketball', competition = 'global', season = '2026/27', now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('head analyst currently supports basketball only');
+  assertGlobalCompetition(competition, 'head analyst');
   const asOf = timestamp(now);
   const hours = horizon(horizonHours);
   const revision = latestPredictionRevision(db, {sport, season, asOf});

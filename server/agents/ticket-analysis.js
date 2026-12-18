@@ -9,6 +9,7 @@ const {listUnifiedEdges} = require('../edges-workbench');
 const {buildTicketPlan} = require('../ticket-plan');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_EDGE = 0.03;
 
@@ -163,6 +164,7 @@ function analyzeTicket(db, {
   iterations = 5000,
 } = {}) {
   if (sport !== 'basketball') throw new Error('ticket analysis agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'ticket analysis agent');
   const parsedNow = new Date(now);
   if (!Number.isFinite(parsedNow.getTime())) throw new Error('now must be a valid timestamp');
   const asOf = parsedNow.toISOString();

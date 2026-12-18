@@ -10,6 +10,7 @@ const {getPostGameIntelligence} = require('../agent-postgame-report');
 const {getAgentEffectiveness} = require('../agent-effectiveness');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_SAMPLE = 15;
 const BIAS_MEDIUM_THRESHOLD = 0.75;
@@ -296,6 +297,7 @@ function loadInputs(db, {sport, season}) {
 
 function runModelImprovementAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', minSample = DEFAULT_MIN_SAMPLE, now = new Date().toISOString()} = {}) {
   if (sport !== 'basketball') throw new Error('model improvement agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'model improvement agent');
   const safeMinSample = Math.max(1, Math.min(100, Number(minSample) || DEFAULT_MIN_SAMPLE));
   const parsedNow = new Date(now);
   if (!Number.isFinite(parsedNow.getTime())) throw new Error('now must be a valid timestamp');

@@ -8,6 +8,7 @@ const {loadDotEnv} = require('../env');
 const {recordAgentDecisions} = require('./decisions');
 const {runAgent} = require('./runner');
 const {pendingSelections, diagnosePendingSelections} = require('./prediction-analyst');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
@@ -83,6 +84,7 @@ function critique(row, asOf) {
 
 function runPredictionCritic(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('prediction critic currently supports basketball only');
+  assertGlobalCompetition(competition, 'prediction critic');
   const asOf = timestamp(now, 'now');
   const rows = pendingSelections(db, {season, gameId, now: asOf, horizonHours});
   const critiques = rows.map(row => critique(row, asOf));

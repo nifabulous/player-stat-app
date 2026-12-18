@@ -47,7 +47,8 @@ function runDataIntegrityAgent(db, {sport = 'basketball', competition = 'global'
     agentName: 'data-integrity', agentVersion: '1', sport, competition, season,
     scope: {competition, runId: selectedRunId, dataRevision: integrityInputRevision(db, {runId: selectedRunId})}, now,
     execute: () => {
-      const report = auditPredictionIntegrity(db, {sport, season, runId: selectedRunId});
+      const auditRunId = selectedRunId || (league ? '__competition_no_run__' : null);
+      const report = auditPredictionIntegrity(db, {sport, season, runId: auditRunId});
       return {status: report.publicationAllowed ? 'completed' : 'blocked', publicationAllowed: report.publicationAllowed, report};
     },
   });

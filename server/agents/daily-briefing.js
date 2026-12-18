@@ -14,6 +14,7 @@ const {getModelImprovementReport} = require('./model-improvement');
 const {getTicketAnalysisReport} = require('./ticket-analysis');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_MIN_SAMPLE = 15;
 const DEFAULT_MIN_EDGE = 0.03;
@@ -367,6 +368,7 @@ function runDailyBriefingAgent(db, {
   minSample = DEFAULT_MIN_SAMPLE,
   minEdge = DEFAULT_MIN_EDGE,
 } = {}) {
+  assertGlobalCompetition(competition, 'daily briefing');
   const briefing = buildDailyBriefing(db, {sport, season, now, minSample, minEdge, enforceCutoff: true});
   const revision = briefingRevision(briefing);
 

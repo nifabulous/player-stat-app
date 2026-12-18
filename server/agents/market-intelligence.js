@@ -7,6 +7,7 @@ const {openDb, readSport} = require('../db');
 const {loadDotEnv} = require('../env');
 const {recordAgentFindings} = require('./evidence');
 const {runAgent} = require('./runner');
+const {assertGlobalCompetition} = require('./sport-adapters');
 
 const DEFAULT_HORIZON_HOURS = 24;
 
@@ -93,6 +94,7 @@ function analyzeMovement(rows) {
 
 function runMarketIntelligenceAgent(db, {sport = 'basketball', competition = 'global', season = '2026/27', gameId = null, now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS} = {}) {
   if (sport !== 'basketball') throw new Error('market intelligence agent currently supports basketball only');
+  assertGlobalCompetition(competition, 'market intelligence agent');
   const asOf = timestamp(now, 'now');
   const rows = marketSnapshots(db, {season, gameId, now: asOf, horizonHours});
   const findings = analyzeMovement(rows);
