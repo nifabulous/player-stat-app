@@ -31,7 +31,8 @@ test('agent evidence is validated, deduplicated, and queryable', () => {
     }],
   });
   assert.equal(second.inserted, 0);
-  const rows = listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:45:00Z'});
+  assert.equal(listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:45:00Z'}).length, 0);
+  const rows = listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T01:15:00Z'});
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].evidence, {status: 'questionable'});
   assert.equal(listAgentEvidence(db, {agentRunId: 'evidence-run', asOf: '2026-12-18T00:15:00Z'}).length, 0);

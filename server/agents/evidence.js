@@ -132,7 +132,11 @@ function listAgentEvidence(db, {agentRunId, gameId = null, playerId = null, asOf
   const params = [agentRunId];
   if (gameId) { clauses.push('game_id = ?'); params.push(gameId); }
   if (playerId) { clauses.push('player_id = ?'); params.push(playerId); }
-  if (asOf !== null && asOf !== undefined) { clauses.push('observed_at <= ?'); params.push(timestamp(asOf, 'asOf', {required: true})); }
+  if (asOf !== null && asOf !== undefined) {
+    const cutoff = timestamp(asOf, 'asOf', {required: true});
+    clauses.push('observed_at <= ?', 'created_at <= ?');
+    params.push(cutoff, cutoff);
+  }
   return db.prepare(`SELECT id, agent_run_id AS agentRunId, game_id AS gameId, player_id AS playerId,
       source_type AS sourceType, source_url AS sourceUrl, source_record_id AS sourceRecordId,
       published_at AS publishedAt, observed_at AS observedAt, expires_at AS expiresAt,
