@@ -35,6 +35,12 @@ function runDataIntegrityAgent(db, {sport = 'basketball', competition = 'global'
   const league = competitionLeague(competition);
   const runFilter = league ? 'sport = ? AND league = ? AND season = ?' : 'sport = ? AND season = ?';
   const runArgs = league ? [sport, league, season] : [sport, season];
+  if (runId) {
+    const row = db.prepare('SELECT sport, league, season FROM prediction_runs WHERE id = ?').get(runId);
+    if (!row || row.sport !== sport || row.season !== season || (league && row.league !== league)) {
+      throw new Error('prediction run is outside the requested competition scope');
+    }
+  }
   const selectedRunId = runId || db.prepare(`SELECT id FROM prediction_runs
     WHERE ${runFilter} ORDER BY generated_at DESC, id DESC LIMIT 1`).get(...runArgs)?.id || null;
   return runAgent(db, {

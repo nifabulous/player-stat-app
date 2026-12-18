@@ -17,7 +17,7 @@ const {runModelImprovementAgent} = require('./agents/model-improvement');
 const {runTicketAnalysisAgent} = require('./agents/ticket-analysis');
 const {runDailyBriefingAgent} = require('./agents/daily-briefing');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
-const {resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
+const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
@@ -29,20 +29,25 @@ function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
     && cutoffMs <= generatedMs && generatedMs <= nowMs && cutoffMs <= nowMs;
 }
 
-function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
+function latestRunId(db, {sport = 'basketball', competition = 'global', season = '2026/27', now}) {
   const nowMs = Date.parse(now);
   if (!Number.isFinite(nowMs)) throw new Error('now must be a valid timestamp');
-  const rows = db.prepare("SELECT id, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE sport = ? AND season = ? AND status = 'succeeded'")
-    .all(sport, season)
+  const league = competitionLeague(competition);
+  const filter = league ? 'sport = ? AND league = ? AND season = ?' : 'sport = ? AND season = ?';
+  const args = league ? [sport, league, season] : [sport, season];
+  const rows = db.prepare(`SELECT id, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE ${filter} AND status = 'succeeded'`)
+    .all(...args)
     .filter(row => validPredictionTimestamps({generatedAt: row.generatedAt, cutoffAt: row.cutoffAt, now}))
     .sort((left, right) => Date.parse(right.generatedAt) - Date.parse(left.generatedAt) || String(right.id).localeCompare(String(left.id)));
   return rows[0]?.id || null;
 }
 
-function validatePredictionRun(db, {runId, sport, season, now}) {
-  const row = db.prepare('SELECT sport, season, status, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE id = ?').get(runId);
+function validatePredictionRun(db, {runId, sport, competition = 'global', season, now}) {
+  const row = db.prepare('SELECT sport, league, season, status, generated_at AS generatedAt, cutoff_at AS cutoffAt FROM prediction_runs WHERE id = ?').get(runId);
   if (!row) throw new Error('prediction run does not exist');
   if (row.sport !== sport || row.season !== season) throw new Error('prediction run is outside the requested sport or season');
+  const league = competitionLeague(competition);
+  if (league && row.league !== league) throw new Error('prediction run is outside the requested competition');
   if (row.status !== 'succeeded') throw new Error('prediction run is not successful');
   if (![row.generatedAt, row.cutoffAt, now].every(value => Number.isFinite(Date.parse(value)))) throw new Error('prediction run timestamps are invalid');
   if (Date.parse(row.cutoffAt) > Date.parse(row.generatedAt)) throw new Error('prediction run cutoff is after generation');
@@ -61,7 +66,9 @@ function runOne(db, name, options) {
   if (name === 'analyst') return runPredictionAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'critic') return runPredictionCritic(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'postgame') {
-    const selectedRunId = runId ? validatePredictionRun(db, {runId, sport: normalizedSport, season, now}) : latestRunId(db, {sport: normalizedSport, season, now});
+    const selectedRunId = runId
+      ? validatePredictionRun(db, {runId, sport: normalizedSport, competition: adapter.competition, season, now})
+      : latestRunId(db, {sport: normalizedSport, competition: adapter.competition, season, now});
     return runPostGameAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, runId: selectedRunId, gameId, now});
   }
   if (name === 'market') return runMarketIntelligenceAgent(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
@@ -72,7 +79,7 @@ function runOne(db, name, options) {
   if (name === 'briefing') return runDailyBriefingAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'conversational') {
     if (!question) throw new Error('--question is required for conversational');
-    return {status: 'completed', result: answerAnalystQuestion(db, {sport, season, question, now})};
+    return {status: 'completed', result: answerAnalystQuestion(db, {sport: normalizedSport, season, question, now})};
   }
   throw new Error(`unknown agent: ${name}`);
 }
@@ -117,9 +124,11 @@ function parseArgs(argv = []) {
 
 function main(argv = process.argv.slice(2), env = process.env) {
   const args = parseArgs(argv);
+  const adapter = resolveAgentAdapter({sport: args.sport, competition: args.competition});
+  args.sport = adapter.sport;
   const db = openDb(env.PSL_DB || path.join(__dirname, '..', 'data', 'app.db'));
   try {
-    const season = args.season || readSport(db, args.sport).meta.season || '2026/27';
+    const season = args.season || readSport(db, adapter.sport).meta.season || '2026/27';
     const results = runAgents(db, {...args, season, now: new Date().toISOString()});
     process.stdout.write(`${JSON.stringify({season, results})}\n`);
     return results.some(result => ['failed', 'blocked', 'partial'].includes(result.status)) ? 1 : 0;

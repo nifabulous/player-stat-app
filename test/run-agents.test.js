@@ -71,6 +71,11 @@ test('competition-scoped integrity selects the matching prediction run', () => {
   const wnba = runAgents(db, {sport: 'basketball', competition: 'WNBA', season: '2026/27', agent: 'integrity', now: '2026-12-19T01:00:00Z'})[0];
   assert.equal(nba.result.result.report.run.id, 'nba-run');
   assert.equal(wnba.result.result.report.run.id, 'wnba-run');
+  const postgame = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'postgame', now: '2026-12-18T01:00:00Z'})[0];
+  assert.equal(postgame.result.scope.runId, 'nba-run');
+  const mismatched = runAgents(db, {sport: 'basketball', competition: 'NBA', season: '2026/27', agent: 'postgame', runId: 'wnba-run', now: '2026-12-19T01:00:00Z'})[0];
+  assert.equal(mismatched.status, 'failed');
+  assert.match(mismatched.error, /outside the requested competition/);
   db.close();
 });
 
