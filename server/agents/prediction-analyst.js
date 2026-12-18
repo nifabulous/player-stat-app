@@ -53,9 +53,10 @@ function pendingSelections(db, {season = '2026/27', gameId = null, now = new Dat
     JOIN player_predictions pp ON pp.id = s.prediction_id
     JOIN games g ON g.id = s.game_id
     JOIN canonical_players p ON p.id = s.player_id
-    LEFT JOIN prediction_selection_results r ON r.selection_id = s.id
-      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2 WHERE r2.selection_id = s.id)
-    WHERE ${clauses.join(' AND ')} ORDER BY g.scheduled_at ASC, s.id ASC`).all(...args)
+    LEFT JOIN prediction_selection_results r ON r.selection_id = s.id AND r.graded_at <= ?
+      AND r.revision = (SELECT MAX(r2.revision) FROM prediction_selection_results r2
+        WHERE r2.selection_id = s.id AND r2.graded_at <= ?)
+    WHERE ${clauses.join(' AND ')} ORDER BY g.scheduled_at ASC, s.id ASC`).all(asOf, asOf, ...args)
     .map(row => ({...row, selectionSnapshot: parseJson(row.selectionSnapshotJson, {}), production: parseJson(row.productionJson, {}),
       minutes: parseJson(row.minutesJson, {}), featureSnapshot: parseJson(row.featureSnapshotJson, {})}));
 }
