@@ -28,6 +28,8 @@ test('postgame run selection respects sport and cutoff', () => {
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('old-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'succeeded', '{}');
   db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('future-basketball', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-19T00:00:00Z', '2026-12-19T00:00:00Z', 'succeeded', '{}');
+  db.prepare(`INSERT INTO prediction_runs (id,sport,league,season,model_name,model_version,horizon,generated_at,cutoff_at,status,config_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('late-cutoff', 'basketball', 'NBA', '2026/27', 'm', '1', 1, '2026-12-17T23:00:00Z', '2026-12-18T01:00:00Z', 'succeeded', '{}');
   assert.equal(latestRunId(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T00:00:00Z'}), 'old-basketball');
   db.close();
 });

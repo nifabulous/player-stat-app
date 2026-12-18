@@ -21,8 +21,8 @@ const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
 
 function latestRunId(db, {sport = 'basketball', season = '2026/27', now}) {
-  return db.prepare('SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND generated_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1')
-    .get(sport, season, now)?.id || null;
+  return db.prepare('SELECT id FROM prediction_runs WHERE sport = ? AND season = ? AND generated_at <= ? AND cutoff_at <= ? ORDER BY generated_at DESC, id DESC LIMIT 1')
+    .get(sport, season, now, now)?.id || null;
 }
 
 function runOne(db, name, options) {
