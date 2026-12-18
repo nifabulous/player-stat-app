@@ -168,6 +168,18 @@ test('post-game analyst excludes forecasts created after the outcome', () => {
   db.close();
 });
 
+test('post-game analyst excludes quotes captured after the forecast cutoff', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE prediction_selections SET quote_captured_at = ? WHERE prediction_id = 'post-prediction'")
+    .run('2026-12-16T20:05:00.000Z');
+  const result = runPostGameAnalyst(db, {
+    sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z',
+  });
+  assert.equal(result.result.analyzed, 0);
+  db.close();
+});
+
 test('post-game command requires an explicit run or game scope', () => {
   assert.throws(() => main([], {PSL_DB: ':memory:'}), /requires --run-id or --game-id/);
 });

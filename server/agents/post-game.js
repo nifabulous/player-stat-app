@@ -19,7 +19,8 @@ function settledRows(db, {sport = 'basketball', season = '2026/27', runId, gameI
   if (gameId) { clauses.push('s.game_id = ?'); args.push(gameId); }
   clauses.push('s.created_at <= ?', 's.quote_captured_at <= ?', 'pr.generated_at <= ?', 'g.scheduled_at <= ?', 'g.updated_at <= ?',
     '(p.actual_recorded_at IS NULL OR p.actual_recorded_at <= ?)', 's.created_at <= r.graded_at',
-    's.quote_captured_at <= r.graded_at', 'p.generated_at <= r.graded_at', 'p.cutoff_at <= r.graded_at');
+    's.quote_captured_at <= r.graded_at', 's.created_at <= p.cutoff_at', 's.quote_captured_at <= p.cutoff_at',
+    'p.generated_at <= r.graded_at', 'p.cutoff_at <= r.graded_at');
   args.push(asOf, asOf, asOf, asOf, asOf, asOf);
   return db.prepare(`SELECT s.id AS selectionId, s.prediction_id AS predictionId, s.game_id AS gameId, s.player_id AS playerId,
       s.market, s.side, s.line, s.odds, r.status AS resultStatus, r.actual_value AS actualValue,
