@@ -20,10 +20,13 @@ function parseArgs(argv = []) {
   let competitions = DEFAULT_COMPETITIONS;
   let maxMatches;
   let includePlayerStats = true;
+  let migrate = true;
   for (let i = 0; i < args.length; i += 1) {
     const value = args[i];
     if (value === '--no-player-stats') {
       includePlayerStats = false;
+    } else if (value === '--no-migrate') {
+      migrate = false;
     } else if (value === '--competition' || value === '-c') {
       const selected = args[++i];
       if (!selected) throw new Error('--competition requires a value');
@@ -46,11 +49,12 @@ function parseArgs(argv = []) {
   if (maxMatches !== undefined && (!Number.isInteger(maxMatches) || maxMatches < 0)) {
     throw new Error('--max-matches must be a non-negative integer');
   }
-  return {competitions, maxMatches, includePlayerStats};
+  return {competitions, maxMatches, includePlayerStats, migrate};
 }
 
 function printHelp(log = console.log) {
-  log('Usage: npm run import-flashscore-football -- [--competition NAME[,NAME...]] [--max-matches N] [--no-player-stats]');
+  log('Usage: npm run import-flashscore-football -- [--competition NAME[,NAME...]] [--max-matches N] [--no-player-stats] [--no-migrate]');
+  log('--no-migrate opens the database without applying pending schema migrations, for importing into a live database that another workstream migrates.');
   log(`Competitions: ${DEFAULT_COMPETITIONS.join(', ')}`);
 }
 
@@ -62,7 +66,7 @@ async function main(argv = process.argv.slice(2), env = process.env, log = conso
   }
   const fetchCompetition = dependencies.fetchCompetition || fetchFlashscoreFootballCompetition;
   const importDataset = dependencies.importDataset || ((database, input) => importSourceSeason(database, canonicalFlashscoreInput(input)));
-  const openDatabase = dependencies.openDatabase || openDb;
+  const openDatabase = dependencies.openDatabase || (file => openDb(file, {migrate: options.migrate}));
   const database = env.PSL_DB || DEFAULT_DB;
   const db = openDatabase(database);
   const results = [];
