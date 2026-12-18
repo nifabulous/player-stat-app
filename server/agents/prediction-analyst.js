@@ -29,7 +29,7 @@ function timestamp(value, field) {
 
 function horizon(value) {
   const result = Number(value ?? DEFAULT_HORIZON_HOURS);
-  if (!Number.isFinite(result) || result <= 0 || result > MAX_HORIZON_HOURS) throw new Error(`hours must be between 1 and ${MAX_HORIZON_HOURS}`);
+  if (!Number.isFinite(result) || result < 1 || result > MAX_HORIZON_HOURS) throw new Error(`hours must be between 1 and ${MAX_HORIZON_HOURS}`);
   return result;
 }
 
@@ -137,4 +137,4 @@ if (require.main === module) {
   try { process.exitCode = main(); } catch (error) { process.stderr.write(`Prediction analyst failed: ${error.message}\n`); process.exitCode = 2; }
 }
 
-module.exports = {analyze, main, pendingSelections, runPredictionAnalyst};
+module.exports = {analyze, horizon, main, pendingSelections, runPredictionAnalyst};

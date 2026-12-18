@@ -62,8 +62,9 @@ function classify(row) {
   const codes = [];
   if (!Number.isFinite(actualValue)) codes.push('UNKNOWN');
   if (Number.isFinite(actualValue) && !Number.isFinite(projectedValue)) codes.push('UNKNOWN');
-  if (Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('MINUTES_ERROR');
-  if (margin !== null && margin >= 20 && Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) && projectedMinutes - actualMinutes >= 5) codes.push('BLOWOUT');
+  const minutesDelta = Number.isFinite(projectedMinutes) && Number.isFinite(actualMinutes) ? projectedMinutes - actualMinutes : null;
+  if (minutesDelta !== null && Math.abs(minutesDelta) >= 5) codes.push('MINUTES_ERROR');
+  if (margin !== null && margin >= 20 && minutesDelta !== null && minutesDelta >= 5) codes.push('BLOWOUT');
   if (Number.isFinite(projectedValue) && Number.isFinite(actualValue)) {
     const threshold = Math.max(5, Number.isFinite(deviation) && deviation > 0 ? deviation * 1.5 : 5);
     codes.push(Math.abs(projectedValue - actualValue) <= threshold ? 'NORMAL_VARIANCE' : 'LARGE_VARIANCE');

@@ -123,6 +123,16 @@ test('post-game analyst does not infer blowout from missing scores', () => {
   db.close();
 });
 
+test('post-game analyst classifies both directions of material minutes error', () => {
+  const db = openDb(':memory:');
+  seedPostGame(db);
+  db.prepare("UPDATE player_predictions SET minutes_json = ? WHERE id = 'post-prediction'").run(JSON.stringify({estimate: 10}));
+  const result = runPostGameAnalyst(db, {sport: 'basketball', season: '2026/27', runId: 'post-run', now: '2026-12-18T00:00:00.000Z'});
+  assert.equal(result.result.findings[0].facts.projectedMinutes, 10);
+  assert.ok(result.result.findings[0].codes.includes('MINUTES_ERROR'));
+  db.close();
+});
+
 test('post-game analyst does not cross sport or season boundaries', () => {
   const db = openDb(':memory:');
   seedPostGame(db);

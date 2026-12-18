@@ -86,5 +86,6 @@ test('playing minutes agent persists rotation evidence and findings without rewr
   assert.equal(db.prepare('SELECT minutes_json AS value FROM player_predictions WHERE id = ?').get('minutes-prediction').value, forecast);
   const findings = listAgentFindings(db, {agentRunId: result.id});
   assert.equal(findings.some(finding => finding.findingType === 'MINUTES_RESTRICTION_QUESTIONABLE' && finding.evidenceIds.length === 1), true);
+  assert.equal(db.prepare('SELECT source_url AS sourceUrl FROM agent_evidence WHERE agent_run_id = ? AND source_url IS NOT NULL LIMIT 1').get(result.id).sourceUrl, 'https://nba.test/injuries');
   db.close();
 });
