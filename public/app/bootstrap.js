@@ -80,9 +80,10 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.footballDatasetId = FOOTBALL.datasetId;
 
   state.sport = targetSport;
-  state.competition = parsed.competition || null;
-  state.season = parsed.season || null;
-  if ((parsed.competition || parsed.season) && window.PSLCompetitionManager?.load) {
+  const preserveLiveScope = parsed.dataset === 'live';
+  state.competition = preserveLiveScope ? null : parsed.competition || null;
+  state.season = preserveLiveScope ? null : parsed.season || null;
+  if (!preserveLiveScope && (parsed.competition || parsed.season) && window.PSLCompetitionManager?.load) {
     await window.PSLCompetitionManager.load(targetSport, {applyScope: true});
   }
   if (state.dataset[targetSport] !== requestedDataset) {

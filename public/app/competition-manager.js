@@ -11,7 +11,7 @@
 
   function urlScope(){
     const params = new URLSearchParams(root.location.search);
-    return {competition: params.get('competition'), season: params.get('season')};
+    return {competition: params.get('competition'), season: params.get('season'), dataset: params.get('dataset')};
   }
 
   function seasonsFor(item){
@@ -75,8 +75,9 @@
       if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = body.competitions || [];
-      state.competition = requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
-      state.season = requested.season || null;
+      const preserveLive = requested.dataset === 'live';
+      state.competition = !preserveLive && requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
+      state.season = preserveLive ? null : requested.season || null;
     } catch (error) {
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = [];
@@ -85,7 +86,7 @@
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.loading = false;
       render();
-      if ((applyScope || !previousSport || previousSport !== sport) && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+      if ((applyScope || !previousSport || previousSport !== sport) && requested.dataset !== 'live' && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
         void syncUrl();
       }
     }
