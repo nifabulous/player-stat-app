@@ -26,8 +26,11 @@ function forecastJson({distributions = true, rho = -0.1} = {}) {
   });
 }
 
-function fixture({generatedAt = CUTOFF, distributions = true, rho = -0.1, resultObservedAt = '2026-12-05T17:05:00.000Z'} = {}) {
+const IMPORTED_AT_DRAFT = fs.readFileSync(path.join(__dirname, '..', 'server', 'migration-drafts', 'football', '002_market_quote_imported_at.sql'), 'utf8');
+
+function fixture({generatedAt = CUTOFF, distributions = true, rho = -0.1, resultObservedAt = '2026-12-05T17:05:00.000Z', importedAtColumn = true} = {}) {
   const db = openDb(':memory:');
+  if (importedAtColumn) db.exec(IMPORTED_AT_DRAFT);
   db.exec(`
     INSERT INTO football_competitions (id, name, kind) VALUES ('premier-league', 'Premier League', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000001, 'premier-league', '2026/27', 'split');
@@ -58,18 +61,23 @@ function rowsOf(result) {
   return result.rows;
 }
 
+// Quotes written when they were captured, unless a later write time is given.
+function put(db, capturedAt, quotes, {snapshot = 'pre_close', importedAt = capturedAt} = {}) {
+  return importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt, snapshot, quotes, importedAt});
+}
+
 test('pairs each line with the latest two-sided quote the forecast could see, priced from the stored forecast', () => {
   const db = fixture();
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', snapshot: 'pre_close', quotes: [
+  put(db, '2026-12-05T12:00:00.000Z', [
     ...pair('total_goals', 2.5, 1.9, 1.9),
     ...pair('home_corners_total', 5.5, 1.85, 1.95, 'home'),
     ...pair('total_goals', 3, 2.4, 1.55),
-  ]});
+  ], {snapshot: 'pre_close'});
   // Captured after the cutoff, so the forecast could not have seen it.
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T14:30:00.000Z', snapshot: 'close', quotes: [
+  put(db, '2026-12-05T14:30:00.000Z', [
     ...pair('total_goals', 2.5, 1.6, 2.3),
     ...pair('cards_total', 4.5, 1.9, 1.9),
-  ]});
+  ], {snapshot: 'close'});
 
   const result = exportFootballStackingRows(db, {now: '2026-12-19T09:00:00.000Z'});
   const rows = rowsOf(result);
@@ -98,10 +106,10 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
 
 test('older forecasts without stored distributions are marked pinned and left out with frozenOnly', () => {
   const db = fixture({distributions: false});
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+  put(db, '2026-12-05T12:00:00.000Z', [
     ...pair('total_goals', 2.5, 1.9, 1.9),
     ...pair('corners_total', 9.5, 1.9, 1.9),
-  ]});
+  ]);
   const sources = Object.fromEntries(rowsOf(exportFootballStackingRows(db)).map(row => [row.market, row.probabilitySource]));
   // Goal lines depend only on the stored rho, so they stay frozen.
   assert.deepEqual(sources, {total_goals: 'frozen', corners_total: 'pinned'});
@@ -112,7 +120,7 @@ test('older forecasts without stored distributions are marked pinned and left ou
 
   // A goal line priced with today's default rho, because the forecast stored none, is pinned as well.
   const noRho = fixture({rho: null});
-  importFootballMarketQuotes(noRho, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  put(noRho, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
   assert.deepEqual(rowsOf(exportFootballStackingRows(noRho)).map(row => row.probabilitySource), ['pinned']);
   assert.equal(rowsOf(exportFootballStackingRows(noRho, {frozenOnly: true})).length, 0);
   noRho.close();
@@ -120,38 +128,70 @@ test('older forecasts without stored distributions are marked pinned and left ou
 
 test('skips quotes older than the age limit, one-sided ladders, and forecasts made at or after kickoff', () => {
   const stale = fixture();
-  importFootballMarketQuotes(stale, {matchId: 'fm_1', capturedAt: '2026-12-04T10:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  put(stale, '2026-12-04T10:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
   assert.equal(rowsOf(exportFootballStackingRows(stale)).length, 0);
   assert.equal(exportFootballStackingRows(stale).counts['no-paired-quote'], 1);
   assert.equal(rowsOf(exportFootballStackingRows(stale, {maxQuoteAgeHours: 48})).length, 1);
   stale.close();
 
   const ladder = fixture();
-  importFootballMarketQuotes(ladder, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+  put(ladder, '2026-12-05T12:00:00.000Z', [
     {market: 'home_corners_total', selection: '6+', odds: 2.1, line: 5.5, quoteKey: 'hc-6', entityType: 'team', entityKey: 'home'},
-  ]});
+  ]);
   assert.equal(exportFootballStackingRows(ladder).counts['no-paired-quote'], 1);
   ladder.close();
 
   const late = fixture({generatedAt: '2026-12-05T15:00:00.000Z'});
-  importFootballMarketQuotes(late, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  put(late, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
   assert.equal(exportFootballStackingRows(late).counts['generated-at-or-after-start'], 1);
   late.close();
 
   // A cutoff later than generation would let quotes the forecast never saw be paired with it.
   const cutoffLater = fixture({generatedAt: '2026-12-05T12:30:00.000Z'});
-  importFootballMarketQuotes(cutoffLater, {matchId: 'fm_1', capturedAt: '2026-12-05T12:45:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  put(cutoffLater, '2026-12-05T12:45:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
   const rejected = exportFootballStackingRows(cutoffLater);
   assert.deepEqual({rows: rejected.rows.length, reason: rejected.counts['cutoff-after-generation']}, {rows: 0, reason: 1});
   cutoffLater.close();
 });
 
+test('a quote counts only once it was written to the database by the cutoff', () => {
+  const db = fixture();
+  // Captured before the cutoff but written after it, so the forecast could not have had it.
+  put(db, '2026-12-05T12:30:00.000Z', pair('total_goals', 2.5, 1.6, 2.3), {snapshot: 'close', importedAt: '2026-12-05T13:10:00.000Z'});
+  assert.equal(exportFootballStackingRows(db).counts['not-written-by-cutoff'], 1);
+  // An earlier capture written in time is used instead.
+  put(db, '2026-12-05T11:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9), {importedAt: '2026-12-05T11:00:05.000Z'});
+  const [row] = exportFootballStackingRows(db).rows;
+  assert.deepEqual({over: row.over, imported: row.imported, source: row.importedAtSource},
+    {over: 1.9, imported: '2026-12-05T11:00:05.000Z', source: 'imported_at'});
+  db.close();
+});
+
+test('quotes written before the import time was recorded are used only when assumed written at capture', () => {
+  const db = fixture({importedAtColumn: false});
+  put(db, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
+  const strict = exportFootballStackingRows(db);
+  assert.deepEqual({rows: strict.rows.length, reason: strict.counts['missing-import-time']}, {rows: 0, reason: 1});
+  const [row] = exportFootballStackingRows(db, {assumeImportedAtCapture: true}).rows;
+  assert.deepEqual({imported: row.imported, source: row.importedAtSource}, {imported: '2026-12-05T12:00:00.000Z', source: 'captured_at'});
+  assert.equal(parseArgs(['--assume-imported-at-capture']).assumeImportedAtCapture, true);
+  db.close();
+});
+
+test('the quote importer records the write time once the column exists', () => {
+  const db = fixture();
+  put(db, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9), {importedAt: '2026-12-05T12:00:03.000Z'});
+  const stored = db.prepare('SELECT DISTINCT imported_at AS importedAt FROM football_market_quotes').all();
+  assert.deepEqual(stored.map(row => row.importedAt), ['2026-12-05T12:00:03.000Z']);
+  db.close();
+});
+
 test('skip records are written only when asked for', () => {
   const db = fixture();
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+  put(db, '2026-12-05T12:00:00.000Z', [
     ...pair('total_goals', 2.5, 1.9, 1.9),
     ...pair('total_goals', 3, 2.4, 1.55),
-  ]});
+  ]);
   const labels = result => result.rows.map(row => row.skip || row.market).sort();
   assert.deepEqual(labels(exportFootballStackingRows(db)), ['total_goals']);
   assert.deepEqual(labels(exportFootballStackingRows(db, {includeSkips: true})), ['not-a-half-line', 'total_goals']);
@@ -161,9 +201,9 @@ test('skip records are written only when asked for', () => {
 
 test('a line with no model probability or no settled count is skipped with the reason', () => {
   const db = fixture();
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+  put(db, '2026-12-05T12:00:00.000Z', [
     ...pair('goal_kicks_total', 17.5, 1.9, 1.9),
-  ]});
+  ]);
   const result = exportFootballStackingRows(db);
   assert.equal(rowsOf(result).length, 0);
   assert.equal(result.counts['no-model-probability'], 1);
@@ -174,7 +214,7 @@ test('the command line writes JSON lines from a read-only database', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'football-stacking-'));
   const dbPath = path.join(dir, 'app.db');
   const db = fixture();
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  put(db, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9));
   db.exec(`VACUUM INTO '${dbPath}'`);
   db.close();
   const out = path.join(dir, 'rows.jsonl');
@@ -204,10 +244,10 @@ test('ml/market_stacking.py reads the export, skip records included', t => {
   const probe = spawnSync('python3', ['-c', 'import numpy'], {encoding: 'utf8'});
   if (probe.status !== 0) { t.skip('python3 with numpy is not available'); return; }
   const db = fixture();
-  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+  put(db, '2026-12-05T12:00:00.000Z', [
     ...pair('total_goals', 2.5, 1.9, 1.9),
     ...pair('total_goals', 3, 2.4, 1.55),
-  ]});
+  ]);
   const {rows} = exportFootballStackingRows(db, {includeSkips: true});
   db.close();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'football-stacking-eval-'));

@@ -475,8 +475,11 @@ and `--out` must name a new file, so an export can never overwrite the database 
   and the goal kick forecast, so every line can be priced from the stored forecast alone.
 - Rows from forecasts made before that are marked `probabilitySource: 'pinned'` (corner and card lines, and goal
   lines from any forecast that stored no Dixon-Coles rho); `--frozen-only` leaves them out.
-- Only quotes captured at or before the cutoff and within `--max-quote-age-hours` (default 24) are paired, with
-  both sides from one capture. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
+- Only quotes captured within `--max-quote-age-hours` (default 24) and both captured and written to the database
+  at or before the cutoff are paired, with both sides from one capture. The write time is the new `imported_at`
+  column (draft `002_market_quote_imported_at.sql`), which the quote importer fills once the column exists. Older
+  rows have no recorded write time and are skipped unless `--assume-imported-at-capture` is given; they are then
+  marked `importedAtSource: 'captured_at'`. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
   have no over and under pair, so they are not exported.
 - The evaluator treats mixed competitions or model versions as a pooled diagnostic. Export one competition at a
   time with `--competition` for gate results.
@@ -486,7 +489,8 @@ and `--out` must name a new file, so an export can never overwrite the database 
 - A forecast is used only when its cutoff is at or before generation and generation is before kickoff. Skip
   counts go to stderr; `--include-skips` also writes them as `{skip}` records for the evaluator's coverage counts.
 
-First run on the live database (read-only), 2026-12-19: 1,503 stored forecasts gave 7,019 paired lines across
+First run on the live database (read-only, before the import time existed, so write time assumed equal to
+capture time), 2026-12-19: 1,503 stored forecasts gave 7,019 paired lines across
 190 matches on 13 match days. Pooled diagnostics only (35 competition and model groups, far below the 30 day gate):
 the model coefficient was negative for total goals (about -0.47) and cards (about -0.86) and about -0.10 for
 corners under all three de-vig methods. There is no sign yet that the football model adds information beyond
@@ -525,7 +529,10 @@ SportyBet's prices. Goal kicks export nothing until the goal kick columns are ap
 
 ## Migration requirements
 
-None yet. Drafts will go in `server/migration-drafts/football/` for the platform workstream to number.
+Drafts in `server/migration-drafts/football/` for the platform workstream to number and apply:
+
+- `001_team_goal_kicks_throw_ins.sql`: team goal kicks and throw-ins. Not applied on live as of 2026-12-19.
+- `002_market_quote_imported_at.sql`: when each football quote row was written, needed by the stacking export.
 
 ## Blockers and integration requests
 

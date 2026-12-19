@@ -14,10 +14,12 @@
  * what was in effect; model 1.x card lines then used a wider dispersion. Those rows carry probabilitySource 'pinned',
  * and --frozen-only leaves them out. Goal lines need only the stored rho; a forecast without one is 'pinned' too.
  *
- * Only quotes captured at or before the forecast's cutoff, and no older than --max-quote-age-hours, are paired.
- * The over and under prices must come from the same capture. Whole and quarter lines are skipped, because the
- * evaluator scores half lines only. The quote table has no separate import time, so `imported` repeats the capture
- * time. Goal lines settle when the result was observed, or failing that when the forecast was settled. Team
+ * Only quotes captured and written to the database at or before the forecast's cutoff, and captured no more than
+ * --max-quote-age-hours before it, are paired. The over and under prices must come from the same capture. Whole
+ * and quarter lines are skipped, because the evaluator scores half lines only. The write time comes from the quote's
+ * imported_at column (migration draft football/002). Rows written before that column existed have no known write
+ * time and are skipped, unless --assume-imported-at-capture is given; those rows then carry
+ * importedAtSource 'captured_at', because the only writer, the capture cycle, stamps its own start time. Goal lines settle when the result was observed, or failing that when the forecast was settled. Team
  * statistics (corners, cards, goal kicks) have no arrival time of their own, so their lines take the export time:
  * the evaluator then never trains on them before that moment, which is late but never early.
  *
@@ -31,6 +33,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 const {modelProbabilityForQuote} = require('./football-quote-model');
+const {hasImportedAtColumn} = require('./football-market-quotes');
 const {actualValueFor, statsForMatch, familyFor, selectionFor} = require('./football-market-evaluation');
 
 const SOURCE = 'sportybet';
@@ -99,7 +102,9 @@ function listForecasts(db, {competition = null, from = null, to = null} = {}) {
 function pairedQuotesByMatch(db, matchIds) {
   const byMatch = new Map();
   const markets = OVER_UNDER_FAMILIES.map(() => '?').join(', ');
-  const select = db.prepare(`SELECT id, match_id AS matchId, market, line, selection, odds, captured_at AS capturedAt
+  const importedAt = hasImportedAtColumn(db) ? 'imported_at' : 'NULL';
+  const select = db.prepare(`SELECT id, match_id AS matchId, market, line, selection, odds, captured_at AS capturedAt,
+      ${importedAt} AS importedAt
     FROM football_market_quotes
     WHERE match_id = ? AND bookmaker = ? AND market IN (${markets}) AND line IS NOT NULL AND captured_at IS NOT NULL
     ORDER BY captured_at, id`);
@@ -122,7 +127,11 @@ function pairedQuotesByMatch(db, matchIds) {
       const over = finiteNumber(group.over[0].odds);
       const under = finiteNumber(group.under[0].odds);
       if (!(over > 1) || !(under > 1)) continue;
-      pairs.push({family: group.family, line: group.line, capturedAt: group.capturedAt, over, under,
+      // The pair was in the database only once both sides were written.
+      const written = [group.over[0].importedAt, group.under[0].importedAt];
+      const importedAt = written.every(value => time(value) !== null)
+        ? written.reduce((a, b) => (time(a) >= time(b) ? a : b)) : null;
+      pairs.push({family: group.family, line: group.line, capturedAt: group.capturedAt, importedAt, over, under,
         quoteIds: [group.over[0].id, group.under[0].id]});
     }
     byMatch.set(matchId, pairs);
@@ -130,23 +139,36 @@ function pairedQuotesByMatch(db, matchIds) {
   return byMatch;
 }
 
-// The latest pair for each family and line that the forecast could have seen.
-function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours) {
+// The latest pair for each family and line that the forecast could have seen: captured within the age limit and
+// written to the database, both at or before the cutoff. Without pairs, says why.
+function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours, {assumeImportedAtCapture = false} = {}) {
   const earliest = cutoffMs - maxAgeHours * 3_600_000;
   const latest = new Map();
+  let captured = 0;
+  let unknownImport = 0;
   for (const pair of pairs) {
-    const captured = time(pair.capturedAt);
-    if (captured === null || captured > cutoffMs || captured < earliest) continue;
+    const capturedMs = time(pair.capturedAt);
+    if (capturedMs === null || capturedMs > cutoffMs || capturedMs < earliest) continue;
+    captured += 1;
+    const importedAt = pair.importedAt || (assumeImportedAtCapture ? pair.capturedAt : null);
+    const importedMs = time(importedAt);
+    if (importedMs === null) { unknownImport += 1; continue; }
+    if (importedMs > cutoffMs || importedMs < capturedMs) continue;
     const key = `${pair.family}|${pair.line}`;
     const current = latest.get(key);
-    if (!current || captured > time(current.capturedAt)) latest.set(key, pair);
+    if (!current || capturedMs > time(current.capturedAt)) {
+      latest.set(key, {...pair, importedAt, importedAtSource: pair.importedAt ? 'imported_at' : 'captured_at'});
+    }
   }
-  return [...latest.values()];
+  const known = [...latest.values()];
+  let reason = null;
+  if (!known.length) reason = !captured ? 'no-paired-quote' : unknownImport === captured ? 'missing-import-time' : 'not-written-by-cutoff';
+  return {pairs: known, reason};
 }
 
 function exportFootballStackingRows(db, {
   competition = null, from = null, to = null, maxQuoteAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly = false,
-  includeSkips = false, now = new Date().toISOString(),
+  includeSkips = false, assumeImportedAtCapture = false, now = new Date().toISOString(),
 } = {}) {
   const forecasts = listForecasts(db, {competition, from, to});
   const quotes = pairedQuotesByMatch(db, [...new Set(forecasts.map(row => row.matchId))]);
@@ -174,8 +196,8 @@ function exportFootballStackingRows(db, {
     if (finiteNumber(row.homeScore) === null || finiteNumber(row.awayScore) === null) { skip('unsettled-match', {event}); continue; }
     const resultSettled = row.resultObservedAt || row.settledAt;
     if (time(resultSettled) === null) { skip('missing-settlement-time', {event}); continue; }
-    const known = pairsKnownAtCutoff(quotes.get(event) || [], cutoffMs, maxQuoteAgeHours);
-    if (!known.length) { skip('no-paired-quote', {event}); continue; }
+    const {pairs: known, reason} = pairsKnownAtCutoff(quotes.get(event) || [], cutoffMs, maxQuoteAgeHours, {assumeImportedAtCapture});
+    if (reason) { skip(reason, {event}); continue; }
     if (!statsCache.has(event)) statsCache.set(event, statsForMatch(db, event));
     const stats = statsCache.get(event);
 
@@ -194,7 +216,7 @@ function exportFootballStackingRows(db, {
       rows.push({
         sport: 'football', event, entity: entityFor(pair.family, row), market: pair.family,
         source: SOURCE, product: PRODUCT, line: pair.line, over: pair.over, under: pair.under, raw,
-        captured: pair.capturedAt, imported: pair.capturedAt, cutoff: row.cutoffAt, generated: row.generatedAt,
+        captured: pair.capturedAt, imported: pair.importedAt, importedAtSource: pair.importedAtSource, cutoff: row.cutoffAt, generated: row.generatedAt,
         start: row.kickoffTime, actual: actual.value, settled,
         settledAtSource: teamStat ? 'export-time' : row.resultObservedAt ? 'result-observed' : 'forecast-settled',
         competition: row.competition, modelName: row.modelName, modelVersion: row.modelVersion,
@@ -209,7 +231,8 @@ function exportFootballStackingRows(db, {
 
 function parseArgs(argv = []) {
   const options = {db: null, out: null, competition: null, from: null, to: null,
-    maxQuoteAgeHours: DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly: false, includeSkips: false, help: false};
+    maxQuoteAgeHours: DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly: false, includeSkips: false,
+    assumeImportedAtCapture: false, help: false};
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     const next = () => {
@@ -230,13 +253,15 @@ function parseArgs(argv = []) {
       options.maxQuoteAgeHours = hours;
     } else if (value === '--frozen-only') options.frozenOnly = true;
     else if (value === '--include-skips') options.includeSkips = true;
+    else if (value === '--assume-imported-at-capture') options.assumeImportedAtCapture = true;
     else throw new Error(`Unknown option ${value}`);
   }
   return options;
 }
 
 const USAGE = 'Usage: node server/football-stacking-export.js --db PATH [--out FILE] [--competition NAME] '
-  + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only] [--include-skips]\n';
+  + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only] [--include-skips] '
+  + '[--assume-imported-at-capture]\n';
 
 function main(argv = process.argv.slice(2), {stdout = process.stdout, stderr = process.stderr, env = process.env} = {}) {
   let options;
