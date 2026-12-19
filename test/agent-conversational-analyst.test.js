@@ -54,6 +54,10 @@ test('answerAnalystQuestion grounds player, effectiveness, strategy, and overvie
     assert.match(postgamePlayerRes.answer, /Post-game intelligence/);
     assert.doesNotMatch(postgamePlayerRes.answer, /[\u2013\u2014\u00b7|]/);
 
+    // Model-improvement intent must not be shadowed by generic "miss"/"missed" keyword (#63)
+    const modelMissRes = answerAnalystQuestion(db, {question: 'Why did the model miss these projections?', sport: 'basketball', season: '2026/27'});
+    assert.equal(modelMissRes.intent, 'model-improvement');
+
     // Post-cutoff injury must NOT leak into an earlier selection's context.
     db.prepare(`INSERT INTO player_injury_reports (sport, league, season, provider, provider_injury_id, provider_player_id, canonical_player_id, player_name, canonical_team_id, team_name, reported_status, availability_status, detail, observed_at, payload_json) VALUES
       ('basketball', 'NBA', '2026/27', 'espn', 'pi-1', 'ep-1', 'p-w', 'Victor Wembanyama', 't-h', 'Home', 'probable', 'available', 'calf tightness', '2026-12-17T23:00:00.000Z', '{}'),

@@ -33,8 +33,9 @@ function classifyQuestion(question) {
   if (/\b(tickets?|sgms?|same[- ]game[- ]multis?|parlays?|combos?|betslips?)\b/.test(q)) return 'ticket-analysis';
   if (/\b(edges?|winning path|props?|best plays?|picks?|ev)\b/.test(q)) return 'edges';
   if (/\b(injur\w*|questionable|out|doubtful|rotation|lineup)\b/.test(q)) return 'injuries';
-  if (/\b(post-?game|miss|missed|error code|minutes miss)\b/.test(q)) return 'postgame';
+  if (/\b(post-?game|error code|minutes miss)\b/.test(q)) return 'postgame';
   if (/\b(model\w*|improv\w*|bias|mae|rmse|interval coverage|challenger|retrain|drift)\b/.test(q)) return 'model-improvement';
+  if (/\b(miss|missed)\b/.test(q)) return 'postgame';
   if (/\b(strateg\w*|opportunit\w*|risks?|calibrat\w*|holm|market breakdown|confidence band)\b/.test(q)) return 'strategy';
   if (/\b(roi|accuracy|brier|drawdown|baseline|critic|rejection precision|effectiv\w*|perform\w*)\b/.test(q)) return 'effectiveness';
   if (/\b(readiness|health|stale|unresolved|skipped|failed|activity|status)\b/.test(q)) return 'readiness';

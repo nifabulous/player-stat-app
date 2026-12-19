@@ -141,7 +141,9 @@ test('playing minutes challenger adjusts for blowout risk, back-to-back, and sta
   );
   assert.equal(promoted.adjustments.roleMinutes, 3);
   assert.equal(promoted.revisedMinutes, 25);
-  assert.ok(promoted.findings.some(f => f.findingType === 'ROLE_PROMOTION_STARTER'));
+  const roleFinding = promoted.findings.find(f => f.findingType === 'ROLE_PROMOTION_STARTER');
+  assert.ok(roleFinding);
+  assert.deepEqual(roleFinding.evidenceSourceIds, ['availability-g-next-p-2-2026-12-18T00:00:00.000Z']);
 
   const questionableAdjusted = assess(
     {

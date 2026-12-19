@@ -125,26 +125,36 @@ function assess(row, lines, availabilityRow) {
   let spreadBoost = 0;
   const findings = [];
   const evidenceSourceIds = [];
+  const availabilitySourceId = availabilityRow?.observedAt
+    ? `availability-${row.gameId}-${row.playerId}-${availabilityRow.observedAt}`
+    : null;
+  const registerAvailabilityEvidence = () => {
+    if (availabilitySourceId && !evidenceSourceIds.includes(availabilitySourceId)) {
+      evidenceSourceIds.push(availabilitySourceId);
+    }
+  };
 
   if (baseline !== null && status !== 'out') {
     if (starterStatus === 'confirmed' && starterRate !== null && starterRate < 0.5) {
       const target = starterMean !== null && starterMean > baseline ? starterMean - baseline : 2.5;
       roleMinutes = round(Math.max(0, Math.min(3, target)));
       if (roleMinutes > 0) {
+        registerAvailabilityEvidence();
         findings.push({
           findingType: 'ROLE_PROMOTION_STARTER', severity: 'medium',
           summary: `${row.playerName} is confirmed starter despite ${(starterRate * 100).toFixed(0)}% recent start rate; challenger minutes raised +${roleMinutes}`,
-          recommendation: 'review_starter_upside', evidenceSourceIds,
+          recommendation: 'review_starter_upside', evidenceSourceIds: availabilitySourceId ? [availabilitySourceId] : [],
         });
       }
     } else if (starterStatus === 'not_expected' && starterRate !== null && starterRate >= 0.7) {
       const target = benchMean !== null && benchMean < baseline ? benchMean - baseline : -3.5;
       roleMinutes = round(Math.min(0, Math.max(-4, target)));
       if (roleMinutes < 0) {
+        registerAvailabilityEvidence();
         findings.push({
           findingType: 'ROLE_DEMOTION_BENCH', severity: 'medium',
           summary: `${row.playerName} is not expected to start despite ${(starterRate * 100).toFixed(0)}% recent start rate; challenger minutes lowered ${roleMinutes}`,
-          recommendation: 'review_bench_downside', evidenceSourceIds,
+          recommendation: 'review_bench_downside', evidenceSourceIds: availabilitySourceId ? [availabilitySourceId] : [],
         });
       }
     }
@@ -172,7 +182,7 @@ function assess(row, lines, availabilityRow) {
     playProbability === null || (status === 'questionable' && !applyMixture) ? adjustedBaseline : adjustedBaseline * playProbability));
   const spread = Math.max(2, volatility ?? 2) + spreadBoost;
   if (availabilityRow && ['out', 'questionable'].includes(status)) {
-    evidenceSourceIds.push(`availability-${row.gameId}-${row.playerId}-${availabilityRow.observedAt}`);
+    registerAvailabilityEvidence();
     findings.push({
       findingType: status === 'out' ? 'MINUTES_RESTRICTION_OUT' : 'MINUTES_RESTRICTION_QUESTIONABLE',
       severity: status === 'out' ? 'high' : 'medium',
