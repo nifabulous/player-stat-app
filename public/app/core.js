@@ -495,9 +495,7 @@ window.PSLSetCompetitionScope = async (competition, season) => {
   state.competition = competition || null;
   state.season = season || null;
   try {
-    const params = new URLSearchParams({sport: state.sport});
-    if (state.competition) params.set('competition', state.competition);
-    if (state.season) params.set('season', state.season);
+    const params = new URLSearchParams({sport: state.sport}); if (state.competition) params.set('competition', state.competition); if (state.season) params.set('season', state.season);
     const response = await fetch(`/api/dataset?${params}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
@@ -511,8 +509,7 @@ window.PSLSetCompetitionScope = async (competition, season) => {
     return true;
   } catch (error) {
     if (requestToken !== state.scopeRequestToken) return false;
-    state.competition = previous.competition;
-    state.season = previous.season;
+    state.competition = previous.competition; state.season = previous.season;
     $('#datasetMeta').textContent = `Could not load scope: ${error.message}`;
     if (typeof syncViewUrl === 'function') syncViewUrl();
     return false;
