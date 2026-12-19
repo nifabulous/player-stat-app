@@ -16,7 +16,7 @@ import argparse
 import json
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -49,6 +49,15 @@ def load_primary(path):
         raise ValueError("evaluateFrom must be an ISO timestamp")
     if pooled and primary.get("evaluateFrom") is None:
         raise ValueError("a pooled primary test needs evaluateFrom")
+    if primary.get("evaluateFrom") is not None:
+        # registeredAt is a date in UTC; the cutoff must fall after that whole day, so nothing seen while registering
+        # can count.
+        registered = datetime.fromisoformat(str(primary.get("registeredAt"))).replace(tzinfo=timezone.utc)
+        cutoff = datetime.fromisoformat(str(primary["evaluateFrom"]).replace("Z", "+00:00"))
+        if cutoff.tzinfo is None:
+            raise ValueError("evaluateFrom needs a timezone")
+        if cutoff < registered + timedelta(days=1):
+            raise ValueError("evaluateFrom must be after the day the test was registered")
     if primary.get("devig") != PRIMARY_DEVIG:
         raise ValueError(f"primary de-vig {primary.get('devig')!r} differs from the evaluator's {PRIMARY_DEVIG!r}")
     if primary.get("probability") != "raw":

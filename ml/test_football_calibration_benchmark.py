@@ -117,6 +117,12 @@ class BenchmarkTest(unittest.TestCase):
             bad.write_text(json.dumps(dict(no_cutoff, evaluateFrom="soon")))
             with self.assertRaises(ValueError):
                 load_primary(bad)
+            for early in ("2026-12-19T23:59:59Z", "2026-12-01T00:00:00Z", "2026-12-21T00:00:00"):
+                bad.write_text(json.dumps(dict(no_cutoff, evaluateFrom=early)))
+                with self.assertRaises(ValueError, msg=early):
+                    load_primary(bad)
+            bad.write_text(json.dumps(dict(no_cutoff, evaluateFrom="2026-12-20T00:00:00Z")))
+            self.assertEqual(load_primary(bad)["evaluateFrom"], "2026-12-20T00:00:00Z")
 
     def test_command_line_writes_new_files_only(self):
         with tempfile.TemporaryDirectory() as tmp:
