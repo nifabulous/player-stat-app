@@ -496,8 +496,37 @@ the model coefficient was negative for total goals (about -0.47) and cards (abou
 corners under all three de-vig methods. There is no sign yet that the football model adds information beyond
 SportyBet's prices. Goal kicks export nothing until the goal kick columns are applied and quotes are captured.
 
+## Calibration benchmark (audit PR 6, 2026-12-19)
+
+One command exports and evaluates:
+
+    node server/run-football-calibration-benchmark.js --db data/app.db --out report.json --markdown report.md \
+      --assume-imported-at-capture
+
+`--assume-imported-at-capture` is needed until draft `002_market_quote_imported_at.sql` is applied. The wrapper
+opens the database read-only and writes only new files. `ml/football_calibration_benchmark.py` runs the evaluator's
+audit once per compatible group (market, source, product, competition, model version) and never pools groups.
+Proportional, power and Shin de-vig are all reported.
+
+- **Pre-registered primary test** (`ml/football_primary_test.json`, registered 2026-12-19): total goals,
+  SportyBet standalone, Premier League, model 2.0, power de-vig, raw probabilities. It is the only result that can
+  count toward the release gate. Change it only with a new date and a reason, never after seeing the new choice's
+  result.
+- **Every other group is exploratory**, with Holm-Bonferroni correction across them as one family. The primary
+  group is outside that family.
+- Each group records where its rows came from: frozen or pinned probabilities, recorded or assumed import time,
+  and how settlement time was set.
+
+First run on live data, 2026-12-19: 182 groups. The primary group has 30 lines over 2 match days, status
+insufficient. No group has more than 6 match days, so no p-value or lower bound exists yet; both need 30 days.
+Of the 23 exploratory groups with at least 50 lines, 17 have a negative model coefficient under power de-vig.
+A single competition plays on only a few days a week, so the primary test needs most of a season to reach 30
+match days.
+
 ## Changed files
 
+- `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,
+  `ml/test_football_calibration_benchmark.py`, `test/run-football-calibration-benchmark.test.js` (new; audit PR 6)
 - `server/football-stacking-export.js`, `test/football-stacking-export.test.js` (new; audit PR 4)
 - `server/football-predictions.js` (forecast stores `lineDistributions` and `goalKicks`), `server/football-quote-model.js`
   (prices lines from the stored distributions and rho), `server/football-market-evaluation.js` (`actualValueFor`)
