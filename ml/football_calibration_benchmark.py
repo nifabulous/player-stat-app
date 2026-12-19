@@ -74,10 +74,16 @@ def stamp_ok(value):
 
 
 def starts_from(row, evaluate_from):
+    """Whether everything about the row happened on or after the cutoff: the quote's capture and write, the
+    forecast and the kickoff. A quote or forecast stored before the cutoff never counts, even for a later match."""
     if evaluate_from is None:
         return True
-    start = datetime.fromisoformat(str(row["start"]).replace("Z", "+00:00"))
-    return start >= datetime.fromisoformat(str(evaluate_from).replace("Z", "+00:00"))
+    cutoff = datetime.fromisoformat(str(evaluate_from).replace("Z", "+00:00"))
+    try:
+        times = [datetime.fromisoformat(str(row[k]).replace("Z", "+00:00")) for k in ("captured", "imported", "generated", "start")]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return all(t.tzinfo is not None and t >= cutoff for t in times)
 
 
 def confirmatory(row):

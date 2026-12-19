@@ -94,6 +94,10 @@ class BenchmarkTest(unittest.TestCase):
         mixed = [dict(r, probabilitySource="pinned") if r.get("event", "").endswith("-1") else r for r in mixed]
         primary = benchmark(mixed, forward)["primary"]["result"]
         self.assertEqual((primary["eligible"], primary["unverifiedTimestampsOrProbabilities"]), (24, 12))
+        # A later match whose forecast was made before the cutoff does not count either.
+        early_forecast = [dict(r, generated="2026-12-03T23:00:00Z") if r.get("event", "").startswith("pl-5") else r for r in sample()]
+        primary = benchmark(early_forecast, forward)["primary"]["result"]
+        self.assertEqual((primary["eligible"], primary["beforeEvaluateFrom"]), (30, 42))
         later = dict(forward, evaluateFrom="2027-01-01T00:00:00Z")
         report = benchmark(sample(), later)
         self.assertEqual(report["primary"]["status"], "no-rows")

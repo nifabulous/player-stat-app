@@ -518,7 +518,7 @@ Proportional, power and Shin de-vig are all reported.
   power de-vig, raw probabilities, standard errors clustered by match day. It is the only result that can count
   toward the release gate. It replaced a Premier League only registration the same day for feasibility: one league
   plays on only a few days a week and needed most of a season to reach 30 match days. Because pooled results had
-  already been read, the new registration looks forward only: `evaluateFrom` is 2026-12-20, and no earlier match
+  already been read, the new registration looks forward only: `evaluateFrom` is 2026-12-20, and no quote, forecast or match from before it
   counts toward it. Only rows with a recorded quote write time and probabilities from the stored forecast count;
   assumed import times and pinned distributions stay exploratory. The old registration is kept under `supersedes`.
   Change it only with a new date and a reason, never after seeing the new choice's result.
