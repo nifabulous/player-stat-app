@@ -82,8 +82,8 @@ The football registry (`football-normalize.js`) now registers every target, and 
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
 cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-the EFL Championship and 2. Bundesliga). Each should get a reviewed first import, with team linking checked, before it is added
-to that list (EFL Championship and 2. Bundesliga today). `server/import-transfermarkt.js` also keeps its previous scope.
+the EFL Championship, 2. Bundesliga and Serie B). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship, 2. Bundesliga and Serie B today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -193,7 +193,7 @@ unchanged (31); `quick_check` and `foreign_key_check` clean. `2-bundesliga` is n
 
 ### Serie B first import review (2026-12-19)
 
-Run against a fresh copy of the live database taken after the club merge (`--competition serie-b --no-migrate`). Not yet imported live.
+Run against a fresh copy of the live database taken after the club merge (`--competition serie-b --no-migrate`), then imported live (below).
 
 | Check | Result |
 |---|---|
@@ -203,6 +203,12 @@ Run against a fresh copy of the live database taken after the club merge (`--com
 | Team statistics | All 171 finished matches have corners and xG for both teams |
 | Results against ESPN | League table rebuilt from the imported matches matches ESPN's Italian Serie B standings (`ita.2`) for 20 of 20 teams on played, goals for, goals against and points. An aggregate check, not match by match |
 | Overrides needed | None |
+
+**Live import (2026-12-19, 11:12 WAT).** Backed up first (3.5 GB, `quick_check` ok), then run with `--no-migrate`. Result
+matches the review exactly: matches 47,153 to 47,533 (+380), teams 950 to 964 (+14), players +484, lines +5,390; all 380
+source matches attached, none held; matches per competition unchanged except the added `serie-b`; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. 172 unattached Transfermarkt source
+matches existed before and are unchanged. `serie-b` is now in `SCHEDULED_OPT_IN_KEYS`.
 
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
