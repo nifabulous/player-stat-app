@@ -99,7 +99,7 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET or POST for /api/agents/briefing'});
   }
   const sport = url.searchParams.get('sport') || 'basketball';
-  if (sport !== 'basketball') return send(400, {error: 'agent insights currently support basketball only'});
+  if (!['basketball', 'football'].includes(sport)) return send(400, {error: 'sport must be football or basketball'});
   if (url.pathname === '/api/agents/selection-history') {
     const selectionId = (url.searchParams.get('selectionId') || '').trim();
     if (!selectionId || selectionId.length > 200) return send(400, {error: 'selectionId is required'});

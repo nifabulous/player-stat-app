@@ -149,7 +149,9 @@ test('GET /api/agents/effectiveness exposes effectiveness report and validates p
     assert.equal(body.cohorts.baseline.totalSelections, 4);
     assert.equal(body.cohorts.analystCritic.accuracy, 1);
 
-    const bad = await fetch(`${base}/api/agents/effectiveness?sport=football`);
+    const football = await fetch(`${base}/api/agents/effectiveness?sport=football&season=2026%2F27`);
+    assert.equal(football.status, 200);
+    const bad = await fetch(`${base}/api/agents/effectiveness?sport=cricket`);
     assert.equal(bad.status, 400);
   } finally {
     await new Promise(resolve => server.close(resolve));
