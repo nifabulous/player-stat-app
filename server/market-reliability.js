@@ -62,6 +62,7 @@ function finiteNumber(value) {
 }
 
 function meetsValidationGate(evidence = {}) {
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return false;
   return evidence.clearedPrimaryGate === true
     && Number.isInteger(evidence.days) && evidence.days >= VALIDATION_THRESHOLDS.minDays
     && Number.isInteger(evidence.forwardDays) && evidence.forwardDays >= VALIDATION_THRESHOLDS.minForwardDays
@@ -90,20 +91,21 @@ function defaultStatusForMarket(sport, market) {
 }
 
 function getMarketReliability({sport, market, evidence = {}} = {}) {
+  const safeEvidence = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence : {};
   const normSport = String(sport || '').trim().toLowerCase();
   const normMarket = String(market || '').trim();
   let status;
   let reason;
 
-  if (evidence.dataQualityFailure || evidence.modelFailure) {
+  if (safeEvidence.dataQualityFailure || safeEvidence.modelFailure) {
     status = RELIABILITY_STATUSES.SUSPENDED;
-    reason = evidence.reason || 'Data quality or model failure detected';
-  } else if (evidence.recentDegraded) {
+    reason = safeEvidence.reason || 'Data quality or model failure detected';
+  } else if (safeEvidence.recentDegraded) {
     status = RELIABILITY_STATUSES.DEGRADED;
-    reason = evidence.reason || 'Recent prospective performance has deteriorated';
-  } else if (meetsValidationGate(evidence)) {
+    reason = safeEvidence.reason || 'Recent prospective performance has deteriorated';
+  } else if (meetsValidationGate(safeEvidence)) {
     status = RELIABILITY_STATUSES.VALIDATED;
-    reason = evidence.reason || 'Passed all pre-registered prospective release criteria';
+    reason = safeEvidence.reason || 'Passed all pre-registered prospective release criteria';
   } else {
     ({status, reason} = defaultStatusForMarket(normSport, normMarket));
   }

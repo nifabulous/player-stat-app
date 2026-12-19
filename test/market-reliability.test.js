@@ -35,6 +35,11 @@ test('market reliability assigns documented default statuses and enforces valida
   assert.equal(getMarketReliability({sport: 'basketball', market: 'points', evidence: {...full, recentDegraded: true}}).status, RELIABILITY_STATUSES.DEGRADED);
   assert.equal(getMarketReliability({sport: 'basketball', market: 'points', evidence: {...full, dataQualityFailure: true}}).status, RELIABILITY_STATUSES.SUSPENDED);
 
+  // Null or non-object evidence must fail closed without throwing (#126)
+  assert.equal(meetsValidationGate(null), false);
+  assert.equal(meetsValidationGate('invalid'), false);
+  assert.equal(getMarketReliability({sport: 'basketball', market: 'points', evidence: null}).status, RELIABILITY_STATUSES.EVALUATING);
+
   const summary = listMarketReliabilitySummary();
   assert.ok(summary.some(r => r.sport === 'football' && r.market === 'goal_kicks_total' && r.label === 'Experimental'));
   assert.ok(summary.some(r => r.sport === 'football' && r.market === 'total_goals' && r.label === 'Evaluating'));

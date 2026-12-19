@@ -61,6 +61,7 @@ function reconcileScoreCorrections(db, {nowIso}) {
 
   const update = db.prepare('UPDATE football_predictions SET actual_json = ?, settled_at = ? WHERE id = ?');
   const corrections = [];
+  let correctedCount = 0;
   for (const row of rows) {
     const prev = parseJson(row.actualJson, {});
     const homeScore = Number(row.homeScore);
@@ -69,6 +70,7 @@ function reconcileScoreCorrections(db, {nowIso}) {
     if (prev?.homeScore === homeScore && prev?.awayScore === awayScore) continue;
     const updated = buildActualScorePayload(homeScore, awayScore);
     update.run(JSON.stringify(updated), nowIso, row.id);
+    correctedCount += 1;
     if (corrections.length < MAX_CORRECTION_DETAILS) {
       corrections.push({
         predictionId: row.id,
@@ -78,7 +80,7 @@ function reconcileScoreCorrections(db, {nowIso}) {
       });
     }
   }
-  return {correctedCount: corrections.length, corrections};
+  return {correctedCount, corrections};
 }
 
 async function runFootballSettlementCycle({
