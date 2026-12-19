@@ -103,8 +103,8 @@ function pairedQuotesByMatch(db, matchIds) {
   const byMatch = new Map();
   const markets = OVER_UNDER_FAMILIES.map(() => '?').join(', ');
   const importedAt = hasImportedAtColumn(db) ? 'imported_at' : 'NULL';
-  const select = db.prepare(`SELECT id, match_id AS matchId, market, line, selection, odds, captured_at AS capturedAt,
-      ${importedAt} AS importedAt
+  const select = db.prepare(`SELECT id, match_id AS matchId, source, snapshot, market, line, selection, odds,
+      captured_at AS capturedAt, ${importedAt} AS importedAt
     FROM football_market_quotes
     WHERE match_id = ? AND bookmaker = ? AND market IN (${markets}) AND line IS NOT NULL AND captured_at IS NOT NULL
     ORDER BY captured_at, id`);
@@ -115,7 +115,8 @@ function pairedQuotesByMatch(db, matchIds) {
       const side = selectionFor(quote.selection);
       const line = finiteNumber(quote.line);
       if (!family || (side !== 'over' && side !== 'under') || line === null) continue;
-      const key = `${family}|${line}|${quote.capturedAt}`;
+      // Both sides must come from one capture: the same source, snapshot and capture time.
+      const key = `${quote.source}|${quote.snapshot}|${family}|${line}|${quote.capturedAt}`;
       const group = groups.get(key) || {family, line, capturedAt: quote.capturedAt, over: [], under: []};
       group[side].push(quote);
       groups.set(key, group);
@@ -168,8 +169,10 @@ function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours, {assumeImportedAtCaptu
 
 function exportFootballStackingRows(db, {
   competition = null, from = null, to = null, maxQuoteAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly = false,
-  includeSkips = false, assumeImportedAtCapture = false, now = new Date().toISOString(),
+  includeSkips = false, assumeImportedAtCapture = false,
 } = {}) {
+  // Team statistics settle at the real export time; no caller can set it.
+  const exportedAt = new Date().toISOString();
   const forecasts = listForecasts(db, {competition, from, to});
   const quotes = pairedQuotesByMatch(db, [...new Set(forecasts.map(row => row.matchId))]);
   const statsCache = new Map();
@@ -212,7 +215,7 @@ function exportFootballStackingRows(db, {
       const actual = actualValueFor({family: pair.family, match: row, stats});
       if (actual.skip) { skip(actual.skip, detail); continue; }
       const teamStat = TEAM_STAT_FAMILIES.test(pair.family);
-      const settled = teamStat ? now : resultSettled;
+      const settled = teamStat ? exportedAt : resultSettled;
       rows.push({
         sport: 'football', event, entity: entityFor(pair.family, row), market: pair.family,
         source: SOURCE, product: PRODUCT, line: pair.line, over: pair.over, under: pair.under, raw,

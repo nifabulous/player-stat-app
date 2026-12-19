@@ -85,7 +85,9 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
     ...pair('cards_total', 4.5, 1.9, 1.9),
   ], {snapshot: 'close'});
 
-  const result = exportFootballStackingRows(db, {now: '2026-12-19T09:00:00.000Z'});
+  const exportStart = Date.now();
+  const result = exportFootballStackingRows(db, {now: '2026-12-05T18:00:00.000Z'});
+  const exportEnd = Date.now();
   const rows = rowsOf(result);
   assert.equal(rows.length, 2);
   const goals = rows.find(row => row.market === 'total_goals');
@@ -104,8 +106,11 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
 
   const corners = rows.find(row => row.market === 'home_corners_total');
   assert.deepEqual({entity: corners.entity, actual: corners.actual}, {entity: 'ft_home', actual: 6});
-  // Team statistics have no arrival time, so their lines count as known only from the export.
-  assert.deepEqual({settled: corners.settled, source: corners.settledAtSource}, {settled: '2026-12-19T09:00:00.000Z', source: 'export-time'});
+  // Team statistics have no arrival time, so their lines count as known only from the real export time, which a
+  // caller cannot set.
+  assert.equal(corners.settledAtSource, 'export-time');
+  const settledMs = Date.parse(corners.settled);
+  assert.ok(settledMs >= exportStart && settledMs <= exportEnd, corners.settled);
   assert.equal(result.counts['not-a-half-line'], 1);
   db.close();
 });
@@ -198,6 +203,19 @@ test('the quote importer records the database clock as the write time, whatever 
   importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9),
     importedAt: '2020-01-01T00:00:00.000Z'});
   assert.ok(Date.parse(db.prepare('SELECT MIN(imported_at) AS v FROM football_market_quotes').get().v) >= before - 1000);
+  db.close();
+});
+
+test('over and under are paired only from the same source and snapshot', () => {
+  const db = fixture();
+  const capturedAt = '2026-12-05T12:00:00.000Z';
+  const [over, under] = pair('total_goals', 2.5, 1.9, 1.9);
+  put(db, capturedAt, [over]);
+  put(db, capturedAt, [under], {snapshot: 'close'});
+  importFootballMarketQuotes(db, {matchId: 'fm_1', source: 'other-feed', capturedAt, quotes: [{...under, quoteKey: 'other-under'}]});
+  db.prepare('UPDATE football_market_quotes SET imported_at = captured_at').run();
+  const result = exportFootballStackingRows(db);
+  assert.deepEqual({rows: result.rows.length, reason: result.counts['no-paired-quote']}, {rows: 0, reason: 1});
   db.close();
 });
 
