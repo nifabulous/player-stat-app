@@ -1,0 +1,93 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+function stamp(value) {
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) throw new Error('automation timestamp must be valid');
+  return parsed.toISOString();
+}
+
+function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'global', season = '2026/27', scheduledFor, now = new Date().toISOString(), staleAfterMs = 30 * 60 * 1000} = {}) {
+  if (!jobKey) throw new Error('jobKey is required');
+  const startedAt = stamp(now);
+  const dueAt = stamp(scheduledFor || now);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const existing = db.prepare(`SELECT id, status, started_at AS startedAt, completed_at AS completedAt, result_json AS resultJson, error_message AS errorMessage
+      FROM automation_runs WHERE job_key = ? AND sport = ? AND competition = ? AND season = ? AND scheduled_for = ?`)
+      .get(jobKey, sport, competition, season, dueAt);
+    const ageMs = existing?.startedAt ? Date.parse(startedAt) - Date.parse(existing.startedAt) : Infinity;
+    if (existing && existing.status === 'succeeded') {
+      db.exec('COMMIT');
+      return {claimed: false, reason: 'already-succeeded', run: existing};
+    }
+    if (existing && existing.status === 'running' && ageMs >= 0 && ageMs < staleAfterMs) {
+      db.exec('COMMIT');
+      return {claimed: false, reason: 'in-progress', run: existing};
+    }
+    const id = existing?.id || crypto.randomUUID();
+    db.prepare(`INSERT INTO automation_runs
+      (id, job_key, sport, competition, season, scheduled_for, started_at, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'running')
+      ON CONFLICT(job_key, sport, competition, season, scheduled_for) DO UPDATE SET
+        started_at = excluded.started_at, completed_at = NULL, status = 'running', result_json = NULL, error_message = NULL`)
+      .run(id, jobKey, sport, competition, season, dueAt, startedAt);
+    db.exec('COMMIT');
+    return {claimed: true, runId: id, run: {id, jobKey, sport, competition, season, scheduledFor: dueAt, startedAt}};
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw error;
+  }
+}
+
+function completeAutomationRun(db, {runId, status = 'succeeded', result = null, error = null, now = new Date().toISOString()} = {}) {
+  if (!runId) throw new Error('runId is required');
+  if (!['succeeded', 'failed', 'skipped'].includes(status)) throw new Error('automation status is invalid');
+  const completedAt = stamp(now);
+  db.prepare('UPDATE automation_runs SET completed_at = ?, status = ?, result_json = ?, error_message = ? WHERE id = ?')
+    .run(completedAt, status, result === null ? null : JSON.stringify(result), error ? String(error) : null, runId);
+  return db.prepare('SELECT id, job_key AS jobKey, sport, competition, season, scheduled_for AS scheduledFor, started_at AS startedAt, completed_at AS completedAt, status, result_json AS resultJson, error_message AS errorMessage FROM automation_runs WHERE id = ?').get(runId);
+}
+
+function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = () => new Date().toISOString(), setIntervalFn = setInterval, clearIntervalFn = clearInterval, logger = console} = {}) {
+  let timer = null;
+  let running = false;
+  let lastTickMs = null;
+  const definitions = jobs.map(job => ({...job, intervalMs: Number(job.intervalMs || intervalMs)}));
+
+  async function tick() {
+    if (running) return {status: 'skipped', reason: 'automation-in-progress'};
+    running = true;
+    const current = stamp(typeof now === 'function' ? now() : now);
+    const currentMs = Date.parse(current);
+    const results = [];
+    try {
+      for (const job of definitions) {
+        if (lastTickMs !== null && currentMs - lastTickMs < job.intervalMs) continue;
+        const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor: current, now: current});
+        if (!claim.claimed) { results.push({jobKey: job.jobKey, status: 'skipped', reason: claim.reason}); continue; }
+        try {
+          const result = await job.run({db, now: current, jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season});
+          completeAutomationRun(db, {runId: claim.runId, status: result?.status === 'skipped' ? 'skipped' : 'succeeded', result: result ?? null, now: current});
+          results.push({jobKey: job.jobKey, status: result?.status || 'succeeded'});
+        } catch (error) {
+          completeAutomationRun(db, {runId: claim.runId, status: 'failed', error: error.message, now: current});
+          results.push({jobKey: job.jobKey, status: 'failed', error: error.message});
+          logger.error?.(`Automation job ${job.jobKey} failed: ${error.message}`);
+        }
+      }
+      lastTickMs = currentMs;
+      return {status: 'completed', results};
+    } finally { running = false; }
+  }
+
+  return {
+    start() { if (timer !== null) return Promise.resolve({status: 'already-started'}); const immediate = tick(); timer = setIntervalFn(() => { void tick(); }, intervalMs); timer?.unref?.(); return immediate; },
+    stop() { if (timer !== null) clearIntervalFn(timer); timer = null; },
+    tick,
+    get running() { return running; },
+  };
+}
+
+module.exports = {claimAutomationRun, completeAutomationRun, createAutomationScheduler};
