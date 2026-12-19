@@ -99,18 +99,7 @@ function opponentHistorySnapshot(lines) {
   };
 }
 
-const AVAILABILITY_FRESHNESS_HOURS = 36;
-
-function availabilityFreshness(observedAt, cutoffAt, maxAgeHours = AVAILABILITY_FRESHNESS_HOURS) {
-  const observed = Date.parse(observedAt || '');
-  const cutoff = Date.parse(cutoffAt || '');
-  if (!Number.isFinite(observed) || !Number.isFinite(cutoff)) {
-    return {freshnessHours: null, freshnessScore: null, isFresh: false};
-  }
-  const freshnessHours = Math.max(0, (cutoff - observed) / 3_600_000);
-  const freshnessScore = round(clamp(1 - freshnessHours / maxAgeHours, 0, 1), 4);
-  return {freshnessHours: round(freshnessHours, 2), freshnessScore, isFresh: freshnessScore > 0};
-}
+const {latestAvailability, AVAILABILITY_FRESHNESS_HOURS} = require('./nba-availability');
 
 function confidenceDetails({availability, lines, minutesValues, teamContext, opponentHistory}) {
   const baseAvailabilityScore = {out: 0, questionable: 0.35, available: 0.8, unknown: 0.55}[availability.status] ?? 0.55;
@@ -158,27 +147,6 @@ function playersForGame(db, {teamIds, season, league = 'NBA', before}) {
     if (!latestByPlayer.has(row.playerId)) latestByPlayer.set(row.playerId, row);
   }
   return [...latestByPlayer.values()].sort((a, b) => a.playerName.localeCompare(b.playerName));
-}
-
-function latestAvailability(db, {gameId, playerId, cutoffAt}) {
-  const row = db.prepare(`SELECT status, expected_role AS expectedRole, starter_status AS starterStatus,
-      source, source_url AS sourceUrl, observed_at AS observedAt, confidence
-    FROM player_availability_evidence
-    WHERE game_id = ? AND player_id = ? AND observed_at <= ?
-    ORDER BY observed_at DESC, id DESC LIMIT 1`).get(gameId, playerId, cutoffAt);
-  if (!row) {
-    return {
-      status: 'unknown', effectiveStatus: 'unknown', expectedRole: null, starterStatus: 'unknown',
-      source: null, sourceUrl: null, observedAt: null, confidence: null,
-      freshnessHours: null, freshnessScore: null, isFresh: false,
-    };
-  }
-  const freshness = availabilityFreshness(row.observedAt, cutoffAt);
-  return {
-    ...row,
-    effectiveStatus: freshness.freshnessScore === 0 ? 'unknown' : row.status,
-    ...freshness,
-  };
 }
 
 const POISSON_METRICS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
@@ -272,7 +240,8 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const competition = getCompetitionRules(league);
   const lines = recentLines(db, {playerId: player.playerId, teamId, season, league: competition.league, before: cutoffAt});
   if (!lines.length) return null;
-  const participationQuality = zeroHeavyRecentLog(recentParticipation(db, {playerId: player.playerId, teamId, season, league: competition.league, before: cutoffAt}));
+  const history = recentParticipation(db, {playerId: player.playerId, teamId, season, league: competition.league, before: cutoffAt});
+  const participationQuality = zeroHeavyRecentLog(history);
   const historicalPrior = lookupHistoricalPrior(historicalPriors, {playerName: player.playerName, teamName, nameKeys: [...(nameKeysById?.get(player.playerId) || [])]});
   const priorWeight = historicalPrior && historicalPrior.games >= 2
     ? round(clamp((6 - lines.length) / 6 * 0.35, 0, 0.35) * (historicalPrior.teamMatched ? 1 : 0.5), 4)
@@ -280,7 +249,7 @@ function buildForecast(db, {game, player, teamId, teamName, opponentId, season, 
   const matchup = buildMatchupContext(strengths || buildTeamStrengthMap(db, {season, league: competition.league, before: cutoffAt}), {teamId, opponentId});
   const versusLines = opponentLines(db, {playerId: player.playerId, teamId, opponentId, season, league: competition.league, before: cutoffAt});
   const opponentHistory = opponentHistorySnapshot(versusLines);
-  const availability = latestAvailability(db, {gameId: game.gameId, playerId: player.playerId, cutoffAt});
+  const availability = latestAvailability(db, {gameId: game.gameId, playerId: player.playerId, cutoffAt, teamId, league: competition.league, season, history, participation: participationQuality});
   const opportunity = opportunitySnapshot(game, teamId, lines, {previousTeamGame: previousTeamGameAt(db, {teamId, season, league: competition.league, before: game.scheduledAt, cutoffAt})});
   const minutesValues = lines.map(line => finite(line.minutes)).filter(value => value !== null);
   const currentMinutes = weightedMean(minutesValues);

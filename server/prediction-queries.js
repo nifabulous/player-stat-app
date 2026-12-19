@@ -123,7 +123,7 @@ function compactSlateProduction(production) {
 function mapSlateForecast(prediction) {
   const rawAvail = prediction.featureSnapshot?.availability;
   const availability = {
-    status: rawAvail?.status || 'unknown',
+    status: rawAvail?.assessment || rawAvail?.status || 'unknown',
     expectedRole: rawAvail?.expectedRole ?? null,
     starterStatus: rawAvail?.starterStatus || 'unknown',
   };

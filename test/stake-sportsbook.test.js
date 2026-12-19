@@ -116,6 +116,12 @@ test('reuses cached catalogue and match responses on a repeated run', async () =
   assert.equal(requests, 3);
   assert.equal(second.meta.requests, 0);
   assert.equal(second.meta.cacheHits, 3);
+  responses.push({data: []});
+  const closing = await fetchStakeMatches({baseUrl:'https://stake.test', fetchImpl, cache:cacheApi,
+    now:'2026-11-27T20:01:01.000Z', freshMatchPrices:true});
+  assert.equal(closing.meta.cacheHits, 2);
+  assert.equal(closing.meta.requests, 1);
+  assert.deepEqual(closing.matches, []);
 });
 
 test('surfaces a safe retry hint for a Stake rate-limit response', async () => {

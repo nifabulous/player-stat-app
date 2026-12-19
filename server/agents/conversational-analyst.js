@@ -182,7 +182,7 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
     }
     const lines = [`Active injury snapshots${player ? ` for ${player.displayName}` : ''} (${active.length} of ${scoped.length} latest reports):`];
     for (const r of active.slice(0, 8)) {
-      const status = r.availabilityStatus || r.reportedStatus || 'unknown';
+      const status = [r.availabilityStatus, r.reportedStatus].find(value => value && value !== 'unknown') || 'Awaiting confirmation';
       const detail = r.detail || r.shortComment || '';
       lines.push(`* ${r.playerName || r.playerId} (${r.teamName || r.teamId || 'n/a'}): ${status}${detail ? `, ${detail}` : ''} (observed ${r.observedAt || 'n/a'}).`);
       citations.push({type: 'injury', label: r.playerName || r.playerId, id: r.id || r.playerId, detail: `${status} (${r.observedAt || 'n/a'})`});
@@ -274,7 +274,7 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
         }).join('; ') || 'no agent decisions recorded';
         lines.push(`* ${s.market} ${s.side} ${s.line} @ ${s.odds ?? 'n/a'} (prob ${pct(s.modelProbability)}, cutoff ${entry.cutoffAt || 'n/a'}): ${decs}.`);
         if (entry.injury) {
-          const injStatus = entry.injury.availabilityStatus || entry.injury.reportedStatus || 'reported';
+          const injStatus = [entry.injury.availabilityStatus, entry.injury.reportedStatus].find(value => value && value !== 'unknown') || 'Awaiting confirmation';
           lines.push(`  Pre-cutoff injury (${entry.injury.observedAt}): ${injStatus}${entry.injury.detail ? `, ${entry.injury.detail}` : ''}.`);
           citations.push({type: 'injury', label: `${player.displayName} injury`, id: entry.injury.id || player.id, detail: `${injStatus} @ ${entry.injury.observedAt}`});
         }

@@ -49,9 +49,13 @@ function critique(row, asOf) {
   const line = number(row.line);
   const probability = number(row.modelProbability);
   const edge = number(row.edge);
+  const expectedValue = number(row.expectedValue);
   const reasons = [];
   const supporting = [];
   const opposing = [];
+  if (expectedValue === null) { reasons.push('MISSING_EXPECTED_VALUE'); opposing.push('MISSING_EXPECTED_VALUE'); }
+  else if (expectedValue <= 0) { reasons.push('NON_POSITIVE_EXPECTED_VALUE'); opposing.push('NON_POSITIVE_EXPECTED_VALUE'); }
+  else supporting.push('POSITIVE_EXPECTED_VALUE');
   const outcomes = line === null ? [] : values.map(value => value === line ? 'push' : (row.side === 'over' ? value > line : value < line) ? 'win' : 'loss');
   const settledOutcomes = outcomes.filter(outcome => outcome !== 'push');
   const hitRate = settledOutcomes.length ? settledOutcomes.filter(outcome => outcome === 'win').length / settledOutcomes.length : null;
@@ -65,15 +69,27 @@ function critique(row, asOf) {
   const observedAt = rawAvailability.observedAt ? Date.parse(rawAvailability.observedAt) : NaN;
   const ageHours = Number.isFinite(observedAt) ? (Date.parse(asOf) - observedAt) / 3600000 : Infinity;
   const availabilityFresh = Number.isFinite(observedAt) && observedAt <= Date.parse(asOf) && ageHours <= 36;
-  const status = availabilityFresh ? (rawAvailability.status || 'unknown') : 'unknown';
-  if (!availabilityFresh) { reasons.push('STALE_OR_MISSING_AVAILABILITY'); opposing.push('STALE_OR_MISSING_AVAILABILITY'); }
+  const assessment = rawAvailability.assessment;
+  const presumed = assessment === 'presumed_available' && rawAvailability.source === 'nba-team-report'
+    && rawAvailability.status === 'unknown' && availabilityFresh && ageHours < 36;
+  const unlisted = assessment === 'not_listed' && rawAvailability.source === 'espn-injuries'
+    && rawAvailability.status === 'unknown' && rawAvailability.recentGamesPlayed === 3 && availabilityFresh && ageHours < 36;
+  const pending = ['awaiting_report', 'needs_review'].includes(assessment);
+  const status = presumed ? 'available' : availabilityFresh && !pending ? (rawAvailability.status || 'unknown') : 'unknown';
+  if (presumed) supporting.push('PRESUMED_AVAILABLE');
+  if (pending) {
+    const reason = assessment === 'awaiting_report' ? 'AWAITING_TEAM_REPORT' : 'AVAILABILITY_UNCONFIRMED';
+    reasons.push(reason);
+    opposing.push(reason);
+  }
+  if (!availabilityFresh && !pending) { reasons.push('STALE_OR_MISSING_AVAILABILITY'); opposing.push('STALE_OR_MISSING_AVAILABILITY'); }
   if (line === null) { reasons.push('MISSING_MARKET_LINE'); opposing.push('MISSING_MARKET_LINE'); }
   if (status === 'out') { reasons.push('PLAYER_OUT'); opposing.push('PLAYER_OUT'); }
-  else if (status !== 'available') { reasons.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); opposing.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); }
+  else if (!pending && !unlisted && status !== 'available') { reasons.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); opposing.push(status === 'unknown' ? 'MISSING_AVAILABILITY' : 'AVAILABILITY_UNCONFIRMED'); }
   let decision = 'uncertain';
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('POST_CUTOFF_QUOTE')) decision = 'wait';
-  else if (status === 'available' && line !== null && settledOutcomes.length > 0 && probability !== null && edge !== null && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
+  else if (status === 'available' && line !== null && settledOutcomes.length > 0 && probability !== null && edge !== null && expectedValue !== null && expectedValue > 0 && probability >= 0.65 && edge > 0.05 && !reasons.includes('RECENT_HIT_RATE_WEAK')) decision = reasons.length ? 'uncertain' : 'supported';
   else if (reasons.includes('RECENT_HIT_RATE_WEAK')) decision = settledOutcomes.length >= 6 ? 'unsupported' : 'uncertain';
   return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName, decision,

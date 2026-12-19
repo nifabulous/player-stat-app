@@ -117,7 +117,9 @@ async function run({db, env = process.env, args = {}, fetchImpl = globalThis.fet
     }
   } else {
     if (sport === 'football' && args.provider && args.provider !== 'stake-sportsbook') throw new Error('non-Stake football imports require --file');
-    const catalog = await fetchStakeMatches({apiKey: env.PSL_STAKE_API_KEY || '', accessToken: env.PSL_STAKE_API_TOKEN || '', baseUrl: env.PSL_STAKE_API_BASE_URL || DEFAULT_BASE_URL,
+    // The catalogue can be cached, but a closing price must come from a new response.
+    const catalog = await fetchStakeMatches({freshMatchPrices: captureWindow === 'closing',
+      apiKey: env.PSL_STAKE_API_KEY || '', accessToken: env.PSL_STAKE_API_TOKEN || '', baseUrl: env.PSL_STAKE_API_BASE_URL || DEFAULT_BASE_URL,
       language: args.language || 'en', sport, tournamentName: sport === 'football' ? (args.tournament || 'Premier League') : null,
       fetchImpl, cache: marketCache(db, {write: !args.dryRun}), now});
     matches = catalog.matches;

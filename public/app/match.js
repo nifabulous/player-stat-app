@@ -257,7 +257,7 @@ function basketballMatchContext(data, game){
     const figures = context[side] || {};
     return `<div class="match-context-team"><div class="match-context-team-head"><span class="team-dot" style="background:${tone}"></span><div><b>${esc(team.name)}</b><small>${label}</small></div></div><div class="match-context-ranks"><span><b>${figures.attackRank ? `#${figures.attackRank}` : 'n/a'}</b><small>Attack rank</small></span><span><b>${figures.defenseRank ? `#${figures.defenseRank}` : 'n/a'}</b><small>Defence rank</small></span><span><b>${basketballContextValue(figures.pointsPerGame)}</b><small>PPG</small></span><span><b>${basketballContextValue(figures.pointsAllowedPerGame)}</b><small>Allowed</small></span></div></div>`;
   };
-  const availabilityText = Object.entries(availability).filter(([, count]) => count).map(([status, count]) => `${count} ${status}`).join(', ') || 'No injury evidence attached';
+  const availabilityText = Object.entries(availability).filter(([, count]) => count).map(([status, count]) => `${count} ${status === 'unknown' ? 'awaiting confirmation' : status.replaceAll('_', ' ')}`).join(', ') || 'No injury evidence attached';
   return `<section class="card match-context-card"><div class="cardhead"><div><h3>Match context</h3><p class="note">Pre-game team strength uses completed games before this fixture.</p></div><span class="dataset-meta">${esc(availabilityText)}</span></div><div class="match-context-grid">${teamCard('away', 'Away', 'var(--secondary)', data.away.team)}${teamCard('home', 'Home', 'var(--primary)', data.home.team)}</div></section>`;
 }
 
