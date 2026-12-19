@@ -1,6 +1,5 @@
--- Migration draft for F05/F07: team goal kicks and throw-ins per match.
--- Staged for coordinated numbering by ChatGPT (platform owner). Football code writes these columns only when they
--- exist, so the code can merge before this draft is numbered; capture starts once it is applied.
+-- Team goal kicks and throw-ins per match (football F05/F07). Football code writes these columns only when they
+-- exist, so a database from before this migration keeps working; capture starts once it is applied.
 --
 -- NULL means the provider did not report the stat (Flashscore only carries goal kicks from the 2026/27 season and
 -- omits the label for some matches). It is never zero. Source: Flashscore team statistics feed, stat ids 20 and 18.

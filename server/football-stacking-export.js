@@ -17,7 +17,7 @@
  * Only quotes captured and written to the database at or before the forecast's cutoff, and captured no more than
  * --max-quote-age-hours before it, are paired. The over and under prices must come from the same capture. Whole
  * and quarter lines are skipped, because the evaluator scores half lines only. The write time comes from the quote's
- * imported_at column (migration draft football/002). Rows written before that column existed have no known write
+ * imported_at column (migration 034). Rows written before that column existed have no known write
  * time and are skipped, unless --assume-imported-at-capture is given; those rows then carry
  * importedAtSource 'captured_at', because the only writer, the capture cycle, stamps its own start time. Goal lines settle when the result was observed, or failing that when the forecast was settled. Team
  * statistics (corners, cards, goal kicks) have no arrival time of their own, so their lines take the export time:

@@ -49,7 +49,7 @@ function emptyFamily() {
 }
 
 function statsForMatch(db, matchId) {
-  // goal_kicks exists only after the platform workstream applies the football migration draft.
+  // goal_kicks exists only from migration 033; an older database has no such column.
   const goalKicks = optionalColumns(db).includes('goal_kicks') ? ', goal_kicks AS goalKicks' : '';
   const rows = db.prepare(`SELECT team_id AS teamId, source, shots, shots_on_target AS shotsOnTarget,
       corners, fouls, yellow_cards AS yellowCards, red_cards AS redCards, xg${goalKicks}
