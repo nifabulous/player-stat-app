@@ -399,8 +399,7 @@ be cross-checked. For the same match ESPN agrees with Flashscore on corners (5 a
 - A missing label must stay NULL (unknown), not zero. K League 1 shows the label can be absent while other labels
   are present, and the whole feed is absent before 2026/27.
 - Capture is built (see below): the parser reads both stats, the writer stores them when the columns exist, and a
-  backfill fetches 2026/27 matches that lack them. The columns need the migration draft numbered by the platform
-  workstream.
+  backfill fetches 2026/27 matches that lack them. The columns come from migration 033.
 - The team feed omits the "Red cards" label when there were none (ESPN lists `redCards=0` for the same match), which
   is evidence for finding 7's default, from one match.
 
@@ -411,14 +410,14 @@ be cross-checked. For the same match ESPN agrees with Flashscore on corners (5 a
 | Parser: `goalKicks` and `throwIns` per team, NULL when the label is absent | `server/football-team-stats.js` |
 | Writer: stores `goal_kicks` and `throw_ins` only when the columns exist, never overwrites a stored value with NULL, picks up a migration applied while the process runs | `server/football-team-stats.js` |
 | Backfill: `node server/backfill-football-team-stats.js --goal-kicks [--limit N] [--all-matches] [--cursor DATE,MATCHID]` fetches finished Flashscore matches of seasons 2026 and later where either team lacks goal kicks; does nothing until the columns exist. Matches whose feed omits the label stay eligible, so each run prints `nextCursor`; pass it back as `--cursor` to continue past them | `server/football-team-stats.js`, `server/backfill-football-team-stats.js` |
-| Migration draft | `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` |
+| Migration | `server/migrations/033-football-team-goal-kicks-throw-ins.sql` |
 
 Ongoing capture needs no new job: newly finished matches already fetch the team statistics feed during the normal
 Flashscore import, so they carry goal kicks as soon as the columns exist. The backfill covers matches imported
 earlier this season. Matches imported before the season's first goal-kick feed, or that Flashscore never labelled,
 stay NULL. Per-half figures are in the feed but are not captured yet; first-half markets (F07) will need them.
 
-**Request for the platform workstream:** number and apply `001_team_goal_kicks_throw_ins.sql`. After it is applied, run
+**After migration 033 is applied on live** (it applies when the server next opens the database), run
 the backfill once with `--goal-kicks --all-matches`, which covers every finished 2026 and later season match. That is a
 large number of requests, so use `--limit` in steps and respect provider rate limits.
 
@@ -445,7 +444,7 @@ Throw-in markets exist (ids 900769, 900778, 900779, 900780) and are left for F07
 | Probabilities: negative binomial over the forecast, push probability on whole lines, minimum edge 0.08 like cards | `server/football-quote-model.js` |
 | Settlement: against the stored team counts, push on equality, skipped when a count is missing | `server/football-market-evaluation.js` |
 | Shared SQL time helpers | `server/football-sql-time.js` |
-| Migration draft: adds `goal_kicks_captured_at` | `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` |
+| Migration: adds `goal_kicks_captured_at` | `server/migrations/033-football-team-goal-kicks-throw-ins.sql` |
 
 **Point in time.** The forecast uses a match only if both teams' goal kicks were stored at or before the cutoff,
 using `goal_kicks_captured_at`, which is set when a value is first stored or changes. A backfilled value therefore
@@ -477,7 +476,7 @@ and `--out` must name a new file, so an export can never overwrite the database 
   lines from any forecast that stored no Dixon-Coles rho); `--frozen-only` leaves them out.
 - Only quotes captured within `--max-quote-age-hours` (default 24) and both captured and written to the database
   at or before the cutoff are paired, with both sides from one capture. The write time is the new `imported_at`
-  column (draft `002_market_quote_imported_at.sql`), which the importer stamps with the database clock. Older
+  column (migration `034-football-market-quote-imported-at.sql`), which the importer stamps with the database clock. Older
   rows have no recorded write time and are skipped unless `--assume-imported-at-capture` is given; they are then
   marked `importedAtSource: 'captured_at'`. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
   have no over and under pair, so they are not exported.
@@ -485,7 +484,7 @@ and `--out` must name a new file, so an export can never overwrite the database 
   time with `--competition` for gate results.
 - Goal lines settle when the result was observed. Corner, card and goal kick counts have no arrival time, so their
   lines take the export time and the evaluator never trains on them early; their forward log loss stays empty
-  until team statistics record when they arrived (as the goal kick draft's `goal_kicks_captured_at` will).
+  until team statistics record when they arrived (as migration 033's `goal_kicks_captured_at` does for goal kicks).
 - A forecast is used only when its cutoff is at or before generation and generation is before kickoff. Skip
   counts go to stderr; `--include-skips` also writes them as `{skip}` records for the evaluator's coverage counts.
 
@@ -503,7 +502,7 @@ One command exports and evaluates:
     node server/run-football-calibration-benchmark.js --db data/app.db --out report.json --markdown report.md \
       --assume-imported-at-capture
 
-`--assume-imported-at-capture` is needed until draft `002_market_quote_imported_at.sql` is applied. The wrapper
+`--assume-imported-at-capture` is needed for quotes written before migration 034 was applied. The wrapper
 opens the database read-only and writes only new files. `ml/football_calibration_benchmark.py` runs the evaluator's
 audit once per compatible group (market, source, product, competition, model version) and never pools groups.
 Proportional, power and Shin de-vig are all reported.
@@ -551,17 +550,21 @@ match days.
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
 - `docs/football/workstream-progress.md` (new)
 - `server/football-team-stats.js`, `server/backfill-football-team-stats.js` (goal kick and throw-in capture)
-- `server/migration-drafts/football/001_team_goal_kicks_throw_ins.sql` (new draft)
+- `server/migrations/033-football-team-goal-kicks-throw-ins.sql`, `server/migrations/034-football-market-quote-imported-at.sql` (numbered from the football drafts, 2026-12-19)
 - `test/football-goal-kick-capture.test.js` (new)
 - `test/fixtures/flashscore-team-stats-goal-kicks.json` (new, recorded feed)
 - `test/football-team-stats-goal-kicks.test.js` (new)
 
 ## Migration requirements
 
-Drafts in `server/migration-drafts/football/` for the platform workstream to number and apply:
+Numbered 2026-12-19, with the user's go-ahead in place of the platform workstream:
 
-- `001_team_goal_kicks_throw_ins.sql`: team goal kicks and throw-ins. Not applied on live as of 2026-12-19.
-- `002_market_quote_imported_at.sql`: when each football quote row was written, needed by the stacking export.
+- `033-football-team-goal-kicks-throw-ins.sql`: team goal kicks and throw-ins.
+- `034-football-market-quote-imported-at.sql`: when each football quote row was written, needed by the stacking export.
+
+They apply when the server next opens the live database, together with `032-automation-runs.sql`. Live was at 031
+on 2026-12-19. Take a backup first (`openDb` makes one before migrating). New football drafts still go in
+`server/migration-drafts/football/`.
 
 ## Blockers and integration requests
 

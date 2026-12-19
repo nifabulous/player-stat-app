@@ -12,11 +12,14 @@ const {openDb} = require('../server/db');
 const {importSourceSeason} = require('../server/football-linking');
 const {writeMatchTeamStats, backfillFlashscoreTeamStats} = require('../server/football-team-stats');
 
-const DRAFT = fs.readFileSync(path.join(__dirname, '..', 'server', 'migration-drafts', 'football', '001_team_goal_kicks_throw_ins.sql'), 'utf8');
+const MIGRATION = fs.readFileSync(path.join(__dirname, '..', 'server', 'migrations', '033-football-team-goal-kicks-throw-ins.sql'), 'utf8');
 const NOW = () => '2026-12-18T12:00:00.000Z';
 
-function withDraft(db) {
-  db.exec(DRAFT);
+// Migration 033 adds these columns when the database opens. Dropping them rebuilds a database from before it.
+function beforeGoalKickMigration(db) {
+  for (const column of ['goal_kicks', 'throw_ins', 'goal_kicks_captured_at']) {
+    db.exec(`ALTER TABLE football_match_team_stats DROP COLUMN ${column}`);
+  }
   return db;
 }
 
@@ -38,8 +41,8 @@ const feed = (kicks, throwIns) => async () => ({ok: true, status: 200, text: asy
   `~SD÷20¬SG÷Goal kicks¬SH÷${kicks[0]}¬SI÷${kicks[1]}`, `~SD÷18¬SG÷Throw ins¬SH÷${throwIns[0]}¬SI÷${throwIns[1]}`,
 ].join('')});
 
-test('the migration draft adds nullable, non-negative goal kick and throw-in columns', () => {
-  const db = withDraft(openDb(':memory:'));
+test('migration 033 adds nullable, non-negative goal kick and throw-in columns', () => {
+  const db = openDb(':memory:');
   const names = db.prepare('PRAGMA table_info(football_match_team_stats)').all().map(c => c.name);
   assert.ok(names.includes('goal_kicks') && names.includes('throw_ins'));
   const match = importMatch(db, {seasonLabel: '2026/27'});
@@ -49,7 +52,7 @@ test('the migration draft adds nullable, non-negative goal kick and throw-in col
 });
 
 test('without the migration, the writer still stores the existing team stats and ignores the new fields', () => {
-  const db = openDb(':memory:');
+  const db = beforeGoalKickMigration(openDb(':memory:'));
   const match = importMatch(db, {seasonLabel: '2026/27'});
   assert.equal(write(db, match, 'flashscore', stats({goalKicks: 14}, {goalKicks: 7})), 2);
   const corners = db.prepare('SELECT corners FROM football_match_team_stats').all().map(r => r.corners).sort();
@@ -58,7 +61,7 @@ test('without the migration, the writer still stores the existing team stats and
 });
 
 test('with the migration, goal kicks and throw-ins are stored, and a missing value stays NULL', () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   const match = importMatch(db, {seasonLabel: '2026/27'});
   write(db, match, 'flashscore', stats({goalKicks: 14, throwIns: 12}, {goalKicks: 7, throwIns: 16}));
   const read = source => db.prepare('SELECT team_id AS t, goal_kicks AS gk, throw_ins AS ti FROM football_match_team_stats WHERE source = ?').all(source)
@@ -76,10 +79,10 @@ test('with the migration, goal kicks and throw-ins are stored, and a missing val
 });
 
 test('a migration applied while the process is running is picked up by the next write', () => {
-  const db = openDb(':memory:');
+  const db = beforeGoalKickMigration(openDb(':memory:'));
   const match = importMatch(db, {seasonLabel: '2026/27'});
   write(db, match, 'flashscore', stats({goalKicks: 14}, {goalKicks: 7}));
-  withDraft(db);
+  db.exec(MIGRATION);
   write(db, match, 'flashscore', stats({goalKicks: 14, throwIns: 12}, {goalKicks: 7, throwIns: 16}));
   const stored = db.prepare('SELECT goal_kicks AS gk FROM football_match_team_stats').all().map(r => r.gk).sort((a, b) => a - b);
   assert.deepEqual(stored, [7, 14]);
@@ -87,7 +90,7 @@ test('a migration applied while the process is running is picked up by the next 
 });
 
 test('the goal-kick backfill does nothing until the migration has been applied', async () => {
-  const db = openDb(':memory:');
+  const db = beforeGoalKickMigration(openDb(':memory:'));
   importMatch(db, {seasonLabel: '2026/27'});
   const result = await backfillFlashscoreTeamStats(db, {missingGoalKicks: true, onlyQuoted: false, fetchImpl: feed([14, 7], [12, 16])});
   assert.equal(result.targets, 0);
@@ -96,7 +99,7 @@ test('the goal-kick backfill does nothing until the migration has been applied',
 });
 
 test('the goal-kick backfill fetches 2026/27 matches that lack goal kicks and never asks older seasons', async () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   importMatch(db, {seasonLabel: '2025/26', eventId: 'ev-old', date: '2026-01-10'});
   const current = importMatch(db, {seasonLabel: '2026/27', eventId: 'ev-new', date: '2026-12-05'});
   const requested = [];
@@ -114,7 +117,7 @@ test('the goal-kick backfill fetches 2026/27 matches that lack goal kicks and ne
 });
 
 test('a limited goal-kick backfill progresses past matches whose feed omits the label', async () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   const first = importMatch(db, {seasonLabel: '2026/27', eventId: 'ev-a', date: '2026-12-05'});
   importSourceSeason(db, {source: 'flashscore', competition: 'Premier League', seasonLabel: '2026/27',
     matches: [{sourceMatchId: 'ev-b', date: '2026-12-04', kickoffTime: '2026-12-04T15:00:00.000Z', status: 'finished',
@@ -135,7 +138,7 @@ test('a limited goal-kick backfill progresses past matches whose feed omits the 
 });
 
 test('a match with a goal-kick value for only one team is still a backfill target', async () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   const match = importMatch(db, {seasonLabel: '2026/27'});
   write(db, match, 'flashscore', stats({goalKicks: 14}, {goalKicks: null}));
   const result = await backfillFlashscoreTeamStats(db, {missingGoalKicks: true, onlyQuoted: false, fetchImpl: feed([14, 7], [12, 16])});
@@ -146,7 +149,7 @@ test('a match with a goal-kick value for only one team is still a backfill targe
 });
 
 test('the backfill cursor does not move past a failed fetch', async () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   importMatch(db, {seasonLabel: '2026/27', eventId: 'ev-a', date: '2026-12-05'});
   for (const [id, date] of [['ev-b', '2026-12-04'], ['ev-c', '2026-12-03']]) {
     importSourceSeason(db, {source: 'flashscore', competition: 'Premier League', seasonLabel: '2026/27',
@@ -172,7 +175,7 @@ test('the backfill cursor does not move past a failed fetch', async () => {
 });
 
 test('the goal kick capture time is set when a value is first stored or changes, and stays NULL without a value', () => {
-  const db = withDraft(openDb(':memory:'));
+  const db = openDb(':memory:');
   const match = importMatch(db, {seasonLabel: '2026/27'});
   const at = () => db.prepare('SELECT goal_kicks_captured_at AS c FROM football_match_team_stats WHERE source = ? ORDER BY goal_kicks').all('flashscore').map(r => r.c);
   const put = (goalKicks, capturedAt) => writeMatchTeamStats(db, {matchId: match.id, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId,
@@ -193,7 +196,7 @@ test('the goal kick capture time is set when a value is first stored or changes,
 });
 
 test('a capture-time column added after the goal kick columns is picked up by the next write', () => {
-  const db = openDb(':memory:');
+  const db = beforeGoalKickMigration(openDb(':memory:'));
   db.exec('ALTER TABLE football_match_team_stats ADD COLUMN goal_kicks INTEGER');
   db.exec('ALTER TABLE football_match_team_stats ADD COLUMN throw_ins INTEGER');
   const match = importMatch(db, {seasonLabel: '2026/27'});

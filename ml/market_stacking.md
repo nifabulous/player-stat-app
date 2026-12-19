@@ -6,6 +6,7 @@ Run from the repository root with Python 3.10+ and NumPy.
     python3 ml/market_stacking.py --sport basketball --probability blended
     python3 ml/market_stacking.py --sport football --market goal_kicks_total --input frozen.jsonl
     python3 -m unittest ml.test_market_stacking
+    node server/run-football-calibration-benchmark.js --db data/app.db --out report.json --markdown report.md
 
 Basketball reads saved NBA player forecast snapshots and verifies quote identity against SQLite in read-only mode. Football takes paired frozen observations supplied by the football pipeline. The evaluator never recreates a historical forecast with today's model. Use one competition, product, bookmaker and model specification per release evaluation. Use a separate run for each prespecified market group.
 
@@ -23,4 +24,6 @@ The first eligible forecast per event/entity/market/line/source/product is used.
 
 The forward test trains on prior UTC event days with outcomes known before the first forecast of each test day. Singular or unfit folds are reported. EqualMarkets gives each event/entity/market total weight one across its lines. Day clustering groups all games on a UTC date. Use one consistent day convention, especially for slates spanning midnight. The confidence bound uses the lower endpoint of a two-sided 95% interval with a conservative t critical value for 29 degrees of freedom.
 
-The automatic review flag uses the prespecified proportional benchmark, raw forecasts, 30 event days, at least 20 usable forward days, positive lower bounds and lower forward log loss than both market baselines at both weightings. Review is for manual examination only. Also inspect day concentration, same-product closing-price coverage and performance on untouched future dates. Do not choose the best margin method retrospectively for promotion. The evaluator changes no production weights.
+The automatic review flag uses the prespecified power de-vig benchmark (`PRIMARY_DEVIG` in `market_stacking.py`), raw forecasts, 30 event days, at least 20 usable forward days, positive lower bounds and lower forward log loss than both market baselines at both weightings. Review is for manual examination only. Also inspect day concentration, same-product closing-price coverage and performance on untouched future dates. Do not choose the best margin method retrospectively for promotion. The evaluator changes no production weights.
+
+With 30 or more event days each fit also reports a one-sided day-clustered p-value for a positive model coefficient (`oneSidedPValue`). `audit_subgroups` evaluates every market, source, product, competition and model version group separately and applies Holm-Bonferroni correction across them; those groups are exploratory. For football, `ml/football_calibration_benchmark.py` runs the same audit per group, keeps the pre-registered primary test in `ml/football_primary_test.json` outside the Holm family, and `server/run-football-calibration-benchmark.js` exports and benchmarks in one step.

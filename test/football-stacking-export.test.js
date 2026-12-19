@@ -26,11 +26,11 @@ function forecastJson({distributions = true, rho = -0.1} = {}) {
   });
 }
 
-const IMPORTED_AT_DRAFT = fs.readFileSync(path.join(__dirname, '..', 'server', 'migration-drafts', 'football', '002_market_quote_imported_at.sql'), 'utf8');
 
 function fixture({generatedAt = CUTOFF, distributions = true, rho = -0.1, resultObservedAt = '2026-12-05T17:05:00.000Z', importedAtColumn = true} = {}) {
   const db = openDb(':memory:');
-  if (importedAtColumn) db.exec(IMPORTED_AT_DRAFT);
+  // Migration 034 adds imported_at when the database opens; without it the database is from before that migration.
+  if (!importedAtColumn) db.exec('ALTER TABLE football_market_quotes DROP COLUMN imported_at');
   db.exec(`
     INSERT INTO football_competitions (id, name, kind) VALUES ('premier-league', 'Premier League', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000001, 'premier-league', '2026/27', 'split');

@@ -7,7 +7,7 @@
  *
  *   node server/run-football-calibration-benchmark.js --db data/app.db --out report.json --markdown report.md
  *
- * Export options pass through: --assume-imported-at-capture (needed until the imported_at draft is applied),
+ * Export options pass through: --assume-imported-at-capture (for quotes written before migration 034),
  * --frozen-only, --max-quote-age-hours, --from, --to. --keep-export FILE also keeps the exported rows. Every output
  * must be a new file. Nothing is written to the database and no production weight changes.
  */

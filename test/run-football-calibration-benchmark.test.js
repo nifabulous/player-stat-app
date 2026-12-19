@@ -12,7 +12,6 @@ const {LINE_DISTRIBUTIONS} = require('../server/football-predictions');
 const {parseArgs, main} = require('../server/run-football-calibration-benchmark');
 
 const ROOT = path.join(__dirname, '..');
-const IMPORTED_AT_DRAFT = fs.readFileSync(path.join(ROOT, 'server', 'migration-drafts', 'football', '002_market_quote_imported_at.sql'), 'utf8');
 
 function pythonWithNumpy() {
   return spawnSync('python3', ['-c', 'import numpy'], {encoding: 'utf8'}).status === 0;
@@ -21,7 +20,6 @@ function pythonWithNumpy() {
 // One settled Premier League match with a stored model 2.0 forecast and a total goals pair written before the cutoff.
 function databaseFile(dir) {
   const db = openDb(':memory:');
-  db.exec(IMPORTED_AT_DRAFT);
   db.exec(`
     INSERT INTO football_competitions (id, name, kind) VALUES ('premier-league', 'Premier League', 'league');
     INSERT INTO football_seasons (id, competition_id, label, season_format) VALUES (1000001, 'premier-league', '2026/27', 'split');

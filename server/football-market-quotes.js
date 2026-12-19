@@ -1,6 +1,6 @@
 'use strict';
 
-// imported_at exists only after the platform workstream applies the football migration draft 002.
+// imported_at exists only from migration 034; an older database has no such column.
 function hasImportedAtColumn(db) {
   return Boolean(db.prepare("SELECT 1 AS found FROM pragma_table_info('football_market_quotes') WHERE name = 'imported_at'").get());
 }

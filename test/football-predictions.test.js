@@ -213,7 +213,8 @@ test('football v2.0 uses Dixon-Coles draw correlation, xG from team stats, and p
   // The forecast keeps what it needs to price any line later: the count distributions and the goal kick forecast.
   assert.deepEqual(forecast.lineDistributions, LINE_DISTRIBUTIONS);
   assert.deepEqual({available: forecast.goalKicks.available, reason: forecast.goalKicks.reason},
-    {available: false, reason: 'no-goal-kick-columns'});
+    // The fixture has no goal kick counts, so the competition sample is too small.
+    {available: false, reason: 'competition-sample'});
   db.close();
 });
 

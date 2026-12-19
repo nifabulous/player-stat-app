@@ -4,8 +4,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const {openDb} = require('../server/db');
 const {importSourceSeason} = require('../server/football-linking');
@@ -16,7 +14,13 @@ const {importFootballMarketQuotes} = require('../server/football-market-quotes')
 const {evaluateFootballMarketQuotes, familyFor} = require('../server/football-market-evaluation');
 const {EXTRA_MARKET_IDS, normalizeSportyBetMarketQuotes} = require('../server/providers/sportybet-football');
 
-const DRAFT = fs.readFileSync(path.join(__dirname, '..', 'server', 'migration-drafts', 'football', '001_team_goal_kicks_throw_ins.sql'), 'utf8');
+// Migration 033 adds these columns when the database opens. Dropping them rebuilds a database from before it.
+function beforeGoalKickMigration(db) {
+  for (const column of ['goal_kicks', 'throw_ins', 'goal_kicks_captured_at']) {
+    db.exec(`ALTER TABLE football_match_team_stats DROP COLUMN ${column}`);
+  }
+  return db;
+}
 const NOW = () => '2026-12-18T12:00:00.000Z';
 
 // Market shapes observed on a live SportyBet event (Brentford v Newcastle, 2026-12-18).
@@ -69,9 +73,9 @@ function leagueFixtures() {
   return fixtures;
 }
 
-function buildLeague({withDraft = true, capturedAt = '2026-12-10T00:00:00.000Z', count = null} = {}) {
+function buildLeague({withColumns = true, capturedAt = '2026-12-10T00:00:00.000Z', count = null} = {}) {
   const db = openDb(':memory:');
-  if (withDraft) db.exec(DRAFT);
+  if (!withColumns) beforeGoalKickMigration(db);
   const fixtures = leagueFixtures().slice(0, count ?? undefined);
   importSourceSeason(db, {
     source: 'flashscore', competition: 'Premier League', seasonLabel: '2026/27',
@@ -96,7 +100,7 @@ const matchOf = (ids, home, away) => ({competition: 'Premier League', homeTeamId
 const CUTOFF = '2026-12-15T00:00:00.000Z';
 
 test('the forecast is unavailable without the migration, and says why', () => {
-  const {db, ids} = buildLeague({withDraft: false});
+  const {db, ids} = buildLeague({withColumns: false});
   const result = forecastGoalKicks(db, matchOf(ids, 'Alpha FC', 'Bravo FC'), {cutoffAt: CUTOFF});
   assert.deepEqual({available: result.available, reason: result.reason}, {available: false, reason: 'no-goal-kick-columns'});
   db.close();
@@ -188,9 +192,9 @@ test('goal kick probabilities come from the forecast and are unavailable without
   assert.equal(prob('goal_kicks_total', 'over', 17.5, {}), null);
 });
 
-function settlementDb({kind = 'league', goalKicks = [14, 7], withDraft = true, label = '2026/27'} = {}) {
+function settlementDb({kind = 'league', goalKicks = [14, 7], withColumns = true, label = '2026/27'} = {}) {
   const db = openDb(':memory:');
-  if (withDraft) db.exec(DRAFT);
+  if (!withColumns) beforeGoalKickMigration(db);
   const competition = kind === 'league' ? 'Premier League' : 'UEFA Champions League';
   importSourceSeason(db, {source: 'flashscore', competition, seasonLabel: label, matches: [{
     sourceMatchId: 'g1', date: '2026-12-05', kickoffTime: '2026-12-05T15:00:00.000Z', status: 'finished',
@@ -232,7 +236,7 @@ test('goal kick markets are skipped, not settled, when counts are missing or the
   assert.equal(a.families.goal_kicks_total.skipped, 3);
   missing.close();
 
-  const noColumn = settlementDb({goalKicks: null, withDraft: false});
+  const noColumn = settlementDb({goalKicks: null, withColumns: false});
   const b = evaluateFootballMarketQuotes(noColumn, {competition: competitionName(noColumn), season: '2026/27'});
   assert.equal(b.families.goal_kicks_total.settled, 0);
   noColumn.close();
