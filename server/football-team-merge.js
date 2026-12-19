@@ -41,19 +41,31 @@ function resolveTeam(db, name, country) {
   return rows[0] || null;
 }
 
+// One-to-one pairing per season. A dropped-club match twins a surviving-club match only when each is the other's
+// single candidate (same side, same score, within a day). A match with several candidates, or a candidate claimed by
+// several matches, is ambiguous: it is never counted as evidence and blocks the pair.
 function seasonTwinStats(db, keepId, dropId) {
-  const finished = (teamId) => db.prepare(`SELECT season_id AS seasonId, COUNT(*) AS n FROM football_matches
-    WHERE (home_team_id = ? OR away_team_id = ?) AND home_score IS NOT NULL GROUP BY season_id`).all(teamId, teamId);
-  const keepSeasons = new Map(finished(keepId).map(row => [row.seasonId, row.n]));
+  const finished = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home,
+      home_score AS homeScore, away_score AS awayScore FROM football_matches
+    WHERE (home_team_id = ? OR away_team_id = ?) AND home_score IS NOT NULL`).all(teamId, teamId);
+  const bySeason = (rows) => rows.reduce((map, row) => map.set(row.seasonId, [...(map.get(row.seasonId) || []), row]), new Map());
+  const keepBySeason = bySeason(finished(keepId));
   const seasons = [];
-  for (const row of finished(dropId)) {
-    if (!keepSeasons.has(row.seasonId)) continue;
-    const twins = db.prepare(`SELECT COUNT(*) AS n FROM football_matches d JOIN football_matches k ON k.season_id = d.season_id
-      AND ABS(julianday(k.match_date) - julianday(d.match_date)) <= 1
-      AND k.home_score = d.home_score AND k.away_score = d.away_score
-      AND ((d.home_team_id = ? AND k.home_team_id = ?) OR (d.away_team_id = ? AND k.away_team_id = ?))
-      WHERE d.season_id = ? AND d.home_score IS NOT NULL`).get(dropId, keepId, dropId, keepId, row.seasonId).n;
-    seasons.push({seasonId: row.seasonId, dropMatches: row.n, keepMatches: keepSeasons.get(row.seasonId), twins});
+  for (const [seasonId, dropRows] of bySeason(finished(dropId))) {
+    const keepRows = keepBySeason.get(seasonId);
+    if (!keepRows) continue;
+    const claims = new Map();
+    let ambiguous = 0;
+    const candidatesOf = dropRows.map(d => keepRows.filter(k => (d.home === dropId) === (k.home === keepId)
+      && k.homeScore === d.homeScore && k.awayScore === d.awayScore
+      && Math.abs(Date.parse(k.matchDate) - Date.parse(d.matchDate)) <= 864e5));
+    for (const candidates of candidatesOf) for (const k of candidates) claims.set(k.id, (claims.get(k.id) || 0) + 1);
+    let twins = 0;
+    for (const candidates of candidatesOf) {
+      if (candidates.length === 0) continue;
+      if (candidates.length === 1 && claims.get(candidates[0].id) === 1) twins += 1; else ambiguous += 1;
+    }
+    seasons.push({seasonId, dropMatches: dropRows.length, keepMatches: keepRows.length, twins, ambiguous});
   }
   return seasons;
 }
@@ -80,6 +92,8 @@ function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
     const seasons = seasonTwinStats(db, keep.id, drop.id);
     const twins = seasons.reduce((sum, season) => sum + season.twins, 0);
     if (twins < MIN_TWINS) problems.push(`only ${twins} twinned matches, need ${MIN_TWINS}`);
+    const ambiguous = seasons.reduce((sum, season) => sum + season.ambiguous, 0);
+    if (ambiguous) problems.push(`${ambiguous} matches have several possible twins`);
     for (const season of seasons) {
       const smaller = Math.min(season.dropMatches, season.keepMatches);
       if (season.twins < Math.ceil(smaller * MIN_TWIN_SHARE)) {
@@ -96,7 +110,9 @@ function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
   });
 }
 
-// Twin matches after the remap: same season and sides, dates within a day, never contradicting scores.
+// Twin matches after the remap: same season and sides, dates within a day. A group must be exactly two matches. A
+// larger group (a chain of adjacent dates, or several candidates) is ambiguous and aborts the merge rather than
+// collapsing fixtures that may be distinct.
 function twinGroups(db, teamId) {
   const rows = db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home, away_team_id AS away,
       home_score AS homeScore, away_score AS awayScore, kickoff_time AS kickoffTime, status
@@ -110,7 +126,12 @@ function twinGroups(db, teamId) {
     current = {seasonId: row.seasonId, home: row.home, away: row.away, last: row.matchDate, rows: [row]};
     groups.push(current);
   }
-  return groups.filter(group => group.rows.length > 1);
+  const twins = groups.filter(group => group.rows.length > 1);
+  const ambiguous = twins.find(group => group.rows.length > 2);
+  if (ambiguous) {
+    throw new Error(`nothing was changed; ${ambiguous.rows.length} matches of one fixture group in season ${ambiguous.seasonId} within a day of each other: ${ambiguous.rows.map(row => row.id).join(', ')}`);
+  }
+  return twins;
 }
 
 function protectedRowCount(db, matchId) {

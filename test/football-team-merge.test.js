@@ -162,3 +162,32 @@ test('a prediction collision rolls the whole merge back instead of dropping a pr
   assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), ROUNDS * 4);
   db.close();
 });
+
+test('a match with two possible twins is ambiguous: it is not counted as evidence and blocks the pair', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  // A second surviving-club match with the same side, score and date as fm_drop_0_0's twin.
+  const twin = db.prepare("SELECT match_date AS d, home_team_id AS h, away_team_id AS a, home_score AS hs, away_score AS aws FROM football_matches WHERE id = 'fm_keep_0_0'").get();
+  db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status, home_score, away_score)
+    VALUES ('fm_keep_extra', 1000001, ?, ?, ?, 'finished', ?, ?)`).run(addDay(twin.d, 1), twin.h, twin.a, twin.hs, twin.aws);
+  const plan = planTeamMerges(db, MERGES);
+  assert.equal(plan[0].status, 'blocked');
+  assert.match(plan[0].problems.join(' '), /several possible twins/);
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES), /nothing was changed/);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 1);
+  db.close();
+});
+
+test('a chain of three matches of one fixture within a day of each other aborts the merge', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  // An unscored match on the same sides one day after a twin pair. It is no evidence, but after the remap it
+  // would join the pair into a group of three.
+  const twin = db.prepare("SELECT match_date AS d, home_team_id AS h, away_team_id AS a FROM football_matches WHERE id = 'fm_keep_0_0'").get();
+  db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status)
+    VALUES ('fm_keep_chain', 1000001, ?, ?, ?, 'scheduled')`).run(addDay(twin.d, 1), twin.h, twin.a);
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES), /nothing was changed; 3 matches/);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 1);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), ROUNDS * 4 + 1);
+  db.close();
+});
