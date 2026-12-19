@@ -248,7 +248,8 @@ function normalizeStakeFootballMatches(matches, {db, competition = 'Premier Leag
     // Only prices for a match that has not started: a live or finished status, or a kickoff at or before the capture,
     // means the odds are not pregame prices, whatever else the feed says.
     if (CLOSED_EVENT.test(String(match?.status || '').toLowerCase())) { skipped++; continue; }
-    if (Date.parse(matchStart(match)) <= Date.parse(capturedAt)) { skipped++; continue; }
+    const kickoffMs = Date.parse(matchStart(match) || '');
+    if (!Number.isFinite(kickoffMs) || kickoffMs <= Date.parse(capturedAt)) { skipped++; continue; }
     const {home, away} = competitorPair(match);
     const rows = matchPrices(match, {matchId: game.matchId, provider, bookmaker,
       homeName: normalizedName(home.name), awayName: normalizedName(away.name)});

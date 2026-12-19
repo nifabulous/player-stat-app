@@ -49,6 +49,9 @@ test('a live, finished or already started event is not stored as a pregame price
   // A stale "upcoming" status after kickoff is not trusted either.
   const late = normalizeStakeFootballMatches([EVENT], {db, competition: 'Serie A', season: '2026/27', capturedAt: '2026-12-18T19:46:00.000Z'});
   assert.deepEqual({matched: late.matched, rows: late.odds.length}, {matched: 0, rows: 0});
+  // Without a readable kickoff the capture cannot be shown to be pregame.
+  const unknown = normalize(db, [{...EVENT, startsAt: 'not a time'}]);
+  assert.deepEqual({matched: unknown.matched, rows: unknown.odds.length}, {matched: 0, rows: 0});
   db.close();
 });
 
