@@ -166,16 +166,107 @@ def fit(X, y, w):
     return None
 
 
-def clustered_lower(model, days):
+PRIMARY_DEVIG = "power"
+PRIMARY_PROBABILITY = "raw"
+
+
+def _betacf(a, b, x):
+    """Continued fraction for regularized incomplete beta (Numerical Recipes / Lentz)."""
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < 1e-30:
+        d = 1e-30
+    d = 1.0 / d
+    h = d
+    for m in range(1, 201):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < 1e-30:
+            d = 1e-30
+        c = 1.0 + aa / c
+        if abs(c) < 1e-30:
+            c = 1e-30
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < 1e-30:
+            d = 1e-30
+        c = 1.0 + aa / c
+        if abs(c) < 1e-30:
+            c = 1e-30
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-12:
+            break
+    return h
+
+
+def _betai(a, b, x):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+        + a * math.log(x) + b * math.log(1.0 - x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def student_t_sf(t_stat, df):
+    """Exact one-sided Student-t survival probability P(T >= t_stat) for df > 0."""
+    x = df / (df + t_stat * t_stat)
+    tail = 0.5 * _betai(0.5 * df, 0.5, x)
+    return float(tail if t_stat >= 0.0 else 1.0 - tail)
+
+
+def clustered_stats(model, days):
     unique = sorted(set(days))
     if len(unique) < 30 or model is None:
-        return None
+        return None, None
     beta, inv, score = model
     z = np.array([score[days == d].sum(axis=0) for d in unique])
     cov = inv @ z.T @ z @ inv * len(unique) / (len(unique) - 1)
     if cov[1, 1] <= 0:
-        return None
-    return float(beta[1] - 2.046 * math.sqrt(cov[1, 1]))  # conservative t(29)
+        return None, None
+    se = math.sqrt(cov[1, 1])
+    lower95 = float(beta[1] - 2.046 * se)  # conservative t(29)
+    t_stat = float(beta[1] / se)
+    one_sided_p = student_t_sf(t_stat, len(unique) - 1)
+    return lower95, one_sided_p
+
+
+def clustered_lower(model, days):
+    lower95, _ = clustered_stats(model, days)
+    return lower95
+
+
+def holm_bonferroni(items, alpha=0.05):
+    """Apply Holm-Bonferroni step-down correction to exploratory {id, pValue} entries."""
+    out = [dict(item, holmAdjustedP=None, holmSignificant=False) for item in items]
+    valid = [(idx, item["pValue"]) for idx, item in enumerate(out)
+             if finite(item.get("pValue")) and 0 <= item["pValue"] <= 1]
+    if not valid:
+        return out
+    valid.sort(key=lambda pair: pair[1])
+    m = len(valid)
+    running_max = 0.0
+    for rank, (idx, pval) in enumerate(valid):
+        adjusted = min(1.0, (m - rank) * pval)
+        running_max = max(running_max, adjusted)
+        out[idx]["holmAdjustedP"] = running_max
+    for rank, (idx, _) in enumerate(valid):
+        if out[idx]["holmAdjustedP"] <= alpha:
+            out[idx]["holmSignificant"] = True
+        else:
+            break
+    return out
 
 
 def evaluate(rows, method, balanced):
@@ -219,9 +310,11 @@ def evaluate(rows, method, balanced):
         weights, values = zip(*losses)
         forward = dict(zip(("market", "scaledMarket", "stack"),
                            np.average(np.vstack(values), axis=0, weights=np.concatenate(weights)).tolist()))
+    lower95, one_sided_p = clustered_stats(both, days)
     return dict(marketSlope=float(base[0][0]) if base else None,
                 jointAB=both[0].tolist() if both else None,
-                dayLower95=clustered_lower(both, days), forwardLogLoss=forward,
+                dayLower95=lower95, oneSidedPValue=one_sided_p,
+                forwardLogLoss=forward,
                 forwardDays=len(losses), skippedDays=skipped)
 
 
@@ -241,6 +334,7 @@ def audit(rows, sport, probability, market=None):
     result = dict(
         sport=sport,
         probability=probability,
+        primaryMethod=PRIMARY_DEVIG,
         counts=counts,
         days=days,
         events=len({x["event"] for x in data}),
@@ -256,14 +350,45 @@ def audit(rows, sport, probability, market=None):
     for method in ("proportional", "power", "shin"):
         result[method] = {name: evaluate(data, method, balanced)
                           for name, balanced in (("lines", False), ("equalMarkets", True))}
-    if not mixed_groups and not missing_group_identity and probability == "raw" and len(days) >= 30:
+    if not mixed_groups and not missing_group_identity and probability == PRIMARY_PROBABILITY and len(days) >= 30:
         def passes(v):
             f = v["forwardLogLoss"]
             return (v["dayLower95"] is not None and v["dayLower95"] > 0 and f
                     and v["forwardDays"] >= 20 and f["stack"] < min(f["market"], f["scaledMarket"]))
-        result["evidence"] = ("review" if all(passes(v) for v in result["proportional"].values())
+        result["evidence"] = ("review" if all(passes(v) for v in result[PRIMARY_DEVIG].values())
                               else "not demonstrated")
     return result
+
+
+def audit_subgroups(rows, sport, probability=PRIMARY_PROBABILITY, alpha=0.05):
+    """Evaluate exploratory subgroups with Holm-Bonferroni correction across the family."""
+    data, counts = eligible(rows, sport, probability, None)
+    by_group = {}
+    for row in data:
+        key = (row["market"], row["source"], row["product"], row.get("competition"), row.get("modelVersion"))
+        by_group.setdefault(key, []).append(row)
+    exploratory = []
+    for key in sorted(by_group, key=lambda g: tuple("" if v is None else str(v) for v in g)):
+        m, s, p, c, mv = key
+        sub = audit(by_group[key], sport, probability, market=m)
+        primary_eval = sub.get(PRIMARY_DEVIG, {}).get("lines", {})
+        exploratory.append(dict(
+            id=f"{m}|{s}|{p}|{c}|{mv}",
+            exploratory=True,
+            group=dict(market=m, source=s, product=p, competition=c, modelVersion=mv),
+            events=sub["events"],
+            days=len(sub["days"]),
+            pValue=primary_eval.get("oneSidedPValue"),
+            dayLower95=primary_eval.get("dayLower95"),
+            forwardLogLoss=primary_eval.get("forwardLogLoss"),
+        ))
+    return dict(
+        sport=sport,
+        probability=probability,
+        primaryMethod=PRIMARY_DEVIG,
+        counts=counts,
+        exploratorySubgroups=holm_bonferroni(exploratory, alpha=alpha),
+    )
 
 
 if __name__ == "__main__":

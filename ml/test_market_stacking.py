@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from ml.market_stacking import audit, devig, eligible, clustered_lower
+from ml.market_stacking import audit, audit_subgroups, devig, eligible, clustered_lower, holm_bonferroni, student_t_sf
 
 
 def example(**kwargs):
@@ -84,4 +84,35 @@ class MarketTest(unittest.TestCase):
         ], "basketball", "raw", "points")
         self.assertFalse(standalone_nba["missingGroupIdentity"])
         self.assertFalse(standalone_nba["mixedGroups"])
+        self.assertEqual(standalone_nba["primaryMethod"], "power")
         self.assertEqual(standalone_nba["evidence"], "insufficient")
+
+    def test_holm_bonferroni_and_exploratory_subgroups(self):
+        self.assertEqual(holm_bonferroni([]), [])
+        adjusted = holm_bonferroni([
+            {"id": "a", "pValue": 0.01},
+            {"id": "b", "pValue": 0.04},
+            {"id": "c", "pValue": 0.03},
+            {"id": "missing", "pValue": None},
+        ], alpha=0.05)
+        by_id = {x["id"]: x for x in adjusted}
+        self.assertAlmostEqual(by_id["a"]["holmAdjustedP"], 0.03)
+        self.assertTrue(by_id["a"]["holmSignificant"])
+        self.assertAlmostEqual(by_id["c"]["holmAdjustedP"], 0.06)
+        self.assertFalse(by_id["c"]["holmSignificant"])
+        self.assertAlmostEqual(by_id["b"]["holmAdjustedP"], 0.06)
+        self.assertFalse(by_id["b"]["holmSignificant"])
+        self.assertIsNone(by_id["missing"]["holmAdjustedP"])
+
+        sub = audit_subgroups([
+            example(event="f1", market="goal_kicks_total"),
+            example(event="f2", market="corners_total"),
+        ], "football", "raw")
+        self.assertEqual(sub["primaryMethod"], "power")
+        self.assertEqual(len(sub["exploratorySubgroups"]), 2)
+        self.assertTrue(all(item["exploratory"] for item in sub["exploratorySubgroups"]))
+
+        # Boundary test: at 30 days (df=29), t=1.67 has normal tail < 0.05 but exact t(29) tail > 0.05
+        self.assertGreater(student_t_sf(1.67, 29), 0.05)
+        self.assertAlmostEqual(student_t_sf(2.04523, 29), 0.025, places=4)
+        self.assertAlmostEqual(student_t_sf(0.0, 29), 0.5, places=6)
