@@ -92,7 +92,7 @@ test('GET /api/agents/selection-history validates params and returns 200/400/404
     assert.equal(footballScope.status, 200);
 
     const nonBasketballSelection = await fetch(`${base}/api/agents/selection-history?selectionId=sel-fb`);
-    assert.equal(nonBasketballSelection.status, 200);
+    assert.equal(nonBasketballSelection.status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
     db.close();
