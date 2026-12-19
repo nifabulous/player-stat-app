@@ -1017,6 +1017,11 @@ test('GET /api/competitions returns shared sport catalog and validates filters',
   assert.equal((await fetch(`${base}/api/competitions?season=2026-27`)).status, 400);
 }));
 
+test('scoped dataset requests return 404 when the selected competition has no data', () => withServer(() => {}, async base => {
+  const response = await fetch(`${base}/api/dataset?sport=football&competition=football%3Apremier-league`);
+  assert.equal(response.status, 404);
+}));
+
 test('GET /api/data-health reports canonical and import health', () => withServer(db => {
   canonicalApiFixture(db);
 }, async base => {

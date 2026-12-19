@@ -10,7 +10,7 @@ function scopedDataset(db, {sport, competition = null, season = null} = {}) {
   const label = catalogItem?.label || competition;
   const live = readSport(db, sport);
   const liveCompetition = live.meta.competition || (sport === 'basketball' ? 'NBA' : 'Premier League');
-  if ((!label || liveCompetition === label) && (!season || live.meta.season === season)) return toDataset(live, {rookieByPlayerId: classifyRookies(db, live)});
+  if (live.players.length && (!label || liveCompetition === label) && (!season || live.meta.season === season)) return toDataset(live, {rookieByPlayerId: classifyRookies(db, live)});
   const snapshot = listHistoricalDatasets(db, sport).find(item => (!label || item.competition === label) && (!season || item.season === season));
   if (!snapshot) return null;
   const stored = readHistoricalDataset(db, snapshot.id);
