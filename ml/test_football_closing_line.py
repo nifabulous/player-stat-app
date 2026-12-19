@@ -59,6 +59,11 @@ class ClosingLineTest(unittest.TestCase):
 
     def test_small_groups_are_reported_without_a_slope(self):
         self.assertEqual(analyse(usable(rows(0.5, n=10))[0])["status"], "too-few-lines")
+        # Many lines from only a few matches carry little independent evidence.
+        few = [dict(r, event=f"m{i % 3}") for i, r in enumerate(rows(0.5, n=60))]
+        result = analyse(usable(few)[0])
+        self.assertEqual((result["status"], result["matches"]), ("too-few-matches", 3))
+        self.assertNotIn("slope", result)
 
     def test_report_breaks_down_by_market_and_writes_new_files_only(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -33,6 +33,8 @@ from ml.market_stacking import PRIMARY_DEVIG, devig, logit  # noqa: E402
 
 KEY = ("event", "entity", "market", "source", "product", "line")
 MIN_LINES = 30
+# Standard errors cluster by match, so a group also needs enough independent matches to say anything.
+MIN_MATCHES = 10
 
 
 def finite(x):
@@ -94,8 +96,11 @@ def clustered_mean(values, clusters):
 
 
 def analyse(rows):
+    matches = len({r["event"] for r in rows})
     if len(rows) < MIN_LINES:
-        return dict(lines=len(rows), matches=len({r["event"] for r in rows}), status="too-few-lines", minimum=MIN_LINES)
+        return dict(lines=len(rows), matches=matches, status="too-few-lines", minimum=MIN_LINES)
+    if matches < MIN_MATCHES:
+        return dict(lines=len(rows), matches=matches, status="too-few-matches", minimum=MIN_MATCHES)
     over, under = np.array([r["over"] for r in rows]), np.array([r["under"] for r in rows])
     close_over, close_under = np.array([r["closeOver"] for r in rows]), np.array([r["closeUnder"] for r in rows])
     p_open = devig(over, under, PRIMARY_DEVIG)
