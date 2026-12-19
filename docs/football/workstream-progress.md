@@ -82,8 +82,8 @@ The football registry (`football-normalize.js`) now registers every target, and 
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
 cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-the EFL Championship, 2. Bundesliga and Serie B). Each should get a reviewed first import, with team linking checked, before it is added
-to that list (EFL Championship, 2. Bundesliga and Serie B today). `server/import-transfermarkt.js` also keeps its previous scope.
+the EFL Championship, 2. Bundesliga, Serie B and La Liga 2). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship, 2. Bundesliga, Serie B and La Liga 2 today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -209,6 +209,24 @@ matches the review exactly: matches 47,153 to 47,533 (+380), teams 950 to 964 (+
 source matches attached, none held; matches per competition unchanged except the added `serie-b`; schema version
 unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. 172 unattached Transfermarkt source
 matches existed before and are unchanged. `serie-b` is now in `SCHEDULED_OPT_IN_KEYS`.
+
+### La Liga 2 first import review (2026-12-19)
+
+Run against a fresh copy of the live database (`--competition la-liga-2 --no-migrate`), then imported live (below).
+
+| Check | Result |
+|---|---|
+| Matches | 462 written (198 finished, 264 scheduled) = 22 teams x 21 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 22. Eleven linked to existing teams through their Flashscore ids (Andorra, Cadiz, Oviedo, Granada, Valladolid, Mallorca, Eibar, Las Palmas, Girona, Leganes, Almeria). Eleven are new clubs. The near-duplicate search flagged Real Sociedad B and Celta Vigo B against their first teams; these are reserve sides, distinct clubs, and were kept separate |
+| Player lines | 6,262 over 198 finished matches (about 32 per match). Shots, passes, xG and cards populated for 100 percent of lines, ratings 93.0 percent. Maximum minutes 90. One finished match (Tenerife 2-2 Andorra, 2026-11-02) has no player lines in the Flashscore feed; its score is stored and the lines stay missing, not zero |
+| Team statistics | All 198 finished matches have corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches matches ESPN's Spanish LALIGA 2 standings (`esp.2`) for 22 of 22 teams on played, goals for, goals against and points. An aggregate check, not match by match |
+| Overrides needed | None |
+
+**Live import (2026-12-19, 11:22 WAT).** Backed up first (3.5 GB, `quick_check` ok), then run with `--no-migrate`. Result
+matches the review exactly: matches 47,533 to 47,995 (+462), teams 964 to 975 (+11), players +567, lines +6,262; all 462
+source matches attached, none held; matches per competition unchanged except the added `la-liga-2`; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. `la-liga-2` is now in `SCHEDULED_OPT_IN_KEYS`.
 
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
