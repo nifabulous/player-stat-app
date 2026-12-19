@@ -560,6 +560,40 @@ First run, 2026-12-19: 3,879 lines with a closing price across 120 matches.
 The market does not move toward the model. Together with the negative stacking coefficients, the football model shows
 no information beyond SportyBet's prices in goals, corners or cards.
 
+## Betfair Exchange benchmark (2026-12-19)
+
+`server/football-sharp-benchmark.js` asks whether SportyBet over/under 2.5 prices that beat the Betfair Exchange price
+known at the time are still better than Betfair's closing price. This is an edge from SportyBet's slow price updates,
+not from the model. Pinnacle closed its public API on 2025-07-23, so Betfair Exchange is the sharp reference.
+football-data.co.uk publishes Betfair prices for free:
+
+- **Pre-closing price:** `BFE>2.5`/`BFE<2.5`, collected Friday afternoon for weekend games and Tuesday afternoon for midweek games.
+- **Closing price:** `BFEC>2.5`/`BFEC<2.5`.
+
+The test is registered in `server/football/sharp-price-test.json` before any result using the pre-closing price was
+computed. Its rules:
+
+- **Cutoff:** 18:00 UTC on the latest Tuesday or Friday on or before kickoff. Only SportyBet captures from the cutoff to kickoff count.
+- **Bet:** the first capture where a side's price times Betfair's pre-closing fair probability is above 1, one bet per match.
+- **Value:** each bet's closing value is the price times Betfair's closing fair probability, minus 1.
+- **Result:** "review" needs at least 200 bets on at least 20 days with the day-clustered 95% lower bound above 0.
+- **Window:** only matches from 2026-12-20 count.
+
+The script opens the database read-only. It downloads the current season's files into a new dated folder under
+`data/football-data/betfair/` and writes a new report under `data/football-sharp/`.
+
+    node server/football-sharp-benchmark.js            # download, then report
+    node server/football-sharp-benchmark.js --dir DIR  # use files already on disk
+
+An earlier look picked bets using Betfair's closing price, which cannot be known when betting. On that basis 25 of 184
+SportyBet prices beat the close by +4.2% on average, but that selection always looks positive. First run with the
+registered rule, 2026-12-19, exploratory because every match was before the start date:
+
+- 45 bets on 6 days, mean closing value -1.6% (standard error 1.6%).
+- Realised return +21%, which is noise at this size.
+- Every SportyBet price against Betfair's close: -4.4% over 374 prices, roughly SportyBet's margin.
+- 110 of 145 matches in covered leagues paired. Almost all unpaired matches were played on 2026-12-18 or 19, after the files were last updated.
+
 ## Changed files
 
 - `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,
