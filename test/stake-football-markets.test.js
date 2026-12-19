@@ -52,6 +52,10 @@ test('a live, finished or already started event is not stored as a pregame price
   // Without a readable kickoff the capture cannot be shown to be pregame.
   const unknown = normalize(db, [{...EVENT, startsAt: 'not a time'}]);
   assert.deepEqual({matched: unknown.matched, rows: unknown.odds.length}, {matched: 0, rows: 0});
+  // Nor can it without a readable capture time: the whole import is refused.
+  for (const capturedAt of [undefined, '', 'yesterday']) {
+    assert.throws(() => normalizeStakeFootballMatches([EVENT], {db, competition: 'Serie A', season: '2026/27', capturedAt}), /capturedAt/);
+  }
   db.close();
 });
 

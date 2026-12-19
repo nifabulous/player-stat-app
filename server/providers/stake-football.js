@@ -234,7 +234,9 @@ function selectionSide(selection, homeName, awayName) {
 
 function normalizeStakeFootballMatches(matches, {db, competition = 'Premier League', season = '2026/27', capturedAt, provider = 'stake-sportsbook', bookmaker = 'stake', snapshot = 'pre_close', matchIds = null} = {}) {
   if (!db) throw new Error('db is required');
-  if (!Number.isFinite(Date.parse(capturedAt))) throw new Error('capturedAt must be an ISO timestamp');
+  // A capture time that does not parse is rejected here, so the pregame check below always has a real time.
+  const capturedMs = Date.parse(capturedAt);
+  if (!Number.isFinite(capturedMs)) throw new Error('capturedAt must be an ISO timestamp');
   if (!['pre_close', 'close'].includes(snapshot)) throw new Error('snapshot must be pre_close or close');
   const games = canonicalMatches(db, {competition, season});
   const wantedMatchIds = Array.isArray(matchIds) && matchIds.length ? new Set(matchIds.map(String)) : null;
@@ -249,7 +251,7 @@ function normalizeStakeFootballMatches(matches, {db, competition = 'Premier Leag
     // means the odds are not pregame prices, whatever else the feed says.
     if (CLOSED_EVENT.test(String(match?.status || '').toLowerCase())) { skipped++; continue; }
     const kickoffMs = Date.parse(matchStart(match) || '');
-    if (!Number.isFinite(kickoffMs) || kickoffMs <= Date.parse(capturedAt)) { skipped++; continue; }
+    if (!Number.isFinite(kickoffMs) || kickoffMs <= capturedMs) { skipped++; continue; }
     const {home, away} = competitorPair(match);
     const rows = matchPrices(match, {matchId: game.matchId, provider, bookmaker,
       homeName: normalizedName(home.name), awayName: normalizedName(away.name)});
