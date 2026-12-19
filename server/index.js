@@ -15,6 +15,7 @@ const {getPlayerGameLog, getGameCenter, listBasketballGames, getDataHealth} = re
 const {listPredictions, getPredictionDetail, listDailySlate, listPlayerPredictionHistory, evaluatePredictions} = require('./predictions');
 const {getPredictionTrainingReadiness} = require('./prediction-training');
 const {getPredictionModelHealth} = require('./prediction-health');
+const {handleMonitoringRequest} = require('./monitoring-route');
 const {listUnresolvedPlayerIdentities} = require('./identity-review');
 const {listInjuryReports} = require('./injury-reports');
 const {writeResponse} = require('./http-response');
@@ -234,6 +235,8 @@ function createHandler({db, env = process.env}) {
       }
       return send(res, 200, getDataHealth(db, {runLimit: limit}));
     }
+
+    if (handleMonitoringRequest({db, url, send: (status, body) => send(res, status, body)})) return;
 
     if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/chat') {
       return await handleAgentInsightsRequest({db, url, req, readJsonBody, send: (status, body) => send(res, status, body)});

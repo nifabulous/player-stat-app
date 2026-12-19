@@ -37,7 +37,7 @@ function importFootballMarketQuotes(db, {
   const insert = db.prepare(`INSERT INTO football_market_quotes
     (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name,
      specifier, source_market_id, source_outcome_id, source_event_id, captured_at, payload_json${withImportedAt ? ', imported_at' : ''})
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withImportedAt ? ", strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : ''})
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withImportedAt ? ', ?' : ''})
     ON CONFLICT(match_id, source, bookmaker, market, snapshot, quote_key) DO UPDATE SET line = excluded.line,
       selection = excluded.selection, odds = excluded.odds, entity_type = excluded.entity_type, entity_key = excluded.entity_key,
       entity_name = excluded.entity_name, specifier = excluded.specifier, source_market_id = excluded.source_market_id,
@@ -47,23 +47,29 @@ function importFootballMarketQuotes(db, {
   const insertObs = withObservations ? db.prepare(`INSERT OR IGNORE INTO football_market_quote_observations
     (match_id, source, bookmaker, market, snapshot, capture_window, quote_key, line, selection, odds, entity_type,
      entity_key, entity_name, specifier, source_market_id, source_outcome_id, source_event_id, captured_at, imported_at, payload_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)`) : null;
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`) : null;
   const timestamp = new Date(capturedAt).toISOString();
   let written = 0;
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Capture one database-clock timestamp per batch so paired quotes in the same write share imported_at.
+    const dbImportedAt = (withImportedAt || insertObs)
+      ? db.prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS ts").get().ts
+      : null;
     for (const quote of Array.isArray(quotes) ? quotes : []) {
       if (!quote?.market || !quote?.quoteKey || !Number.isFinite(Number(quote.odds)) || Number(quote.odds) <= 1) continue;
       const payloadJson = quote.payload ? JSON.stringify(quote.payload) : null;
-      insert.run(matchId, source, bookmaker, quote.market, snapshot, quote.quoteKey, quote.line ?? null, quote.selection || '', Number(quote.odds),
+      const rowArgs = [matchId, source, bookmaker, quote.market, snapshot, quote.quoteKey, quote.line ?? null, quote.selection || '', Number(quote.odds),
         quote.entityType || 'match', quote.entityKey || '', quote.entityName || null, quote.specifier || null,
         quote.sourceMarketId || null, quote.sourceOutcomeId || null, quote.sourceEventId || null, timestamp,
-        payloadJson);
+        payloadJson];
+      if (withImportedAt) rowArgs.push(dbImportedAt);
+      insert.run(...rowArgs);
       if (insertObs) {
         insertObs.run(matchId, source, bookmaker, quote.market, snapshot, normalizedWindow, quote.quoteKey, quote.line ?? null,
           quote.selection || '', Number(quote.odds), quote.entityType || 'match', quote.entityKey || '',
           quote.entityName || null, quote.specifier || null, quote.sourceMarketId || null, quote.sourceOutcomeId || null,
-          quote.sourceEventId || null, timestamp, payloadJson);
+          quote.sourceEventId || null, timestamp, dbImportedAt, payloadJson);
       }
       written += 1;
     }
