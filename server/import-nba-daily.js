@@ -155,6 +155,14 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       const effectiveNow = injuryReport?.status === 'succeeded' ? laterIso(now, injuryReport.observedAt) : now;
       const settledPredictions = settlePredictions(db, {now: effectiveNow});
       const selectionSettlement = settleSelections(db, {now: effectiveNow, sport: 'basketball', season: normalizedSeason});
+      const selectionSettlementSummary = {
+        settled: selectionSettlement.settled,
+        failedCount: selectionSettlement.failedCount || 0,
+        failures: Array.isArray(selectionSettlement.failures) ? selectionSettlement.failures.slice(0, 10) : [],
+      };
+      if (selectionSettlementSummary.failedCount > 0) {
+        log(`Selection settlement completed with ${selectionSettlementSummary.failedCount} failure(s)`);
+      }
       let learning = {status: 'skipped'};
       if (learningCycleRunner) {
         try {
@@ -195,6 +203,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
         counters: {...result.counters, unresolvedIdentities: identityReconciliation.remaining},
         warnings: [...result.warnings, ...injuryWarnings],
         settledPredictions,
+        selectionSettlement: selectionSettlementSummary,
         learning,
         prediction,
         agents,

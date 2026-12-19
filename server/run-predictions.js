@@ -33,6 +33,11 @@ function runPredictionCycle(db, {
   const settled = settlePredictions(db, {now});
   const selectionSettlement = settleSelections(db, {now, sport, season});
   const gradedSelections = selectionSettlement.settled;
+  const selectionSettlementSummary = {
+    settled: selectionSettlement.settled,
+    failedCount: selectionSettlement.failedCount || 0,
+    failures: Array.isArray(selectionSettlement.failures) ? selectionSettlement.failures.slice(0, 10) : [],
+  };
   const evaluation = evaluatePredictions(db, {sport, season});
   const result = generatePredictions(db, {sport, season, horizon, model, now, affectedGameIds, targetDate, cycleKey});
   return {
@@ -41,6 +46,7 @@ function runPredictionCycle(db, {
     skippedExisting: Boolean(result.skippedExisting),
     settled,
     gradedSelections,
+    selectionSettlement: selectionSettlementSummary,
     evaluation: {
       run: evaluation.run,
       totals: evaluation.totals,

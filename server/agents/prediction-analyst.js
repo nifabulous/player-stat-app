@@ -151,7 +151,15 @@ function diagnosePendingSelections(db, {season = '2026/27', gameId = null, now =
   return {
     skipReason,
     reason,
-    diagnostics: {upcomingGames, upcomingMarketQuotes, upcomingSelections, shortlistCount, shortlistTablePresent},
+    diagnostics: {
+      upcomingGames,
+      upcomingMarketQuotes,
+      upcomingSelections,
+      shortlistCount,
+      seasonShortlistCount: shortlistCount,
+      shortlistScope: 'season',
+      shortlistTablePresent,
+    },
   };
 }
 
