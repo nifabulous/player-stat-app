@@ -54,7 +54,7 @@ test('registered competitions fit the schema and can be stored with a valid seas
 
 test('the new Flashscore configs are opt-in unless they have had a reviewed live import', () => {
   // Competitions that have been imported live and reviewed, and so are scheduled. Add a key here only with that review.
-  const scheduled = ['efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2'];
+  const scheduled = ['efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa'];
   assert.deepEqual([...flashscore.SCHEDULED_OPT_IN_KEYS], scheduled);
   const defaults = [...PREVIOUS_DEFAULTS, ...scheduled];
   assert.deepEqual([...flashscore.DEFAULT_COMPETITION_KEYS], defaults);

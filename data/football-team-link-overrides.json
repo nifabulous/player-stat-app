@@ -1,8 +1,5 @@
 [
-  {
-    "source": "flashscore",
-    "sourceTeamId": "flashscore-football-team-CCBWpzjj",
-    "sameAs": {"source": "fbref", "sourceTeamId": "60c6b05f"},
-    "note": "West Brom (Flashscore, EFL Championship) is West Bromwich Albion (FBref, Premier League 2020/21). Found in the EFL Championship first import review on 2026-12-18."
-  }
+  {"source": "flashscore", "sourceTeamId": "flashscore-football-team-CCBWpzjj", "sameAs": {"source": "fbref", "sourceTeamId": "60c6b05f"}, "note": "West Brom (Flashscore, EFL Championship) is West Bromwich Albion (FBref, Premier League 2020/21). Found in the EFL Championship first import review on 2026-12-18."},
+  {"source": "flashscore", "sourceTeamId": "flashscore-football-team-tYNTdpar", "sameAs": {"source": "fbref", "sourceTeamId": "f3d8c8b9"}, "note": "Malmo FF (Flashscore, Allsvenskan) is Malmo (FBref, UEFA competitions). Found in the Allsvenskan first import review on 2026-12-19."},
+  {"source": "flashscore", "sourceTeamId": "flashscore-football-team-K6kUepBs", "sameAs": {"source": "fbref", "sourceTeamId": "a73408a7"}, "note": "Legia (Flashscore, Ekstraklasa) is Legia Warsaw (FBref, UEFA Europa League). Found in the Ekstraklasa first import review on 2026-12-19."}
 ]
