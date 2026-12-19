@@ -48,6 +48,28 @@ test('different scheduler instances share the same interval slot', async () => {
   db.close();
 });
 
+test('delayed ticks across a slot boundary stay within one dedupe window', async () => {
+  const db = openDb(':memory:');
+  const job = {jobKey: 'boundary', intervalMs: 60_000, run: async () => ({status: 'succeeded'})};
+  await createAutomationScheduler({db, jobs: [job], now: () => '2026-12-19T08:00:59Z'}).tick();
+  const second = await createAutomationScheduler({db, jobs: [job], now: () => '2026-12-19T08:01:01Z'}).tick();
+  assert.equal(second.results[0].reason, 'duplicate-window');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM automation_runs WHERE job_key = 'boundary'").get().n, 1);
+  db.close();
+});
+
+test('same job key in separate scopes keeps independent cadence', async () => {
+  const db = openDb(':memory:');
+  const scheduler = createAutomationScheduler({db, now: () => '2026-12-19T08:00:00Z', jobs: [
+    {jobKey: 'shared', sport: 'basketball', competition: 'basketball:nba', season: '2026/27', run: async () => ({status: 'succeeded'})},
+    {jobKey: 'shared', sport: 'basketball', competition: 'basketball:wnba', season: '2026/27', run: async () => ({status: 'succeeded'})},
+  ]});
+  const result = await scheduler.tick();
+  assert.equal(result.results.length, 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM automation_runs WHERE job_key = 'shared'").get().n, 2);
+  db.close();
+});
+
 test('per-job intervals do not starve on a faster scheduler tick', async () => {
   const db = openDb(':memory:');
   let current = '2026-12-19T08:00:00Z';

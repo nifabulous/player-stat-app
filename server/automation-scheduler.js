@@ -8,7 +8,7 @@ function stamp(value) {
   return parsed.toISOString();
 }
 
-function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'global', season = '2026/27', scheduledFor, now = new Date().toISOString(), staleAfterMs = 30 * 60 * 1000} = {}) {
+function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'global', season = '2026/27', scheduledFor, now = new Date().toISOString(), staleAfterMs = 30 * 60 * 1000, dedupeWindowMs = 0} = {}) {
   if (!jobKey) throw new Error('jobKey is required');
   const startedAt = stamp(now);
   const dueAt = stamp(scheduledFor || now);
@@ -17,6 +17,14 @@ function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'gl
     const existing = db.prepare(`SELECT id, status, started_at AS startedAt, completed_at AS completedAt, result_json AS resultJson, error_message AS errorMessage
       FROM automation_runs WHERE job_key = ? AND sport = ? AND competition = ? AND season = ? AND scheduled_for = ?`)
       .get(jobKey, sport, competition, season, dueAt);
+    const recent = dedupeWindowMs > 0 ? db.prepare(`SELECT id, status, started_at AS startedAt, scheduled_for AS scheduledFor
+      FROM automation_runs WHERE job_key = ? AND sport = ? AND competition = ? AND season = ? ORDER BY started_at DESC LIMIT 1`)
+      .get(jobKey, sport, competition, season) : null;
+    if (!existing && recent && recent.scheduledFor !== dueAt && Date.parse(startedAt) - Date.parse(recent.startedAt) >= 0
+      && Date.parse(startedAt) - Date.parse(recent.startedAt) < dedupeWindowMs) {
+      db.exec('COMMIT');
+      return {claimed: false, reason: 'duplicate-window', run: recent};
+    }
     const ageMs = existing?.startedAt ? Date.parse(startedAt) - Date.parse(existing.startedAt) : Infinity;
     if (existing && existing.status === 'succeeded') {
       db.exec('COMMIT');
@@ -67,13 +75,14 @@ function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = ()
       const currentMs = Date.parse(current);
       const results = [];
       for (const job of definitions) {
-        const previousRunMs = lastRunMs.get(job.jobKey);
+        const identity = [job.jobKey, job.sport, job.competition, job.season].join('|');
+        const previousRunMs = lastRunMs.get(identity);
         if (previousRunMs !== undefined && currentMs - previousRunMs < job.intervalMs) continue;
         const slotMs = Math.floor(currentMs / job.intervalMs) * job.intervalMs;
         const scheduledFor = new Date(slotMs).toISOString();
-        const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor, now: current});
+        const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor, now: current, dedupeWindowMs: job.intervalMs});
         if (!claim.claimed) { results.push({jobKey: job.jobKey, status: 'skipped', reason: claim.reason}); continue; }
-        lastRunMs.set(job.jobKey, currentMs);
+        lastRunMs.set(identity, currentMs);
         try {
           const result = await job.run({db, now: current, jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season});
           const status = result?.status === 'failed' ? 'failed' : result?.status === 'skipped' ? 'skipped' : 'succeeded';
