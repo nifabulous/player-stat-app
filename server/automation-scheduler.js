@@ -71,8 +71,8 @@ function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = ()
     if (running) return {status: 'skipped', reason: 'automation-in-progress'};
     running = true;
     try {
-      const current = stamp(typeof now === 'function' ? now() : now);
-      const currentMs = Date.parse(current);
+      const tickCurrent = stamp(typeof now === 'function' ? now() : now);
+      const currentMs = Date.parse(tickCurrent);
       const results = [];
       for (const job of definitions) {
         const identity = [job.jobKey, job.sport, job.competition, job.season].join('|');
@@ -80,16 +80,17 @@ function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = ()
         if (previousRunMs !== undefined && currentMs - previousRunMs < job.intervalMs) continue;
         const slotMs = Math.floor(currentMs / job.intervalMs) * job.intervalMs;
         const scheduledFor = new Date(slotMs).toISOString();
-        const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor, now: current, dedupeWindowMs: job.intervalMs});
+        const jobStartedAt = stamp(typeof now === 'function' ? now() : now);
+        const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor, now: jobStartedAt, dedupeWindowMs: job.intervalMs});
         if (!claim.claimed) { results.push({jobKey: job.jobKey, status: 'skipped', reason: claim.reason}); continue; }
         lastRunMs.set(identity, currentMs);
         try {
-          const result = await job.run({db, now: current, jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season});
+          const result = await job.run({db, now: jobStartedAt, jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season});
           const status = result?.status === 'failed' ? 'failed' : result?.status === 'skipped' ? 'skipped' : 'succeeded';
-          completeAutomationRun(db, {runId: claim.runId, attemptToken: claim.attemptToken, status, result: result ?? null, now: current});
+          completeAutomationRun(db, {runId: claim.runId, attemptToken: claim.attemptToken, status, result: result ?? null, now: stamp(typeof now === 'function' ? now() : now)});
           results.push({jobKey: job.jobKey, status});
         } catch (error) {
-          completeAutomationRun(db, {runId: claim.runId, attemptToken: claim.attemptToken, status: 'failed', error: error.message, now: current});
+          completeAutomationRun(db, {runId: claim.runId, attemptToken: claim.attemptToken, status: 'failed', error: error.message, now: stamp(typeof now === 'function' ? now() : now)});
           results.push({jobKey: job.jobKey, status: 'failed', error: error.message});
           logger.error?.(`Automation job ${job.jobKey} failed: ${error.message}`);
         }
