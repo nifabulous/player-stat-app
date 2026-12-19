@@ -1,0 +1,13 @@
+{
+  "registeredAt": "2026-12-19",
+  "group": {
+    "market": "total_goals",
+    "source": "sportybet",
+    "product": "standalone",
+    "competition": "Premier League",
+    "modelVersion": "2.0"
+  },
+  "devig": "power",
+  "probability": "raw",
+  "rationale": "Total goals is the football model's core output (expected goals) and the two-sided market with the most quotes. The Premier League has the most stored forecasts with paired quotes. Model 2.0 is the current version. Power de-vig and raw probabilities follow the evaluator's pre-registered primary method. Every other group is exploratory and Holm-corrected. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice."
+}
