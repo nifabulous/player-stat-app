@@ -79,6 +79,11 @@ function chooseLineupsSource(db, matchId, homeTeamId, awayTeamId) {
   return best ? best.source : null;
 }
 
+// The source row whose score a match shows: the highest-priority source with both sides scored, or none.
+function scoredSource(rows) {
+  return byPriority(SCORE_PRIORITY, rows).find(row => row.homeScore !== null && row.awayScore !== null) || null;
+}
+
 function recomputeMatch(db, matchId, {resultObservedAt = null} = {}) {
   const match = db.prepare('SELECT home_team_id AS home, away_team_id AS away, result_observed_at AS resultObservedAt FROM football_matches WHERE id = ?').get(matchId);
   if (!match) throw new Error(`no football match ${matchId}`);
@@ -86,7 +91,7 @@ function recomputeMatch(db, matchId, {resultObservedAt = null} = {}) {
       home_score AS homeScore, away_score AS awayScore, status FROM football_source_matches WHERE match_id = ?`).all(matchId));
   if (!sources.length) throw new Error(`football match ${matchId} has no source match`);
   const primary = sources[0];
-  const scored = sources.find(row => row.homeScore !== null && row.awayScore !== null);
+  const scored = scoredSource(sources);
   const kickoff = sources.find(row => normalizeKickoff(row.kickoffTime));
   const withLines = new Set(db.prepare('SELECT DISTINCT source FROM football_player_lines WHERE match_id = ?').all(matchId).map(row => row.source));
   const linesSource = LINES_PRIORITY.find(source => withLines.has(source)) ?? [...withLines].sort()[0] ?? null;
@@ -229,6 +234,7 @@ function seasonMatchCounts(db, seasonId) {
 }
 
 module.exports = {
+  scoredSource,
   LINES_PRIORITY,
   LINEUPS_PRIORITY,
   SCORE_PRIORITY,

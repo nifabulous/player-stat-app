@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {DUPLICATE_CLUB_MERGES, planTeamMerges, applyTeamMergesAtomically} = require('../server/football-team-merge');
+const {DUPLICATE_CLUB_MERGES, SOURCE_SCORE_CORRECTIONS, planTeamMerges, applyTeamMergesAtomically} = require('../server/football-team-merge');
 
 const MERGES = [{keep: 'Alpha Club', drop: 'Alpha', country: 'Testland', dropCountry: 'Testland'}];
 const ROUNDS = 16;
@@ -67,6 +67,13 @@ test('every listed club pair names two different teams and none is listed twice'
       assert.ok(!names.has(name), `${name} is listed twice`);
       names.add(name);
     }
+  }
+});
+
+test('every listed score correction changes a score and says why', () => {
+  for (const correction of SOURCE_SCORE_CORRECTIONS) {
+    assert.notDeepEqual(correction.from, correction.to);
+    assert.ok(correction.source && correction.sourceMatchId && correction.reason.length > 20);
   }
 });
 
@@ -134,6 +141,51 @@ test('a pair whose matches do not twin up is blocked and nothing is changed', ()
   assert.throws(() => applyTeamMergesAtomically(db, MERGES), /nothing was changed/);
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 1);
   assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), ROUNDS * 4);
+  db.close();
+});
+
+test('a reviewed score correction lets a blocked pair merge, and the dry run already shows it', () => {
+  const db = openDb(':memory:');
+  seed(db, {scoreMismatch: true});
+  // Every Flashscore copy carries one goal too many for the home side; correct each from its stored score.
+  const corrections = db.prepare("SELECT source_match_id AS id, home_score AS home, away_score AS away FROM football_source_matches WHERE source = 'flashscore'")
+    .all().map(row => ({source: 'flashscore', sourceMatchId: row.id, from: [row.home, row.away], to: [row.home - 1, row.away], reason: 'test'}));
+  assert.equal(planTeamMerges(db, MERGES, {corrections: []})[0].status, 'blocked');
+  assert.equal(planTeamMerges(db, MERGES, {corrections})[0].status, 'ready');
+  // Planning reads only: nothing has been corrected yet.
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_source_matches WHERE source = 'flashscore' AND source_match_id = 'fs-0-0' AND home_score = 1"), 1);
+  const result = applyTeamMergesAtomically(db, MERGES, {corrections});
+  assert.equal(result.scoreCorrections.length, ROUNDS * 2);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 0);
+  db.close();
+});
+
+test('a correction whose stored score has changed is not applied, and a blocked merge rolls corrections back', () => {
+  const db = openDb(':memory:');
+  seed(db, {scoreMismatch: true});
+  const one = [{source: 'flashscore', sourceMatchId: 'fs-0-0', from: [1, 0], to: [0, 0], reason: 'test'}];
+  const stale = [{source: 'flashscore', sourceMatchId: 'fs-0-0', from: [7, 7], to: [0, 0], reason: 'test'}];
+  assert.equal(planTeamMerges(db, MERGES, {corrections: stale})[0].status, 'blocked');
+  // One correction is not enough to unblock the pair, so the merge fails and the correction is rolled back with it.
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES, {corrections: one}), /nothing was changed/);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_source_matches WHERE source_match_id = 'fs-0-0' AND home_score = 1"), 1);
+  db.close();
+});
+
+test('a correction to a source that does not decide the shown score changes nothing in the dry run or the apply', () => {
+  const db = openDb(':memory:');
+  seed(db, {scoreMismatch: true});
+  // Each Flashscore copy also gets a higher-priority FBref row with the same wrong score; correcting only the
+  // Flashscore rows leaves the shown score with FBref, so the pair stays blocked in both the plan and the apply.
+  const rows = db.prepare("SELECT source_match_id AS id, match_id AS matchId, match_date AS date, home_score AS home, away_score AS away FROM football_source_matches WHERE source = 'flashscore'").all();
+  for (const row of rows) {
+    db.prepare(`INSERT INTO football_source_matches (source, source_match_id, match_id, season_id, season_label, match_date,
+        home_source_team_id, away_source_team_id, home_source_team_name, away_source_team_name, home_score, away_score, status)
+      VALUES ('fbref', ?, ?, 1000001, '2026/27', ?, 'x', 'y', 'X', 'Y', ?, ?, 'finished')`).run(`fbx-${row.id}`, row.matchId, row.date, row.home, row.away);
+  }
+  const corrections = rows.map(row => ({source: 'flashscore', sourceMatchId: row.id, from: [row.home, row.away], to: [row.home - 1, row.away], reason: 'test'}));
+  assert.equal(planTeamMerges(db, MERGES, {corrections})[0].status, 'blocked');
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES, {corrections}), /nothing was changed/);
   db.close();
 });
 
@@ -212,6 +264,9 @@ test('a surviving club with no country takes the duplicate club country', () => 
   assert.equal(planTeamMerges(db, merges)[0].status, 'ready');
   applyTeamMergesAtomically(db, merges);
   assert.equal(db.prepare("SELECT country FROM football_teams WHERE id = 'ft_keep'").get().country, 'Testland');
+  // Afterwards the survivor carries that country, and the pair reads as already merged, not missing.
+  assert.equal(planTeamMerges(db, merges)[0].status, 'already-merged');
+  assert.doesNotThrow(() => applyTeamMergesAtomically(db, merges));
   db.close();
 });
 

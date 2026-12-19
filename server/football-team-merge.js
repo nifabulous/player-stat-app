@@ -9,15 +9,15 @@
 //
 // plan* only reads. apply* writes and must run against a backed-up database.
 
-const {recomputeMatch, mergeCanonicalMatches, moveDependentRows} = require('./football-match-linking');
+const {recomputeMatch, mergeCanonicalMatches, moveDependentRows, scoredSource} = require('./football-match-linking');
 
 // keep is the surviving club. A name plus a country (null when the club has none) must identify exactly one team.
 // The first fifteen were found by name, the rest by a name-free scan of match twins. The survivor has more source
 // identities, then the fuller name; Leeds and Willem II keep the short name (equal identities, equal or more matches).
 // The choice only decides which name is displayed. A survivor with no country takes the duplicate's.
-// Held, not listed: Feyenoord and Feyenoord Rotterdam. They are one club (208 twinned matches), but the two copies of the
-// 2023/24 Europa League playoff second leg against Roma disagree on the score (1-1 and 5-3), so the pair fails the
-// evidence check until that score is reconciled.
+// Feyenoord and Feyenoord Rotterdam (208 twinned matches) were held until the Transfermarkt copy of the 2023/24 Europa
+// League playoff second leg against Roma, stored as 5-3 with the penalty shootout added, was corrected to the 1-1 the
+// other sources give (Roma won 4-2 on penalties).
 const club = (keep, drop, country, dropCountry = country) => ({keep, drop, country, dropCountry});
 const DUPLICATE_CLUB_MERGES = [
   club('Mainz 05', 'Mainz', 'Germany'),
@@ -49,7 +49,55 @@ const DUPLICATE_CLUB_MERGES = [
   club('Sturm Graz', 'Sturm Graz (Aut)', null),
   club('Red Bull Salzburg', 'Salzburg', null, 'Austria'),
   club('Rapid Wien', 'SK Rapid', null, 'Austria'),
+  club('Feyenoord', 'Feyenoord Rotterdam', null, 'Netherlands'),
 ];
+
+// Reviewed corrections of one source's stored score, never inferred. Each applies only while the source row still holds
+// the stored `from` score, inside the merge transaction, and the planner reads it the same way, so a dry run shows what
+// --apply will do. A later re-import of that source can restore the old score on its own row; once merged, the
+// survivor's higher-priority source decides the displayed score.
+const SOURCE_SCORE_CORRECTIONS = [
+  {source: 'transfermarkt', sourceMatchId: 'tm-4243718', from: [5, 3], to: [1, 1],
+    reason: 'Roma v Feyenoord, Europa League playoff second leg, 22 Feb 2024: 1-1 after extra time (FBref, player goal '
+      + 'lines, Wikipedia); 5-3 adds the 4-2 penalty shootout'},
+];
+
+// Corrections still waiting to be applied, with the match each one changes.
+function pendingCorrections(db, corrections) {
+  const find = db.prepare(`SELECT match_id AS matchId FROM football_source_matches
+    WHERE source = ? AND source_match_id = ? AND home_score = ? AND away_score = ?`);
+  return corrections.map(correction => ({...correction, matchId: find.get(correction.source, correction.sourceMatchId,
+    ...correction.from)?.matchId})).filter(correction => correction.matchId);
+}
+
+function applySourceScoreCorrections(db, corrections = SOURCE_SCORE_CORRECTIONS) {
+  const update = db.prepare(`UPDATE football_source_matches SET home_score = ?, away_score = ?
+    WHERE source = ? AND source_match_id = ? AND home_score = ? AND away_score = ?`);
+  const applied = [];
+  for (const correction of pendingCorrections(db, corrections)) {
+    update.run(...correction.to, correction.source, correction.sourceMatchId, ...correction.from);
+    recomputeMatch(db, correction.matchId);
+    applied.push({source: correction.source, sourceMatchId: correction.sourceMatchId, matchId: correction.matchId,
+      from: correction.from, to: correction.to});
+  }
+  return applied;
+}
+
+// The score each match will show once pending corrections are applied, chosen from its source rows the same way
+// recomputeMatch chooses (scoredSource), so a dry run and --apply agree. Read-only: used by the planner.
+function correctedScores(db, corrections) {
+  const scores = new Map();
+  const sourcesOf = db.prepare(`SELECT source, source_match_id AS sourceMatchId, home_score AS homeScore, away_score AS awayScore
+    FROM football_source_matches WHERE match_id = ?`);
+  for (const correction of pendingCorrections(db, corrections)) {
+    const rows = (scores.get(correction.matchId)?.rows || sourcesOf.all(correction.matchId)).map(row => (
+      row.source === correction.source && row.sourceMatchId === correction.sourceMatchId
+        ? {...row, homeScore: correction.to[0], awayScore: correction.to[1]} : row));
+    const shown = scoredSource(rows);
+    scores.set(correction.matchId, {rows, homeScore: shown ? shown.homeScore : null, awayScore: shown ? shown.awayScore : null});
+  }
+  return new Map([...scores].map(([matchId, {homeScore, awayScore}]) => [matchId, {homeScore, awayScore}]));
+}
 
 // Evidence thresholds. A season counts when both clubs have finished matches in it. The smaller club's finished
 // matches must be at least this share twinned, and the pair needs this many twinned matches overall.
@@ -60,6 +108,13 @@ function resolveTeam(db, name, country) {
   const rows = db.prepare('SELECT id, name, country FROM football_teams WHERE name = ? AND country IS ?').all(name, country);
   if (rows.length > 1) throw new Error(`club "${name}" (${country}) is ambiguous: ${rows.length} teams`);
   return rows[0] || null;
+}
+
+// The surviving club. One that had no country takes the duplicate's when merged, so after the merge it is found under
+// that country instead, and the pair reads as already merged rather than missing.
+function resolveSurvivor(db, merge) {
+  return resolveTeam(db, merge.keep, merge.country)
+    || (merge.dropCountry !== merge.country ? resolveTeam(db, merge.keep, merge.dropCountry) : null);
 }
 
 const DAY_MS = 864e5;
@@ -84,9 +139,10 @@ function scoresCompatible(d, k) {
 // several candidates, or a candidate claimed by several matches, is ambiguous. The opponents must be the same club,
 // or two copies of one club that this same list merges: it is never paired and blocks the
 // merge. Only these validated cross-club pairs are ever merged, so two nearby matches of one club are never collapsed.
-function pairTwins(db, keepId, dropId, canonical = (id) => id) {
+function pairTwins(db, keepId, dropId, canonical = (id) => id, corrected = new Map()) {
   const load = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home, away_team_id AS away,
-      home_score AS homeScore, away_score AS awayScore FROM football_matches WHERE home_team_id = ? OR away_team_id = ?`).all(teamId, teamId);
+      home_score AS homeScore, away_score AS awayScore FROM football_matches WHERE home_team_id = ? OR away_team_id = ?`).all(teamId, teamId)
+    .map(row => (corrected.has(row.id) ? {...row, ...corrected.get(row.id)} : row));
   const opponent = (row, teamId) => (row.home === teamId ? row.away : row.home);
   const keepRows = load(keepId);
   const candidatesOf = new Map();
@@ -110,8 +166,8 @@ function pairTwins(db, keepId, dropId, canonical = (id) => id) {
   return {pairs, ambiguous, dropRows, keepRows};
 }
 
-function seasonTwinStats(db, keepId, dropId, canonical) {
-  const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId, canonical);
+function seasonTwinStats(db, keepId, dropId, canonical, corrected) {
+  const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId, canonical, corrected);
   const finished = rows => rows.filter(row => scoreState(row) === 'scored');
   const countBySeason = rows => finished(rows).reduce((map, row) => map.set(row.seasonId, (map.get(row.seasonId) || 0) + 1), new Map());
   const dropCounts = countBySeason(dropRows);
@@ -145,26 +201,27 @@ function countRows(db, teamId) {
 function canonicalClubs(db, merges) {
   const survivorOf = new Map();
   for (const merge of merges) {
-    const keep = resolveTeam(db, merge.keep, merge.country);
+    const keep = resolveSurvivor(db, merge);
     const drop = resolveTeam(db, merge.drop, merge.dropCountry);
     if (keep && drop) survivorOf.set(drop.id, keep.id);
   }
   return (id) => survivorOf.get(id) || id;
 }
 
-function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
+function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES, {corrections = SOURCE_SCORE_CORRECTIONS} = {}) {
   const canonical = canonicalClubs(db, merges);
+  const corrected = correctedScores(db, corrections);
   return merges.map(merge => {
-    const keep = resolveTeam(db, merge.keep, merge.country);
+    const keep = resolveSurvivor(db, merge);
     const drop = resolveTeam(db, merge.drop, merge.dropCountry);
     if (!keep && !drop) return {...merge, status: 'missing', problems: ['neither club exists']};
     if (!drop) return {...merge, status: 'already-merged', problems: []};
     if (!keep) return {...merge, status: 'blocked', problems: [`surviving club "${merge.keep}" does not exist`]};
     const problems = [];
-    const seasons = seasonTwinStats(db, keep.id, drop.id, canonical);
+    const seasons = seasonTwinStats(db, keep.id, drop.id, canonical, corrected);
     const twins = seasons.reduce((sum, season) => sum + season.twins, 0);
     if (twins < MIN_TWINS) problems.push(`only ${twins} twinned matches, need ${MIN_TWINS}`);
-    const ambiguous = pairTwins(db, keep.id, drop.id, canonical).ambiguous.length;
+    const ambiguous = pairTwins(db, keep.id, drop.id, canonical, corrected).ambiguous.length;
     if (ambiguous) problems.push(`${ambiguous} matches have several possible twins`);
     for (const season of seasons) {
       const smaller = Math.min(season.dropMatches, season.keepMatches);
@@ -261,10 +318,12 @@ function assertNoNewDuplicates(before, after) {
 
 // All or nothing. A pair that fails its evidence check, a score disagreement or a unique-key collision rolls the
 // whole run back so a run never leaves some clubs merged and others half done.
-function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES) {
+function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES, {corrections = SOURCE_SCORE_CORRECTIONS} = {}) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    const plans = planTeamMerges(db, merges);
+    // Score corrections go in the same transaction, so a blocked merge leaves them unapplied too.
+    const scoreCorrections = applySourceScoreCorrections(db, corrections);
+    const plans = planTeamMerges(db, merges, {corrections});
     const blocked = plans.filter(plan => plan.status === 'blocked' || plan.status === 'missing');
     if (blocked.length) throw new Error(`nothing was changed; ${blocked.length} merges are blocked, first: ${blocked[0].drop} into ${blocked[0].keep}: ${blocked[0].problems.join('; ')}`);
     const duplicatesBefore = duplicateMatchGroups(db);
@@ -278,11 +337,12 @@ function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES) {
       if (left) throw new Error(`nothing was changed; ${plan.drop} still has ${left} matches`);
     }
     db.exec('COMMIT');
-    return {merged: results, skipped: plans.filter(plan => plan.status === 'already-merged').map(plan => plan.drop)};
+    return {merged: results, skipped: plans.filter(plan => plan.status === 'already-merged').map(plan => plan.drop), scoreCorrections};
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
 }
 
-module.exports = {DUPLICATE_CLUB_MERGES, pairTwins, planTeamMerges, applyTeamMergesAtomically, MIN_TWINS, MIN_TWIN_SHARE};
+module.exports = {DUPLICATE_CLUB_MERGES, SOURCE_SCORE_CORRECTIONS, pairTwins, planTeamMerges, applyTeamMergesAtomically,
+  applySourceScoreCorrections, MIN_TWINS, MIN_TWIN_SHARE};
