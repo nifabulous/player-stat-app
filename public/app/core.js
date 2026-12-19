@@ -484,10 +484,12 @@ const state = {
   aiStrategyAbortController:null,
   aiAnalystRequestToken:0,
   aiAnalystAbortController:null,
+  scopeRequestToken:0,
 };
 
 window.PSLSetCompetitionScope = async (competition, season) => {
   const previous = {competition: state.competition, season: state.season};
+  const requestToken = ++state.scopeRequestToken;
   state.competition = competition || null;
   state.season = season || null;
   try {
@@ -497,17 +499,21 @@ window.PSLSetCompetitionScope = async (competition, season) => {
     const response = await fetch(`/api/dataset?${params}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (requestToken !== state.scopeRequestToken) return false;
     LIVE_SOURCE[state.sport] = body;
     applySportData(state.sport, body);
     state.dataset[state.sport] = 'live';
     resetSportView(state.sport);
     renderFooter(); renderControls(); renderAll({syncUrl:false});
     if (typeof syncViewUrl === 'function') syncViewUrl();
+    return true;
   } catch (error) {
+    if (requestToken !== state.scopeRequestToken) return false;
     state.competition = previous.competition;
     state.season = previous.season;
     $('#datasetMeta').textContent = `Could not load scope: ${error.message}`;
     if (typeof syncViewUrl === 'function') syncViewUrl();
+    return false;
   }
 };
 

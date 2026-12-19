@@ -41,14 +41,21 @@
     competition.title = state.error || '';
   }
 
-  function syncUrl(){
+  async function syncUrl(){
     const url = new URL(root.location.href);
     if (state.competition) url.searchParams.set('competition', state.competition);
     else url.searchParams.delete('competition');
     if (state.season) url.searchParams.set('season', state.season);
     else url.searchParams.delete('season');
-    if (typeof root.PSLSetCompetitionScope === 'function') root.PSLSetCompetitionScope(state.competition, state.season);
-    else root.history.replaceState(root.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    if (typeof root.PSLSetCompetitionScope === 'function') {
+      const applied = await root.PSLSetCompetitionScope(state.competition, state.season);
+      if (applied === false) {
+        const restored = urlScope();
+        state.competition = restored.competition;
+        state.season = restored.season;
+        render();
+      }
+    } else root.history.replaceState(root.history.state, '', `${url.pathname}${url.search}${url.hash}`);
     root.dispatchEvent(new CustomEvent('psl:scopechange', {detail: {sport: state.sport, competition: state.competition, season: state.season}}));
   }
 
@@ -72,9 +79,8 @@
     } finally {
       state.loading = false;
       render();
-      if (((previousSport && previousSport !== sport) || (!previousSport && (requested.competition || requested.season)))
-        && (state.competition || state.season) && typeof root.PSLSetCompetitionScope === 'function') {
-        void root.PSLSetCompetitionScope(state.competition, state.season);
+      if ((!previousSport || previousSport !== sport) && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+        void syncUrl();
       }
     }
   }
@@ -84,11 +90,11 @@
       state.competition = event.target.value || null;
       state.season = null;
       render();
-      syncUrl();
+      void syncUrl();
     });
     $('#seasonPicker')?.addEventListener('change', event => {
       state.season = event.target.value || null;
-      syncUrl();
+      void syncUrl();
     });
     root.document.querySelectorAll('[data-sport]').forEach(button => button.addEventListener('click', () => void load(button.dataset.sport)));
   }
