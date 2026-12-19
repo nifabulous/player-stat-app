@@ -10,6 +10,7 @@ function stamp(value) {
 
 function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'global', season = '2026/27', scheduledFor, now = new Date().toISOString(), staleAfterMs = 30 * 60 * 1000, dedupeWindowMs = 0} = {}) {
   if (!jobKey) throw new Error('jobKey is required');
+  if (!Number.isFinite(Number(staleAfterMs)) || Number(staleAfterMs) < 0) throw new Error('staleAfterMs must be non-negative');
   const startedAt = stamp(now);
   const dueAt = stamp(scheduledFor || now);
   db.exec('BEGIN IMMEDIATE');
@@ -17,9 +18,14 @@ function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'gl
     const existing = db.prepare(`SELECT id, status, started_at AS startedAt, completed_at AS completedAt, result_json AS resultJson, error_message AS errorMessage
       FROM automation_runs WHERE job_key = ? AND sport = ? AND competition = ? AND season = ? AND scheduled_for = ?`)
       .get(jobKey, sport, competition, season, dueAt);
-    const recent = dedupeWindowMs > 0 ? db.prepare(`SELECT id, status, started_at AS startedAt, scheduled_for AS scheduledFor
+    const recent = db.prepare(`SELECT id, status, started_at AS startedAt, scheduled_for AS scheduledFor
       FROM automation_runs WHERE job_key = ? AND sport = ? AND competition = ? AND season = ? ORDER BY started_at DESC LIMIT 1`)
-      .get(jobKey, sport, competition, season) : null;
+      .get(jobKey, sport, competition, season);
+    const recentAgeMs = recent?.startedAt ? Date.parse(startedAt) - Date.parse(recent.startedAt) : Infinity;
+    if (!existing && recent?.status === 'running' && recentAgeMs < Number(staleAfterMs)) {
+      db.exec('COMMIT');
+      return {claimed: false, reason: 'in-progress', run: recent};
+    }
     if (!existing && recent && recent.scheduledFor !== dueAt && Date.parse(startedAt) - Date.parse(recent.startedAt) >= 0
       && Date.parse(startedAt) - Date.parse(recent.startedAt) < dedupeWindowMs) {
       db.exec('COMMIT');
@@ -30,7 +36,7 @@ function claimAutomationRun(db, {jobKey, sport = 'basketball', competition = 'gl
       db.exec('COMMIT');
       return {claimed: false, reason: 'already-succeeded', run: existing};
     }
-    if (existing && existing.status === 'running' && ageMs >= 0 && ageMs < staleAfterMs) {
+    if (existing && existing.status === 'running' && ageMs < staleAfterMs) {
       db.exec('COMMIT');
       return {claimed: false, reason: 'in-progress', run: existing};
     }

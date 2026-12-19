@@ -25,6 +25,16 @@ test('stale attempts cannot complete over a reclaimed run', () => {
   db.close();
 });
 
+test('a backward clock does not reclaim an active run', () => {
+  const db = openDb(':memory:');
+  const first = claimAutomationRun(db, {jobKey: 'clock', now: '2026-12-19T08:00:00Z', scheduledFor: '2026-12-19T08:00:00Z'});
+  const second = claimAutomationRun(db, {jobKey: 'clock', now: '2026-12-19T07:59:00Z', scheduledFor: '2026-12-19T08:01:00Z'});
+  assert.equal(second.claimed, false);
+  assert.equal(second.reason, 'in-progress');
+  assert.equal(second.run.id, first.runId);
+  db.close();
+});
+
 test('scheduler records successful and failed job outcomes', async () => {
   const db = openDb(':memory:');
   const scheduler = createAutomationScheduler({db, now: () => '2026-12-19T08:00:00Z', jobs: [
