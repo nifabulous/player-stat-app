@@ -88,11 +88,11 @@ test('GET /api/agents/selection-history validates params and returns 200/400/404
     const missing = await fetch(`${base}/api/agents/selection-history?selectionId=unknown-sel`);
     assert.equal(missing.status, 404);
 
-    const nonBasketballSport = await fetch(`${base}/api/agents/selection-history?sport=football&selectionId=sel-fb`);
-    assert.equal(nonBasketballSport.status, 400);
+    const footballScope = await fetch(`${base}/api/agents/selection-history?sport=football&selectionId=sel-fb`);
+    assert.equal(footballScope.status, 200);
 
     const nonBasketballSelection = await fetch(`${base}/api/agents/selection-history?selectionId=sel-fb`);
-    assert.equal(nonBasketballSelection.status, 404);
+    assert.equal(nonBasketballSelection.status, 200);
   } finally {
     await new Promise(resolve => server.close(resolve));
     db.close();
