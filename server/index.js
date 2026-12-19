@@ -40,7 +40,7 @@ const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css']);
-const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
+const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js', 'basketball/workload-card.js', 'basketball/competition-profile.js', 'basketball/rotation-predictions.js', 'basketball/index.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const STABLE_READ_CACHE = 'private, max-age=300, stale-while-revalidate=600';
