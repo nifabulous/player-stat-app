@@ -277,7 +277,7 @@ async function setDataset(id, {historyMode = 'push'} = {}){
     const raw = id === 'live' ? LIVE_SOURCE[s] : id === 'scope' ? state.scopedDataset[s]?.data : await loadHistoryDataset(Number(id.slice('history:'.length)));
     applySportData(s, raw);
     state.dataset[s] = id;
-    if (id === 'live') { state.scopedDataset[s] = null; state.competition = null; state.season = null; }
+    if (id === 'live' || id.startsWith('history:')) { state.scopedDataset[s] = null; state.competition = null; state.season = null; }
     resetSportView(s);
     renderFooter();
     renderControls();
