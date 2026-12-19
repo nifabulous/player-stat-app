@@ -30,6 +30,12 @@
     <label class="dataset-picker">Dataset
       <select id="dataset" class="field" aria-label="Dataset" disabled><option>Loading datasets…</option></select>
     </label>
+    <label class="competition-picker">Competition
+      <select id="competitionPicker" class="field" aria-label="Competition" disabled><option>Loading competitions…</option></select>
+    </label>
+    <label class="season-picker">Season
+      <select id="seasonPicker" class="field" aria-label="Season" disabled><option>Loading seasons…</option></select>
+    </label>
     <span id="datasetMeta" class="dataset-meta"></span>
     <label class="switch"><input type="checkbox" id="adv"> Advanced metrics</label>
     <button type="button" class="btn theme-toggle" id="themeToggle" aria-pressed="false">Dark mode</button>
@@ -265,6 +271,7 @@
 <script src="/motion-adapter.js" defer></script>
 <script src="/interaction-scheduler.js" defer></script>
 <script src="/app/core.js" defer></script>
+<script src="/app/competition-manager.js" defer></script>
 <script src="/app/prediction-ticket.js" defer></script>
 <script src="/app/views.js" defer></script>
 <script src="/app/module-loader.js" defer></script>

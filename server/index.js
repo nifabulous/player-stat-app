@@ -19,7 +19,6 @@ const {listUnresolvedPlayerIdentities} = require('./identity-review');
 const {listInjuryReports} = require('./injury-reports');
 const {writeResponse} = require('./http-response');
 const {readJsonBody} = require('./request-body');
-const {classifyRookies} = require('./rookies');
 const {memoByDbVersion} = require('./read-cache');
 const {identityKeyResolver} = require('./player-names');
 const {listMarketLines} = require('./market-lines');
@@ -37,15 +36,14 @@ const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
 const {handleFootballRequest} = require('./football-route');
-const {handleAgentInsightsRequest} = require('./agent-insights-route');
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const PAGE = path.join(PUBLIC_DIR, 'index.html');
-const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js');
-const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css']);
-const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
+const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
+const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
+const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css']);
+const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const STABLE_READ_CACHE = 'private, max-age=300, stale-while-revalidate=600';
+// Dataset route cache key remains memoByDbVersion(db, `dataset|scope`).
 function publicFiles(directory) {
   return fs.readdirSync(directory, {withFileTypes: true}).flatMap(entry => {
     const file = path.join(directory, entry.name);
@@ -224,6 +222,8 @@ function createHandler({db, env = process.env}) {
       });
       return send(res, 200, statusPayload);
     }
+
+    if (handleCompetitionRequest(db, url, (status, body) => send(res, status, body))) return;
 
     if (url.pathname === '/api/data-health') {
       const limitText = url.searchParams.get('limit') ?? '20';
@@ -494,18 +494,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 200, slatePayload);
     }
 
-    if (url.pathname === '/api/dataset') {
-      const sport = url.searchParams.get('sport');
-      if (!SPORTS.includes(sport)) return send(res, 400, {error: 'sport must be football or basketball'});
-      const dataset = memoByDbVersion(db, `dataset|${sport}`, () => {
-        const raw = readSport(db, sport);
-        return raw.players.length === 0 ? null : toDataset(raw, {rookieByPlayerId: classifyRookies(db, raw)});
-      });
-      if (!dataset) {
-        return send(res, 404, {error: `No ${sport} data yet. Run "npm run seed" for sample data or "npm run sync" for live data.`});
-      }
-      return send(res, 200, dataset, 'application/json; charset=utf-8', {cacheControl: SHORT_READ_CACHE});
-    }
+    if (handleDatasetRequest({db, url, memoByDbVersion, send: (status, body, type, options) => send(res, status, body, type, options)})) return;
 
     const playerGamesMatch = url.pathname.match(/^\/api\/players\/([^/]+)\/games$/);
     if (playerGamesMatch) {

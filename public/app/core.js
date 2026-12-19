@@ -1,5 +1,4 @@
 "use strict";
-
 const INTERACTIONS = window.PSLInteractions;
 const MOTION = window.PSLMotion;
 const safeRate = window.PlayerViews?.safeRate || ((numerator, denominator, multiplier = 1) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? numerator / denominator * multiplier : null);
@@ -396,7 +395,9 @@ function mkTeam(sport, t){
 
 const state = {
   sport:'football', view:'players',
+  competition:null, season:null,
   dataset:{football:'live', basketball:'live'},
+  scopedDataset:{football:null, basketball:null},
   q:'', pos:'ALL', team:'ALL', minMin:0,
   grp:'overview', sort:{key:'g', dir:-1}, adv:false,
   pool:'all', selected:'fb-0', compare:['fb-0','fb-18'],
@@ -483,6 +484,35 @@ const state = {
   aiStrategyAbortController:null,
   aiAnalystRequestToken:0,
   aiAnalystAbortController:null,
+  scopeRequestToken:0,
+};
+
+window.PSLSetCompetitionScope = async (competition, season) => {
+  const previous = {competition: state.competition, season: state.season};
+  const requestToken = ++state.scopeRequestToken;
+  const requestedSport = state.sport;
+  state.competition = competition || null;
+  state.season = season || null;
+  try {
+    const params = new URLSearchParams({sport: state.sport}); if (state.competition) params.set('competition', state.competition); if (state.season) params.set('season', state.season);
+    const response = await fetch(`/api/dataset?${params}`);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    if (requestToken !== state.scopeRequestToken || requestedSport !== state.sport) return false;
+    state.scopedDataset[requestedSport] = {competition: state.competition, season: state.season, source: body.source, data: body};
+    applySportData(requestedSport, body);
+    state.dataset[requestedSport] = 'scope';
+    resetSportView(requestedSport);
+    renderFooter(); renderControls(); renderAll({syncUrl:false});
+    if (typeof syncViewUrl === 'function') syncViewUrl();
+    return true;
+  } catch (error) {
+    if (requestToken !== state.scopeRequestToken) return false;
+    state.competition = previous.competition; state.season = previous.season;
+    $('#datasetMeta').textContent = `Could not load scope: ${error.message}`;
+    if (typeof syncViewUrl === 'function') syncViewUrl();
+    return false;
+  }
 };
 
 const URL_STATE_API = window.PlayerStatViewState;
@@ -580,11 +610,13 @@ const cell = (p, m) => m.roles.includes(p.pos) ? m.fmt(p.val[m.key]) : 'n/a';
 
 function datasetOptions(s){
   const live = LIVE_SOURCE[s];
+  const scoped = state.scopedDataset?.[s];
+  const scopedOption = scoped ? [{id:'scope', label:`Scoped, ${scoped.competition || 'competition'}${scoped.season ? `, ${scoped.season}` : ''}`}] : [];
   const history = HISTORY.filter(d => d.sport === s).map(d => ({
     id: `history:${d.id}`,
     label: `Historical, ${d.competition ? `${d.competition}, ` : ''}${d.season}`,
   }));
-  return [{id:'live', label:`Live, ${live.source}, ${live.season}`}, ...history];
+  return [...scopedOption, {id:'live', label:`Live, ${live.source}, ${live.season}`}, ...history];
 }
 
 function renderDatasetPicker(){
