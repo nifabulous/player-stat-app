@@ -160,7 +160,7 @@ function buildDailyBriefing(db, {
 
   const insights = getAgentInsights(db, {sport, season, limit: 50});
   const effectiveness = getAgentEffectiveness(db, {sport, season});
-  const postgame = getPostGameIntelligence(db, {sport, season, limit: 100});
+  const postgame = sport === 'basketball' ? getPostGameIntelligence(db, {sport, season, limit: 100}) : {summary: {}};
   const strategy = sport === 'basketball' ? getStrategyReport(db, {sport, season, minSample: safeMinSample}) : {opportunities: [], risks: [], calibrationAlerts: []};
   const modelImprovement = sport === 'basketball' ? getModelImprovementReport(db, {sport, season, minSample: safeMinSample}) : {proposals: [], weightedCalibrationError: null, brierScore: null};
   const ticketReport = sport === 'basketball' ? getTicketAnalysisReport(db, {sport, season, minEdge: safeMinEdge}) : {status: 'skipped', conflicts: [], summary: {}};
