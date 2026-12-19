@@ -104,7 +104,7 @@ const OPT_IN_COMPETITIONS = Object.freeze([
 // Opt-in competitions that have had a reviewed import into the live database, so the scheduled refresh keeps them
 // current. A competition joins this list only after its first import has been reviewed (team linking, held matches,
 // data completeness) and run live. The EFL Championship and 2. Bundesliga were imported on 2026-12-19.
-const SCHEDULED_OPT_IN_KEYS = Object.freeze(['efl-championship', '2-bundesliga', 'serie-b']);
+const SCHEDULED_OPT_IN_KEYS = Object.freeze(['efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2']);
 
 const DEFAULT_COMPETITION_KEYS = Object.freeze([
   ...[...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => config.key),
