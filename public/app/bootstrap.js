@@ -82,6 +82,9 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.sport = targetSport;
   state.competition = parsed.competition || null;
   state.season = parsed.season || null;
+  if ((parsed.competition || parsed.season) && window.PSLCompetitionManager?.load) {
+    await window.PSLCompetitionManager.load(targetSport, {applyScope: true});
+  }
   if (state.dataset[targetSport] !== requestedDataset) {
     const raw = requestedDataset === 'live'
       ? LIVE_SOURCE[targetSport]

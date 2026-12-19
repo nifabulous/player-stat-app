@@ -61,7 +61,7 @@
     root.dispatchEvent(new CustomEvent('psl:scopechange', {detail: {sport: state.sport, competition: state.competition, season: state.season}}));
   }
 
-  async function load(sport = activeSport()){
+  async function load(sport = activeSport(), {applyScope = false} = {}){
     const previousSport = state.sport;
     const requested = urlScope();
     const requestToken = ++state.catalogRequestToken;
@@ -85,7 +85,7 @@
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.loading = false;
       render();
-      if ((!previousSport || previousSport !== sport) && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+      if ((applyScope || !previousSport || previousSport !== sport) && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
         void syncUrl();
       }
     }
