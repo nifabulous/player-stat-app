@@ -52,18 +52,25 @@ test('registered competitions fit the schema and can be stored with a valid seas
   db.close();
 });
 
-test('the new Flashscore configs are opt-in: selectable by name but outside the scheduled defaults', () => {
-  assert.deepEqual([...flashscore.DEFAULT_COMPETITION_KEYS], PREVIOUS_DEFAULTS);
-  assert.deepEqual(refresh.DEFAULT_COMPETITIONS, PREVIOUS_DEFAULTS);
-  assert.deepEqual(importer.DEFAULT_COMPETITIONS, PREVIOUS_DEFAULTS);
+test('the new Flashscore configs are opt-in unless they have had a reviewed live import', () => {
+  // Competitions that have been imported live and reviewed, and so are scheduled. Add a key here only with that review.
+  const scheduled = ['efl-championship', '2-bundesliga'];
+  assert.deepEqual([...flashscore.SCHEDULED_OPT_IN_KEYS], scheduled);
+  const defaults = [...PREVIOUS_DEFAULTS, ...scheduled];
+  assert.deepEqual([...flashscore.DEFAULT_COMPETITION_KEYS], defaults);
+  assert.deepEqual(refresh.DEFAULT_COMPETITIONS, defaults);
+  assert.deepEqual(importer.DEFAULT_COMPETITIONS, defaults);
   assert.equal(flashscore.OPT_IN_COMPETITIONS.length, 25);
   for (const config of flashscore.OPT_IN_COMPETITIONS) {
     assert.ok(flashscore.COMPETITIONS[config.key], config.key);
     assert.ok(!PREVIOUS_DEFAULTS.includes(config.key), config.key);
   }
+  for (const key of scheduled) assert.ok(flashscore.OPT_IN_COMPETITIONS.some(config => config.key === key), key);
   assert.equal(new Set(Object.keys(flashscore.COMPETITIONS)).size, PREVIOUS_DEFAULTS.length + 25);
-  // A named run still works.
-  assert.doesNotThrow(() => refresh.parseArgs(['--competition', 'efl-championship']));
+  // The rest stay selectable by name only.
+  const unscheduled = flashscore.OPT_IN_COMPETITIONS.filter(config => !scheduled.includes(config.key));
+  assert.equal(unscheduled.length, 25 - scheduled.length);
+  assert.doesNotThrow(() => refresh.parseArgs(['--competition', unscheduled[0].key]));
 });
 
 test('each Flashscore config names a registered competition and a season it can import', () => {

@@ -80,8 +80,9 @@ the competition. It does not mean data was imported or verified.
 The football registry (`football-normalize.js`) now registers every target, and the 25 Flashscore configs that were
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
-cover exactly the 24 competitions they covered before. Each should get a reviewed first import, with team linking
-checked, before it is moved into the defaults. `server/import-transfermarkt.js` also keeps its previous scope.
+cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
+the EFL Championship and 2. Bundesliga). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship and 2. Bundesliga today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -127,6 +128,100 @@ What this supports and what it does not:
 - Domestic cups include lower-division clubs the database does not know, so a first import will hold matches until
   those teams are linked. That is the expected review step, not a defect.
 - football-data.co.uk codes for the new leagues have not been looked up. They must come from the provider.
+
+### EFL Championship first import review (2026-12-18)
+
+First reviewed import of a competition from `OPT_IN_COMPETITIONS`, run against a copy of the live database
+(`node server/import-flashscore-football.js --competition efl-championship`). **Not yet imported into the live
+database.**
+
+| Check | Result |
+|---|---|
+| Matches | 552 written (253 finished, 299 scheduled) = 24 teams x 23 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 24. 7 matched existing teams (Burnley, Norwich, Sheffield Utd, Southampton, Watford, West Ham, Wolves, all with Premier League history). 16 are new clubs. 1 would have been a duplicate (below) |
+| Player lines | 7,846 over 253 finished matches (about 31 per match, at least 12 per side, none under 11). Shots, passes, tackles, xG and cards populated for 100 percent of lines, ratings 92.5 percent, the same as the Premier League import from the same source. Maximum minutes 90 |
+| Team statistics | All 253 finished matches have shots, corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches and compared with ESPN's Championship standings: 23 of 24 teams match on played, points, goals for and against. Southampton matches on played and goals but is 4 points higher in ours; ESPN records a 4 point deduction for them, which a table built from results cannot show. An aggregate check, not match by match |
+| Nothing else changed | Matches outside the Championship are unchanged (49,776 before, 50,328 after, +552) |
+
+**Finding: West Brom was created as a second club.** The Flashscore team "West Brom" did not link to the existing
+"West Bromwich Albion" (FBref and Transfermarkt ids, 38 Premier League 2020/21 matches), because team linking works within
+one competition and season and the names differ. A heuristic search of the 17 teams the import created for near
+duplicates found only this one real case; the other hits were shared words ("West", "Utd", "City").
+
+**Fix.** `data/football-team-link-overrides.json` holds reviewed link decisions and `server/football-import.js` applies
+them on every import (`server/football-team-overrides.js` validates the file). An override applies only to teams in the
+import, is skipped and reported (`skippedTeamOverrides`) when its target club is not in that database or the source team
+is already linked to a different club, and never remaps a team that already has matches. With it, a second import on a
+fresh copy gives one West Bromwich Albion with 84 matches (38 Premier League plus 46 Championship) and 16 new teams.
+
+**For the live import.** `import-flashscore-football.js` opens the database with the migrating `openDb`, which would apply
+the pending platform migrations (030, 031) to the live file. Pass `--no-migrate`:
+
+```sh
+PSL_DB=data/app.db node server/import-flashscore-football.js --competition efl-championship --no-migrate
+```
+
+Take a backup first and run outside the 07:30 to 08:30 WAT import window. It makes about 800 requests (three per
+finished match, 253 today, plus the results pages) at the provider's default concurrency of 4. 
+
+**Live import (2026-12-19, 00:18 WAT).** Backed up first (3.3 GB, verified), then run with `--no-migrate`. Result matches
+the review exactly: matches 49,776 to 50,328 (+552), teams 954 to 970 (+16), players +529, lines +7,846; all 552 source
+matches attached, none held; one West Bromwich Albion with 84 matches linked through the reviewed override; matches
+per competition unchanged except the added `efl-championship`; schema version unchanged (31); `quick_check` and
+`foreign_key_check` clean. `efl-championship` is now in `SCHEDULED_OPT_IN_KEYS`, so the scheduled refresh keeps it
+current.
+
+### 2. Bundesliga first import review (2026-12-19)
+
+Run against a fresh copy of the live database (`--competition 2-bundesliga --no-migrate`), then imported live (below).
+
+| Check | Result |
+|---|---|
+| Matches | 306 written (137 finished, 169 scheduled) = 18 teams x 17 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 18. Nine linked to existing teams through their Flashscore ids (Bochum, Hertha Berlin, Heidenheim, Wolfsburg, Holstein Kiel, Darmstadt, Arminia Bielefeld, Greuther Furth, St. Pauli). Nine are new clubs (VfL Osnabruck, Kaiserslautern, Karlsruher SC, Magdeburg, Braunschweig, SG Dynamo Dresden, Nurnberg, Cottbus, Hannover). No duplicates of the nine: a name-token search and a direct search for each German spelling found no look-alike. The only hits were "SG" matching "Royale Union SG" |
+| Player lines | 4,262 over 137 finished matches (about 31 per match, none under 11 per side). Shots, passes, xG and cards populated for 100 percent of lines, ratings 90.8 percent. Maximum minutes 90 |
+| Team statistics | All 137 finished matches have corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches matches ESPN's 2. Bundesliga standings for 18 of 18 teams on played, goals for, goals against and points. An aggregate check, not match by match |
+| Overrides needed | None |
+
+**Live import (2026-12-19, 00:56 WAT).** Backed up first (3.4 GB, verified), then run with `--no-migrate`. Result matches
+the review exactly: matches 50,328 to 50,634 (+306), teams 970 to 979 (+9), players +394, lines +4,262; all 306 source
+matches attached, none held; matches per competition unchanged except the added `2-bundesliga`; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean. `2-bundesliga` is now in `SCHEDULED_OPT_IN_KEYS`.
+
+### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
+
+Not caused by this import and not fixed here. Team linking works within one competition and season, so a club that two
+sources name differently was created twice when the sources' seasons were imported separately. The duplicate-match
+audit earlier in F01 only looked for two matches with the same team ids, so it could not see this.
+
+A scan for matches in the same season, within a day, with the same score and with each side being the same or a
+similarly named club in the same country (a one-off script run on a copy of the live database, not committed) found about 1,560
+suspected duplicate match pairs in 15 clubs stored twice:
+
+| Competition | Seasons | Suspected duplicate pairs | Clubs stored twice |
+|---|---|---:|---|
+| Bundesliga | 2021/22 to 2025/26 | 412 | Mainz and Mainz 05; B. Monchengladbach and Monchengladbach; Hertha Berlin and Hertha BSC; Schalke and Schalke 04 |
+| Eredivisie | 2021/22 to 2025/26 | 629 | Ajax, Twente, Vitesse, Heracles, Waalwijk, Zwolle, Willem II (short names and full names) |
+| Premier League | 2021/22 to 2025/26 | 224 | Leeds and Leeds United; Leicester and Leicester City |
+| Serie A | 2021/22 to 2025/26 | 170 | Verona and Hellas Verona |
+| Ligue 1 | 2021/22, 2024/25 | 64 | St Etienne and Saint-Etienne |
+| UEFA Champions and Europa League | 2020/21 to 2025/26 | 60 | Ajax, Twente |
+
+Examples: the 2021/22 Bundesliga holds 432 matches instead of 306. Each pair is one real match stored as two
+canonical matches, one from Flashscore (score only, no player lines) and one from FBref. The scan also flagged 23 K
+League 1 and 1 J1 League pairs that are false positives from shared generic words ("Football Club", "Osaka",
+"Yokohama") and are not duplicates.
+
+Why it matters: anything that reads a season's matches counts these games twice for the affected clubs (team form,
+standings, forecasts, replay). In the Bundesliga sample checked (Mainz) the Flashscore copies have no player lines, so
+player history is not doubled there; the other leagues were not checked for that.
+
+Proposed fix, not done: a reviewed team merge. For each confirmed pair, move the duplicate club's matches, lines,
+lineups, team statistics, source ids and aliases onto the surviving entity, then merge the canonical matches that
+become identical (the existing `dedupeCanonicalMatches` does this for same-date, same-team pairs). It must use an
+explicit reviewed list, not the heuristic, and run with a backup like the earlier repair.
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
@@ -244,6 +339,8 @@ fixture being forecast or any match that kicked off after it.
 - `server/providers/flashscore-football.js` (25 opt-in competition configs, `DEFAULT_COMPETITION_KEYS`)
 - `server/refresh-flashscore-football.js`, `server/import-flashscore-football.js`, `server/import-transfermarkt.js` (defaults and scope unchanged)
 - `test/football-competition-registry.test.js` (new)
+- `server/football-team-overrides.js`, `data/football-team-link-overrides.json`, `test/football-team-overrides.test.js` (new; reviewed team link decisions)
+- `server/football-import.js` (applies persisted team overrides), `server/import-flashscore-football.js` (`--no-migrate`)
 - `test/football-integrity.test.js` (new)
 - `test/football-coverage-audit.test.js` (new)
 - `test/fixtures/flashscore-card-entries.json` (new, trimmed real payload)
@@ -268,7 +365,7 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 ## Next
 
-1. The F01 data repair was applied to the live database on 2026-12-18 (see the runbook above); no further repair is pending.
-2. F02: a reviewed first import per new competition (team linking, held matches), then move it into the scheduled defaults. Look up football-data.co.uk codes for the new leagues.
+1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) is not repaired.
+2. F01 finding 15: review and merge the clubs stored twice (above). F02: EFL Championship and 2. Bundesliga are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.

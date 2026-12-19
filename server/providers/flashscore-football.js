@@ -101,7 +101,15 @@ const OPT_IN_COMPETITIONS = Object.freeze([
   {key: 'copa-america', label: 'Copa America', season: '2024', path: '/football/south-america/copa-america/results/', countryId: 3, tournamentId: '02x8YFgF'}
 ]);
 
-const DEFAULT_COMPETITION_KEYS = Object.freeze([...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => config.key));
+// Opt-in competitions that have had a reviewed import into the live database, so the scheduled refresh keeps them
+// current. A competition joins this list only after its first import has been reviewed (team linking, held matches,
+// data completeness) and run live. The EFL Championship and 2. Bundesliga were imported on 2026-12-19.
+const SCHEDULED_OPT_IN_KEYS = Object.freeze(['efl-championship', '2-bundesliga']);
+
+const DEFAULT_COMPETITION_KEYS = Object.freeze([
+  ...[...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => config.key),
+  ...SCHEDULED_OPT_IN_KEYS,
+]);
 
 const COMPETITIONS = Object.freeze(Object.fromEntries(
   [...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS, ...OPT_IN_COMPETITIONS].map(config => [config.key, config]),
@@ -550,6 +558,7 @@ module.exports = {
   INTERNATIONAL_COMPETITIONS,
   TOP_DOMESTIC_COMPETITIONS,
   OPT_IN_COMPETITIONS,
+  SCHEDULED_OPT_IN_KEYS,
   DEFAULT_COMPETITION_KEYS,
   buildFlashscoreSeasonPath,
   FEED_HOST,
