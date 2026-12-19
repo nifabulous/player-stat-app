@@ -40,12 +40,15 @@ test('only the plain full-time markets are read from a real Stake event', () => 
   db.close();
 });
 
-test('a live or finished event is not stored as a pregame price', () => {
+test('a live, finished or already started event is not stored as a pregame price', () => {
   const db = serieA();
   for (const status of ['live', 'ended', 'suspended']) {
     const result = normalize(db, [{...EVENT, status}]);
     assert.deepEqual({matched: result.matched, rows: result.odds.length}, {matched: 0, rows: 0}, status);
   }
+  // A stale "upcoming" status after kickoff is not trusted either.
+  const late = normalizeStakeFootballMatches([EVENT], {db, competition: 'Serie A', season: '2026/27', capturedAt: '2026-12-18T19:46:00.000Z'});
+  assert.deepEqual({matched: late.matched, rows: late.odds.length}, {matched: 0, rows: 0});
   db.close();
 });
 
