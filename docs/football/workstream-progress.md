@@ -82,8 +82,8 @@ The football registry (`football-normalize.js`) now registers every target, and 
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
 cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-the EFL Championship, 2. Bundesliga, Serie B and La Liga 2). Each should get a reviewed first import, with team linking checked, before it is added
-to that list (EFL Championship, 2. Bundesliga, Serie B and La Liga 2 today). `server/import-transfermarkt.js` also keeps its previous scope.
+the EFL Championship, 2. Bundesliga, Serie B, La Liga 2 and Ligue 2). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship, 2. Bundesliga, Serie B, La Liga 2 and Ligue 2 today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -227,6 +227,25 @@ Run against a fresh copy of the live database (`--competition la-liga-2 --no-mig
 matches the review exactly: matches 47,533 to 47,995 (+462), teams 964 to 975 (+11), players +567, lines +6,262; all 462
 source matches attached, none held; matches per competition unchanged except the added `la-liga-2`; schema version
 unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. `la-liga-2` is now in `SCHEDULED_OPT_IN_KEYS`.
+
+### Ligue 2 first import review (2026-12-19)
+
+Run against a fresh copy of the live database (`--competition ligue-2 --no-migrate`), then imported live (below).
+
+| Check | Result |
+|---|---|
+| Matches | 306 written (135 finished, 171 scheduled) = 18 teams x 17 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 18. Twelve linked to existing teams through their Flashscore ids (Sochaux, Saint-Etienne, Dunkerque, Montpellier, Dijon, Metz, Guingamp, Nantes, Red Star, Reims, Clermont, Rodez). Six are new clubs (Grenoble, Nancy, Boulogne, Pau FC, Annecy, Laval). The near-duplicate search flagged only Pau FC against unrelated clubs sharing the word "FC"; none is a duplicate |
+| Player lines | 4,221 over 135 finished matches (about 31 per match, none under 11 per side). Shots, passes, xG and cards populated for 100 percent of lines, ratings 92.1 percent. Maximum minutes 90 |
+| Team statistics | All 135 finished matches have corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches matches ESPN's French Ligue 2 standings (`fra.2`) for 18 of 18 teams on played, goals for, goals against and points. An aggregate check, not match by match |
+| Overrides needed | None |
+
+**Live import (2026-12-19, 11:31 WAT).** Backed up first (3.5 GB, `quick_check` ok), then run with `--no-migrate`. Result
+matches the review exactly: matches 47,995 to 48,301 (+306), teams 975 to 981 (+6), players +430, lines +4,221; all 306
+source matches attached, none held; matches per competition unchanged except the added `ligue-2`; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. The name-free split-club scan after
+the import finds only the held Feyenoord pair. `ligue-2` is now in `SCHEDULED_OPT_IN_KEYS`.
 
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
