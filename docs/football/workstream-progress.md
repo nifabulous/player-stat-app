@@ -82,8 +82,8 @@ The football registry (`football-normalize.js`) now registers every target, and 
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
 (`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
 cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-the EFL Championship, 2. Bundesliga, Serie B, La Liga 2 and Ligue 2). Each should get a reviewed first import, with team linking checked, before it is added
-to that list (EFL Championship, 2. Bundesliga, Serie B, La Liga 2 and Ligue 2 today). `server/import-transfermarkt.js` also keeps its previous scope.
+the EFL Championship, 2. Bundesliga, Serie B, La Liga 2, Ligue 2 and five more domestic leagues). Each should get a reviewed first import, with team linking checked, before it is added
+to that list (EFL Championship, 2. Bundesliga, Serie B, La Liga 2, Ligue 2, Danish Superliga, Greek Super League, Eliteserien, Allsvenskan and Ekstraklasa today). `server/import-transfermarkt.js` also keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -246,6 +246,39 @@ matches the review exactly: matches 47,995 to 48,301 (+306), teams 975 to 981 (+
 source matches attached, none held; matches per competition unchanged except the added `ligue-2`; schema version
 unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. The name-free split-club scan after
 the import finds only the held Feyenoord pair. `ligue-2` is now in `SCHEDULED_OPT_IN_KEYS`.
+
+### Five domestic leagues first import review (2026-12-19)
+
+Danish Superliga, Greek Super League, Norwegian Eliteserien, Allsvenskan and Polish Ekstraklasa, each run against a fresh
+copy of the live database (`--no-migrate`), reviewed, then imported live together (below).
+
+| League | Matches | Teams | Player lines | Independent check |
+|---|---|---|---|---|
+| Danish Superliga 2026/27 | 132 (102 finished, 30 scheduled) = 12 teams x 11 home games, the regular season | 12 (4 existing, 8 new) | 3,206, ratings 92.1% | ESPN: 12 of 12 |
+| Greek Super League 2026/27 | 182 (97 finished, 85 scheduled) = 14 teams x 13 | 14 (5 existing, 9 new) | 3,050, ratings 91.2% | ESPN: 14 of 14 |
+| Norwegian Eliteserien 2026 | 242 (241 finished, 1 scheduled) | 17 (8 existing, 9 new) | 7,490, ratings 91.3% | ESPN: 15 of 17, see below |
+| Allsvenskan 2026 | 244 (all finished) | 18 (8 existing incl. Malmo, 10 new) | 7,468, ratings 90.7% | ESPN: 15 of 18, see below |
+| Polish Ekstraklasa 2026/27 | 306 (162 finished, 144 scheduled) = 18 teams x 17 | 18 (6 existing incl. Legia, 12 new) | 5,048, ratings 91.2% | football-data.co.uk: 18 of 18 |
+
+All five: 0 held, 0 team links needing review, shots, passes, xG and cards populated for 100 percent of lines, no finished
+match with fewer than 11 lines per side, corners and xG for every finished match, maximum minutes 90.
+
+- **Playoffs explain the ESPN gaps.** Eliteserien and Allsvenskan include relegation and promotion playoff matches
+  (HamKam v Kongsvinger, Orgryte v Varberg and Ostersund), which Flashscore counts in the season and ESPN's league table
+  does not. The mismatching teams are exactly the playoff teams plus the league team that played them; every other
+  league team matches.
+- **Ekstraklasa has no ESPN feed.** ESPN's `pol.1` returns nothing, so the table was rebuilt from the imported matches
+  and compared with football-data.co.uk's `POL.csv` (2026/2027): 162 matches on each side, 18 of 18 teams identical on
+  played, goals for, goals against and points.
+- **Two duplicates found and fixed with reviewed overrides** (`data/football-team-link-overrides.json`): Malmo FF
+  (Flashscore) is Malmo (FBref, UEFA), and Legia (Flashscore) is Legia Warsaw (FBref, UEFA). Without them both would have
+  been created a second time. Other near-name hits ("FC" and "Aris") were different clubs.
+- The name-free split-club scan after the import finds only the held Feyenoord pair.
+
+**Live import (2026-12-19, 11:44 WAT).** Backed up first (3.5 GB, `quick_check` ok), then run with `--no-migrate`. Result
+matches the review exactly: matches 48,301 to 49,407 (+1,106), teams 981 to 1,029 (+48), players +1,511, lines
++26,262; all source matches attached, none held; matches per competition unchanged except the five added; schema version
+unchanged (31); `quick_check` and `foreign_key_check` clean; no duplicate matches. All five are now in `SCHEDULED_OPT_IN_KEYS`.
 
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
