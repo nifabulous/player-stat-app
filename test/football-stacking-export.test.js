@@ -9,14 +9,15 @@ const {openDb} = require('../server/db');
 const {importFootballMarketQuotes} = require('../server/football-market-quotes');
 const {modelProbabilityForQuote} = require('../server/football-quote-model');
 const {LINE_DISTRIBUTIONS} = require('../server/football-predictions');
+const {spawnSync} = require('node:child_process');
 const {exportFootballStackingRows, parseArgs, main} = require('../server/football-stacking-export');
 
 const KICKOFF = '2026-12-05T15:00:00.000Z';
 const CUTOFF = '2026-12-05T13:00:00.000Z';
 
-function forecastJson({distributions = true} = {}) {
+function forecastJson({distributions = true, rho = -0.1} = {}) {
   return JSON.stringify({
-    model: {name: 'football-poisson-form', version: '2.0', rho: -0.1},
+    model: {name: 'football-poisson-form', version: '2.0', ...(rho === null ? {} : {rho})},
     expectedGoals: {home: 1.6, away: 1.1, total: 2.7},
     expectedCorners: {home: 5.5, away: 4.5, total: 10},
     expectedCards: {home: 2, away: 2.2, total: 4.2},
@@ -25,7 +26,7 @@ function forecastJson({distributions = true} = {}) {
   });
 }
 
-function fixture({generatedAt = CUTOFF, distributions = true, resultObservedAt = '2026-12-05T17:05:00.000Z'} = {}) {
+function fixture({generatedAt = CUTOFF, distributions = true, rho = -0.1, resultObservedAt = '2026-12-05T17:05:00.000Z'} = {}) {
   const db = openDb(':memory:');
   db.exec(`
     INSERT INTO football_competitions (id, name, kind) VALUES ('premier-league', 'Premier League', 'league');
@@ -41,7 +42,7 @@ function fixture({generatedAt = CUTOFF, distributions = true, resultObservedAt =
       cutoff_at, horizon, status) VALUES ('run_1', 'premier-league', '2026/27', 'football-poisson-form', '2.0', ?, ?, 1, 'succeeded')`)
     .run(generatedAt, CUTOFF);
   db.prepare(`INSERT INTO football_predictions (id, run_id, match_id, generated_at, cutoff_at, feature_json, forecast_json, settled_at)
-    VALUES ('fp_1', 'run_1', 'fm_1', ?, ?, '{}', ?, '2026-12-06T08:00:00.000Z')`).run(generatedAt, CUTOFF, forecastJson({distributions}));
+    VALUES ('fp_1', 'run_1', 'fm_1', ?, ?, '{}', ?, '2026-12-06T08:00:00.000Z')`).run(generatedAt, CUTOFF, forecastJson({distributions, rho}));
   return db;
 }
 
@@ -106,6 +107,13 @@ test('older forecasts without stored distributions are marked pinned and left ou
   assert.deepEqual(rowsOf(strict).map(row => row.market), ['total_goals']);
   assert.equal(strict.counts['distributions-not-stored'], 1);
   db.close();
+
+  // A goal line priced with today's default rho, because the forecast stored none, is pinned as well.
+  const noRho = fixture({rho: null});
+  importFootballMarketQuotes(noRho, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  assert.deepEqual(rowsOf(exportFootballStackingRows(noRho)).map(row => row.probabilitySource), ['pinned']);
+  assert.equal(rowsOf(exportFootballStackingRows(noRho, {frozenOnly: true})).length, 0);
+  noRho.close();
 });
 
 test('skips quotes older than the age limit, one-sided ladders, and forecasts made at or after kickoff', () => {
@@ -179,4 +187,29 @@ test('the command line writes JSON lines from a read-only database', () => {
   assert.throws(() => parseArgs(['--max-quote-age-hours', '0']), /positive/);
   assert.throws(() => parseArgs(['--db']), /needs a value/);
   fs.rmSync(dir, {recursive: true, force: true});
+});
+
+// Runs the real evaluator when Python with numpy is available, so the exported file is proven readable end to end.
+test('ml/market_stacking.py reads the export, skip records included', t => {
+  const probe = spawnSync('python3', ['-c', 'import numpy'], {encoding: 'utf8'});
+  if (probe.status !== 0) { t.skip('python3 with numpy is not available'); return; }
+  const db = fixture();
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+    ...pair('total_goals', 2.5, 1.9, 1.9),
+    ...pair('total_goals', 3, 2.4, 1.55),
+  ]});
+  const {rows} = exportFootballStackingRows(db, {includeSkips: true});
+  db.close();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'football-stacking-eval-'));
+  const input = path.join(dir, 'rows.jsonl');
+  fs.writeFileSync(input, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const script = path.join(__dirname, '..', 'ml', 'market_stacking.py');
+  const run = spawnSync('python3', [script, '--sport', 'football', '--market', 'total_goals', '--input', input], {encoding: 'utf8'});
+  fs.rmSync(dir, {recursive: true, force: true});
+  assert.equal(run.status, 0, run.stderr);
+  const output = JSON.parse(run.stdout);
+  assert.equal(output.counts['not-a-half-line'], 1);
+  assert.equal(output.counts.eligible, 1);
+  assert.deepEqual(output.groups, [{market: 'total_goals', source: 'sportybet', product: 'standalone',
+    competition: 'Premier League', modelVersion: '2.0'}]);
 });

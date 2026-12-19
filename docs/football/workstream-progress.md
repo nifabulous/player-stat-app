@@ -472,8 +472,8 @@ quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`
 - Nothing is forecast again. Each line's probability comes from the forecast stored at generation time, so later
   data cannot leak in. Forecasts now also store their corner and card count distributions (`lineDistributions`)
   and the goal kick forecast, so every line can be priced from the stored forecast alone.
-- Rows from forecasts made before that are marked `probabilitySource: 'pinned'` (corner and card lines only);
-  `--frozen-only` leaves them out.
+- Rows from forecasts made before that are marked `probabilitySource: 'pinned'` (corner and card lines, and goal
+  lines from any forecast that stored no Dixon-Coles rho); `--frozen-only` leaves them out.
 - Only quotes captured at or before the cutoff and within `--max-quote-age-hours` (default 24) are paired, with
   both sides from one capture. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
   have no over and under pair, so they are not exported.

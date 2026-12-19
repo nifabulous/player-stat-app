@@ -12,7 +12,7 @@
  * that arrived later cannot leak in. Forecasts store the corner and card count distributions they were made with;
  * older forecasts predate that and their corner and card lines use the current defaults. For model 2.0 those match
  * what was in effect; model 1.x card lines then used a wider dispersion. Those rows carry probabilitySource 'pinned',
- * and --frozen-only leaves them out. Goal lines need only the stored rho, so they are always 'frozen'.
+ * and --frozen-only leaves them out. Goal lines need only the stored rho; a forecast without one is 'pinned' too.
  *
  * Only quotes captured at or before the forecast's cutoff, and no older than --max-quote-age-hours, are paired.
  * The over and under prices must come from the same capture. Whole and quarter lines are skipped, because the
@@ -56,6 +56,14 @@ function time(value) {
 
 function isHalfLine(line) {
   return line !== null && Math.abs(Math.abs(line % 1) - 0.5) < 1e-9;
+}
+
+// Whether the forecast stored everything needed to price this family: the corner and card distributions, the goal
+// kick forecast's own dispersion, or the Dixon-Coles rho for goal lines.
+function parametersStored(family, forecast) {
+  if (COUNT_FAMILIES_WITH_STORED_DISTRIBUTIONS.test(family)) return Boolean(forecast.lineDistributions);
+  if (family.includes('goal_kicks')) return Boolean(forecast.goalKicks);
+  return finiteNumber(forecast.model?.rho) !== null;
 }
 
 function entityFor(family, forecast) {
@@ -172,7 +180,7 @@ function exportFootballStackingRows(db, {
     for (const pair of known) {
       const detail = {event, market: pair.family, line: pair.line};
       if (!isHalfLine(pair.line)) { skip('not-a-half-line', detail); continue; }
-      const stored = !COUNT_FAMILIES_WITH_STORED_DISTRIBUTIONS.test(pair.family) || Boolean(forecast.lineDistributions);
+      const stored = parametersStored(pair.family, forecast);
       if (frozenOnly && !stored) { skip('distributions-not-stored', detail); continue; }
       const modeled = modelProbabilityForQuote({forecast, family: pair.family, selection: 'over', line: pair.line});
       const raw = finiteNumber(modeled?.probability);
