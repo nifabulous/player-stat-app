@@ -1,0 +1,19 @@
+{
+  "registeredAt": "2026-12-19",
+  "evaluateFrom": "2026-12-20T00:00:00Z",
+  "question": "Are SportyBet over/under 2.5 goals prices that beat the Betfair Exchange price known at the time still better than Betfair's closing price?",
+  "bookmaker": "sportybet",
+  "market": "ou25",
+  "line": 2.5,
+  "reference": "Betfair Exchange prices published by football-data.co.uk",
+  "referencePreClose": ["BFE>2.5", "BFE<2.5"],
+  "referenceClose": ["BFEC>2.5", "BFEC<2.5"],
+  "devig": "power",
+  "collectionCutoff": "football-data.co.uk collects pre-closing prices on Friday afternoons for weekend games and Tuesday afternoons for midweek games. A match's cutoff is 18:00 UTC on the latest Tuesday or Friday on or before its kickoff date. A match that kicks off at or before its cutoff is skipped.",
+  "selection": "For each match, take SportyBet's captures in time order, using only those at or after the cutoff and before kickoff. Bet the first capture where one side's price times Betfair's pre-closing fair probability for that side is above 1. If both sides qualify, take the larger value. One bet per match.",
+  "metric": "Closing value of each bet: SportyBet price times Betfair's closing fair probability for that side, minus 1.",
+  "test": "Mean closing value across bets, with the standard error clustered by kickoff day (UTC). The result is 'review' when there are at least 200 bets on at least 20 days and the lower end of the two-sided 95% interval is above 0. Fewer bets or days gives 'too-few-bets'. Otherwise the result is 'not-demonstrated'.",
+  "minBets": 200,
+  "minDays": 20,
+  "rationale": "Registered before any result using Betfair's pre-closing price was computed. An earlier look chose bets using Betfair's closing price, which cannot be known when betting and always looks positive, so it is not evidence. Only matches kicking off on or after evaluateFrom count. Earlier matches are reported as exploratory. Realised profit, other value thresholds and per-league results are secondary. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice."
+}
