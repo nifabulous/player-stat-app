@@ -79,6 +79,15 @@ test('player price coverage resolves schedules from due game ids', () => {
   const due = [{captureWindow: 't1', gameIds: ['capture-1']}];
   assert.deepEqual(coverageTargets(due), [{gameId: 'capture-1', captureWindow: 't1'}]);
   const result = playerPriceCoverage(db, coverageTargets(due), '2026-12-03T00:00:00.000Z');
-  assert.deepEqual(result, {expected: 1, covered: 1, missing: []});
+  assert.deepEqual(result, {
+    expected: 1,
+    covered: 1,
+    missing: [],
+    byProduct: {
+      standalone: {expected: 1, covered: 0},
+      sgm: {expected: 1, covered: 0},
+      unspecified: {expected: 1, covered: 1},
+    },
+  });
   db.close();
 });
