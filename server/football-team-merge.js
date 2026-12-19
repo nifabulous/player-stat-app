@@ -241,8 +241,22 @@ function mergeOne(db, plan, canonical) {
   return {keep: plan.keep, drop: plan.drop, movedMatches: dropMatchesBefore, mergedMatches};
 }
 
-function duplicateMatchCount(db) {
-  return db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM football_matches GROUP BY season_id, match_date, home_team_id, away_team_id HAVING COUNT(*) > 1)`).get().n;
+// Every canonical match group that shares season, date and both sides, with its size.
+function duplicateMatchGroups(db) {
+  const groups = new Map();
+  for (const row of db.prepare(`SELECT season_id AS seasonId, match_date AS matchDate, home_team_id AS home, away_team_id AS away, COUNT(*) AS n
+      FROM football_matches GROUP BY season_id, match_date, home_team_id, away_team_id HAVING COUNT(*) > 1`).all()) {
+    groups.set(`${row.seasonId}|${row.matchDate}|${row.home}|${row.away}`, row.n);
+  }
+  return groups;
+}
+
+// A duplicate group may only remain if it was already there, unchanged or smaller. A merge never adds a group or
+// grows one, even when the number of groups stays the same.
+function assertNoNewDuplicates(before, after) {
+  for (const [key, size] of after) {
+    if ((before.get(key) || 0) < size) throw new Error(`nothing was changed; the merge left a duplicate match group of ${size} (${key}) that was not there before`);
+  }
 }
 
 // All or nothing. A pair that fails its evidence check, a score disagreement or a unique-key collision rolls the
@@ -253,13 +267,12 @@ function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES) {
     const plans = planTeamMerges(db, merges);
     const blocked = plans.filter(plan => plan.status === 'blocked' || plan.status === 'missing');
     if (blocked.length) throw new Error(`nothing was changed; ${blocked.length} merges are blocked, first: ${blocked[0].drop} into ${blocked[0].keep}: ${blocked[0].problems.join('; ')}`);
-    const duplicatesBefore = duplicateMatchCount(db);
+    const duplicatesBefore = duplicateMatchGroups(db);
     const canonical = canonicalClubs(db, merges);
     const results = plans.filter(plan => plan.status === 'ready').map(plan => mergeOne(db, plan, canonical));
     const stray = db.prepare('PRAGMA foreign_key_check').all();
     if (stray.length) throw new Error(`nothing was changed; foreign key check found ${stray.length} problems after the merge`);
-    const duplicatesAfter = duplicateMatchCount(db);
-    if (duplicatesAfter > duplicatesBefore) throw new Error(`nothing was changed; duplicate canonical matches rose from ${duplicatesBefore} to ${duplicatesAfter}`);
+    assertNoNewDuplicates(duplicatesBefore, duplicateMatchGroups(db));
     for (const plan of plans.filter(item => item.status === 'ready')) {
       const left = db.prepare('SELECT COUNT(*) AS n FROM football_matches WHERE home_team_id = ? OR away_team_id = ?').get(plan.dropId, plan.dropId).n;
       if (left) throw new Error(`nothing was changed; ${plan.drop} still has ${left} matches`);

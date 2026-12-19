@@ -244,3 +244,18 @@ test('a partially scored match is never evidence and never pairs', () => {
   assert.equal(planTeamMerges(db, MERGES)[0].status, 'blocked');
   db.close();
 });
+
+test('a merge that would grow an existing duplicate group is aborted even when the group count stays the same', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  // The surviving club already holds a duplicate fixture group (two matches, same date and sides) that is not a twin of the dropped club.
+  const twin = db.prepare("SELECT season_id AS s, match_date AS d, home_team_id AS h, away_team_id AS a, home_score AS hs, away_score AS aws FROM football_matches WHERE id = 'fm_keep_0_0'").get();
+  db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status, home_score, away_score)
+    VALUES ('fm_keep_dup', ?, ?, ?, ?, 'finished', ?, ?)`).run(twin.s, twin.d, twin.h, twin.a, twin.hs + 3, twin.aws + 3);
+  // The dropped club's copy has a third score for the same fixture, so it pairs with neither and joins the group.
+  db.prepare("UPDATE football_matches SET home_score = home_score + 5 WHERE id = 'fm_drop_0_0'").run();
+  db.prepare("UPDATE football_source_matches SET home_score = home_score + 5 WHERE match_id = 'fm_drop_0_0'").run();
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES), /left a duplicate match group of 3/);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 1);
+  db.close();
+});
