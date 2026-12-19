@@ -10,13 +10,14 @@ function scopedDataset(db, {sport, competition = null, season = null} = {}) {
   const label = catalogItem?.label || competition;
   const live = readSport(db, sport);
   const liveCompetition = live.meta.competition || (sport === 'basketball' ? 'NBA' : 'Premier League');
-  if ((!label || liveCompetition === label) && (!season || live.meta.season === season)) return toDataset(live);
+  if ((!label || liveCompetition === label) && (!season || live.meta.season === season)) return toDataset(live, {rookieByPlayerId: classifyRookies(db, live)});
   const snapshot = listHistoricalDatasets(db, sport).find(item => (!label || item.competition === label) && (!season || item.season === season));
   if (!snapshot) return null;
   const stored = readHistoricalDataset(db, snapshot.id);
   const historical = stored?.data?.dataset;
   if (!historical) return null;
-  return toDataset({sport, meta: {source: historical.source || stored.source, season: historical.season || stored.season, syncedAt: historical.syncedAt || stored.importedAt, coverage: historical.coverage ? JSON.stringify(historical.coverage) : null}, teams: historical.teams, players: historical.players, splits: historical.splits});
+  const raw = {sport, meta: {source: historical.source || stored.source, season: historical.season || stored.season, syncedAt: historical.syncedAt || stored.importedAt, coverage: historical.coverage ? JSON.stringify(historical.coverage) : null}, teams: historical.teams, players: historical.players, splits: historical.splits};
+  return toDataset(raw, {rookieByPlayerId: classifyRookies(db, raw)});
 }
 
 function handleDatasetRequest({db, url, memoByDbVersion, send}) {

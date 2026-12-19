@@ -2,6 +2,7 @@
 
 const {SPORTS} = require('./keys');
 const {listCompetitionCatalog, syncCompetitionRegistry} = require('./platform/competition-store');
+const {listHistoricalDatasets, readSportMeta} = require('./db');
 
 function handleCompetitionRequest(db, url, send) {
   if (url.pathname !== '/api/competitions') return false;
@@ -12,7 +13,15 @@ function handleCompetitionRequest(db, url, send) {
   const season = url.searchParams.get('season');
   if (season !== null && !/^\d{4}(?:\/\d{2})?$/.test(season)) return send(400, {error: 'season must be YYYY or YYYY/YY'}), true;
   syncCompetitionRegistry(db);
-  return send(200, {sport, season, competitions: listCompetitionCatalog(db, {sport, activeOnly: ['true', '1'].includes(activeText), season})}), true;
+  const competitions = listCompetitionCatalog(db, {sport, activeOnly: ['true', '1'].includes(activeText), season});
+  const historical = listHistoricalDatasets(db, sport || undefined);
+  const liveSeason = sport ? readSportMeta(db, sport).season : null;
+  const enriched = competitions.map(item => {
+    const seasons = new Set(historical.filter(row => row.sport === item.sport && row.competition === item.label).map(row => row.season));
+    if (liveSeason && item.id === (item.sport === 'basketball' ? 'basketball:nba' : 'football:premier-league')) seasons.add(liveSeason);
+    return {...item, seasons: [...seasons].sort().reverse()};
+  });
+  return send(200, {sport, season, competitions: enriched}), true;
 }
 
 module.exports = {handleCompetitionRequest};

@@ -15,9 +15,7 @@
   }
 
   function seasonsFor(item){
-    const year = new Date().getUTCFullYear();
-    if (item?.seasonFormat === 'calendar-year') return [year, year - 1, year - 2].map(String);
-    return [year, year - 1, year - 2].map(start => `${start}/${String((start + 1) % 100).padStart(2, '0')}`);
+    return Array.isArray(item?.seasons) ? item.seasons : [];
   }
 
   function selectedCompetition(){
@@ -56,6 +54,7 @@
 
   async function load(sport = activeSport()){
     const previousSport = state.sport;
+    const requested = urlScope();
     state.sport = sport;
     state.loading = true;
     state.error = null;
@@ -65,7 +64,6 @@
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
       state.catalog = body.competitions || [];
-      const requested = urlScope();
       state.competition = requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
       state.season = requested.season || null;
     } catch (error) {
@@ -74,7 +72,8 @@
     } finally {
       state.loading = false;
       render();
-      if (previousSport && previousSport !== sport && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+      if (((previousSport && previousSport !== sport) || (!previousSport && (requested.competition || requested.season)))
+        && (state.competition || state.season) && typeof root.PSLSetCompetitionScope === 'function') {
         void root.PSLSetCompetitionScope(state.competition, state.season);
       }
     }
