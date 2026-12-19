@@ -148,7 +148,7 @@ function renderPredictionTicketPlan(){
   const candidates = (plan.eligible || []).slice(0, 6).map(leg => {
     const units = legQuarterKellyUnits(leg);
     const unitTag = units == null ? '' : `, 0.25K ${units}u`;
-    return `<li>${esc(leg.playerName || leg.playerId || 'Player')} ${esc(leg.market || '')} ${esc(leg.side || '')} ${leg.line ?? 'n/a'} <span class="dataset-meta">EV ${predictionPercent(leg.expectedValue)}${esc(unitTag)}</span></li>`;
+    return `<li>${esc(leg.playerName || leg.playerId || 'Player')} ${esc(leg.market || '')} ${esc(leg.side || '')} ${leg.line ?? 'n/a'} <span class="dataset-meta">${leg.sport === 'football' ? 'EV ' + predictionPercent(leg.expectedValue) + esc(unitTag) : 'Return estimate withheld'}</span></li>`;
   }).join('') || '<li>No eligible legs.</li>';
   const sgmItems = sameGame.map(group => {
     const sim = group.simulation;

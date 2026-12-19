@@ -115,9 +115,16 @@ function predictionPercent(value){
   return Number.isFinite(Number(value)) ? `${Math.round(Number(value) * 100)}%` : 'n/a';
 }
 
+function predictionAvailabilityLabel(availability = {}){
+  const status = availability?.assessment || availability?.status;
+  if (!status || status === 'unknown') return 'Awaiting confirmation';
+  if (status === 'not_listed') return 'Unlisted on ESPN';
+  return status.replaceAll('_', ' ');
+}
+
 function predictionConfidence(prediction){
   const breakdown = prediction.featureSnapshot?.confidenceBreakdown || {};
-  const availability = prediction.featureSnapshot?.availability?.status || 'unknown';
+  const availability = predictionAvailabilityLabel(prediction.featureSnapshot?.availability);
   const title = `Model evidence score: ${predictionPercent(prediction.probabilities?.confidence)}. Availability: ${availability}. Recent-sample: ${predictionPercent(breakdown.sampleScore)}; minutes stability: ${predictionPercent(breakdown.minutesStability)}; matchup coverage: ${predictionPercent(breakdown.teamContextScore)}; opponent-history evidence: ${predictionPercent(breakdown.opponentHistoryScore)}.`;
   return confidenceChip(prediction.probabilities?.confidence, title);
 }
@@ -277,3 +284,14 @@ function renderPredictionEvaluationFilters(evaluation){
 
 // Predictions sections: one tab row, one panel per section. Only the selected panel is shown.
 
+
+function slateAvailability(forecast){
+  const status = forecast.availability?.status;
+  if (status === 'not_listed') return '<span class="health-status" title="Played last three recorded games. Participation unconfirmed.">Unlisted on ESPN</span>';
+  if (status === 'awaiting_report') return '<span class="health-status warn">Awaiting report</span>';
+  if (status === 'presumed_available') return '<span class="health-status">Presumed available</span>';
+  if (status === 'needs_review') return '<span class="health-status warn">Availability review</span>';
+  if (status === 'out') return '<span class="health-status bad">Out</span>';
+  if (status === 'questionable') return '<span class="health-status warn">Questionable</span>';
+  return '';
+}

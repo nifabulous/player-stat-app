@@ -107,7 +107,7 @@ function responseMeta(result) {
 }
 
 async function fetchStakeMatches({apiKey = '', accessToken = '', baseUrl = DEFAULT_BASE_URL, language = DEFAULT_LANGUAGE, sport = 'basketball', sportId = null,
-  tournamentId = null, tournamentName = null, fetchImpl = globalThis.fetch, limit = 30, offset = 0, cache = null, now = new Date().toISOString(),
+  freshMatchPrices = false, tournamentId = null, tournamentName = null, fetchImpl = globalThis.fetch, limit = 30, offset = 0, cache = null, now = new Date().toISOString(),
   maxAttempts = DEFAULT_MAX_ATTEMPTS, retryBaseDelayMs = DEFAULT_RETRY_BASE_MS,
   retryMaxDelayMs = DEFAULT_RETRY_MAX_MS, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
   rateLimitKey = 'stake-sportsbook', rateLimitCooldownMs = DEFAULT_RATE_LIMIT_COOLDOWN_MS} = {}) {
@@ -136,7 +136,7 @@ async function fetchStakeMatches({apiKey = '', accessToken = '', baseUrl = DEFAU
     ? tournaments.find(item => String(item?.id) === String(tournamentId))
     : chooseNamed(tournaments, tournamentName ? [tournamentName] : defaultTournamentNames, tournamentName ? new RegExp(String(tournamentName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : defaultTournamentPattern);
   if (!tournament?.id) throw new Error(`Stake Sportsbook API did not return a ${sportKind} tournament`);
-  const matchesResult = await request(endpoint(baseUrl, `/${language}/sports/${encodeURIComponent(selectedSport.id)}/tournaments/${encodeURIComponent(tournament.id)}/matches`, {limit: safeLimit, offset}), MATCH_CACHE_MS);
+  const matchesResult = await request(endpoint(baseUrl, `/${language}/sports/${encodeURIComponent(selectedSport.id)}/tournaments/${encodeURIComponent(tournament.id)}/matches`, {limit: safeLimit, offset}), freshMatchPrices ? 0 : MATCH_CACHE_MS);
   return {sport: selectedSport, tournament, matches: arrayFrom(matchesResult.body, 'data'), pagination: matchesResult.body?.pagination || null,
     meta: {requests, cacheHits, ...responseMeta(matchesResult)}};
 }

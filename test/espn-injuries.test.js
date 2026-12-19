@@ -121,5 +121,16 @@ test('a player relisted under a new ESPN injury id is not cleared or marked avai
   assert.equal(result.cleared, 0);
   const latest = listInjuryReports(db, {season: '2026/27'});
   assert.deepEqual(latest.map(row => row.availabilityStatus), ['questionable'], 'one row for the player, not cleared plus injured');
+  const omitted = {season:'2026/27',observedAt:'2026-11-27T09:00:00.000Z',injuries:[]};
+  assert.equal(importEspnInjuryReport(db, omitted).cleared, 1);
+  assert.equal(listInjuryReports(db, {season:omitted.season})[0].availabilityStatus, 'unknown');
+  assert.equal(db.prepare('SELECT status FROM player_availability_evidence WHERE observed_at=?').get(omitted.observedAt).status, 'unknown');
+  assert.equal(importEspnInjuryReport(db, {...omitted,observedAt:'2026-11-27T10:00:00.000Z'}).cleared, 0);
+  // Importing an older empty snapshot after a newer injury report must not fabricate clearance from the newer report
+  const newerOut = snapshot('2026-11-27T12:00:00.000Z', {providerInjuryId: 'inj-later', reportedStatus: 'out', availabilityStatus: 'out', detail: 'Hamstring'});
+  assert.equal(newerOut.rows, 1);
+  const olderBackfill = importEspnInjuryReport(db, {season: '2026/27', observedAt: '2026-11-25T12:00:00.000Z', injuries: []});
+  assert.equal(olderBackfill.cleared, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM player_injury_reports WHERE observed_at = ?').get('2026-11-25T12:00:00.000Z').c, 0);
   db.close();
 });

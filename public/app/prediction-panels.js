@@ -34,7 +34,7 @@ async function loadPredictionDetail(predictionId, panel){
     const guardReadout = guard && !guard.allowed
       ? `<p class="note market-readout">Market recommendations blocked: ${esc(guardReasonLabel)}.</p>`
       : '';
-    panel.innerHTML = `<div class="prediction-evidence-summary"><strong>Why this forecast</strong><span>Rolling form, minutes opportunity, prior-season evidence, opponent history and pre-game team strength are blended before ranges are calculated.</span></div><div class="prediction-why-grid"><span><b>Recent form</b>${fmtInt(snapshot.recentGames || 0)} games, ${average('points')} PTS, ${average('rebounds')} REB, ${average('assists')} AST</span><span><b>Matchup</b>${team.attackRank ? `#${team.attackRank} attack` : 'n/a'} vs ${opponent.defenseRank ? `#${opponent.defenseRank} defence` : 'n/a'}, ${adjustmentText} scoring context</span><span><b>Opportunity</b>${opportunity.homeAway || 'n/a'}, ${opportunity.daysRest == null ? 'rest n/a' : `${predictionNumber(opportunity.daysRest)}d rest`}, ${body.minutes?.estimate == null ? 'n/a' : `${predictionNumber(body.minutes.estimate)} projected MIN`}</span><span><b>Availability</b>${esc(availability.status || 'No report')}${availability.starterStatus ? `, ${esc(availability.starterStatus)}` : ''}</span><span><b>Prior season</b>${prior.matched ? `${esc(prior.season || 'prior')}, ${predictionPercent(prior.weight)} weight` : 'not matched'}</span><span><b>Opponent history</b>${snapshot.opponentHistory?.games ? `${fmtInt(snapshot.opponentHistory.games)} game${snapshot.opponentHistory.games === 1 ? '' : 's'}, ${predictionPercent(snapshot.opponentHistory.weight)} blend` : 'not matched'} </span><span><b>Evidence score</b>${predictionPercent(body.probabilities?.confidence)}</span></div>${guardReadout}${predictionMarketReadout(snapshot.markets, snapshot.recommendedMarkets, snapshot.marketCoverage)}${predictionScopedMarketReadout(snapshot.gameMarkets, snapshot.teamMarkets)}`;
+    panel.innerHTML = `<div class="prediction-evidence-summary"><strong>Why this forecast</strong><span>Rolling form, minutes opportunity, prior-season evidence, opponent history and pre-game team strength are blended before ranges are calculated.</span></div><div class="prediction-why-grid"><span><b>Recent form</b>${fmtInt(snapshot.recentGames || 0)} games, ${average('points')} PTS, ${average('rebounds')} REB, ${average('assists')} AST</span><span><b>Matchup</b>${team.attackRank ? `#${team.attackRank} attack` : 'n/a'} vs ${opponent.defenseRank ? `#${opponent.defenseRank} defence` : 'n/a'}, ${adjustmentText} scoring context</span><span><b>Opportunity</b>${opportunity.homeAway || 'n/a'}, ${opportunity.daysRest == null ? 'rest n/a' : `${predictionNumber(opportunity.daysRest)}d rest`}, ${body.minutes?.estimate == null ? 'n/a' : `${predictionNumber(body.minutes.estimate)} projected MIN`}</span><span><b>Availability</b>${esc(predictionAvailabilityLabel(availability))}${availability.starterStatus && availability.starterStatus !== 'unknown' ? `, ${esc(availability.starterStatus)}` : ''}</span><span><b>Prior season</b>${prior.matched ? `${esc(prior.season || 'prior')}, ${predictionPercent(prior.weight)} weight` : 'not matched'}</span><span><b>Opponent history</b>${snapshot.opponentHistory?.games ? `${fmtInt(snapshot.opponentHistory.games)} game${snapshot.opponentHistory.games === 1 ? '' : 's'}, ${predictionPercent(snapshot.opponentHistory.weight)} blend` : 'not matched'} </span><span><b>Evidence score</b>${predictionPercent(body.probabilities?.confidence)}</span></div>${guardReadout}${predictionMarketReadout(snapshot.markets, snapshot.recommendedMarkets, snapshot.marketCoverage)}${predictionScopedMarketReadout(snapshot.gameMarkets, snapshot.teamMarkets)}`;
     panel.dataset.loaded = 'true';
   } catch (error) {
     panel.innerHTML = `<span class="note">Could not load model evidence. ${esc(error.message)}</span>`;
@@ -57,13 +57,13 @@ function predictionMarketReadout(markets, recommendations = [], coverage = null)
     const sideName = sideKey === 'over' ? 'Over' : 'Under';
     const probability = side?.modelProbability == null ? 'n/a' : predictionPercent(side.modelProbability);
     const edge = side?.edge == null ? 'n/a' : predictionPercent(side.edge);
-    const ev = side?.expectedValue == null ? 'n/a' : predictionPercent(side.expectedValue);
+    const breakEven = side?.odds > 1 ? predictionPercent(1 / side.odds) : 'n/a';
     const odds = side?.odds == null ? 'n/a' : predictionNumber(side.odds);
     const status = recommendationKeys.has(`${name}:${sideKey}`) ? 'Recommended' : 'Context only';
-    return `<tr><td class="l">${esc(marketNameLabel(name))}</td><td>${predictionNumber(market.line)}</td><td>${sideName}</td><td>${odds}</td><td>${probability}</td><td>${edge}</td><td>${ev}</td><td>${status}</td></tr>`;
+    return `<tr><td class="l">${esc(marketNameLabel(name))}</td><td>${predictionNumber(market.line)}</td><td>${sideName}</td><td>${odds}</td><td>${probability}</td><td>${edge}</td><td>${breakEven}</td><td>${status}</td></tr>`;
   }).join('');
   const coverageText = coverage?.status === 'available' ? `${coverage.freshLines} fresh line${coverage.freshLines === 1 ? '' : 's'}` : coverage?.status === 'stale' ? 'stale line context' : 'line context';
-  return `<details class="prediction-method market-readout"><summary>Market value</summary><p class="note">Model edge is compared with the latest pre-cutoff two-way line after removing the bookmaker overround. This snapshot has ${coverageText}. A Recommended side passes the configured probability, edge, expected-value and freshness checks. Positive edge/EV is research context, not a betting guarantee.</p><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Line</th><th>Recommended side</th><th>Odds</th><th>Model probability</th><th>Edge</th><th>Expected value</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+  return `<details class="prediction-method market-readout"><summary>Market value</summary><p class="note">Model edge is compared with the latest pre-cutoff two-way line after removing the bookmaker overround. This snapshot has ${coverageText}. A Recommended side passes the configured probability, edge, expected-value and freshness checks. Break-even is the win rate needed at these odds, excluding pushes. Model probabilities are unvalidated.</p><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Line</th><th>Recommended side</th><th>Odds</th><th>Model probability</th><th>Edge</th><th>Break-even probability</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
 }
 function predictionScopedMarketReadout(gameMarkets, teamMarkets){
   const rows = [];
@@ -250,7 +250,7 @@ function renderPredictionInjuries(){
   if (!data.data) { el.innerHTML = '<div class="empty">Open this tab to load today’s ESPN injury report.</div>'; return; }
   const injuries = data.data.injuries || [];
   if (!injuries.length) { el.innerHTML = '<section class="card"><h3>Today’s ESPN injury report</h3><p class="note">No ESPN injury rows were returned for this season.</p></section>'; return; }
-  const rows = injuries.slice(0, 150).map(injury => `<tr><td class="l"><span class="pcell">${playerPic(injury.playerId, injury.playerName, slatePlayerPosition(injury.playerId))}${esc(injury.playerName)}</span></td><td class="l">${esc(injury.teamName || 'n/a')}</td><td><span class="health-status ${injury.availabilityStatus === 'out' ? 'bad' : 'warn'}">${esc(injury.reportedStatus)}</span></td><td class="l">${esc(injury.detail || injury.shortComment || 'n/a')}</td><td>${injury.returnDate ? esc(window.PlayerViews?.formatCalendarDate ? window.PlayerViews.formatCalendarDate(injury.returnDate) : injury.returnDate) : 'n/a'}</td></tr>`).join('');
+  const rows = injuries.slice(0, 150).map(injury => `<tr><td class="l"><span class="pcell">${playerPic(injury.playerId, injury.playerName, slatePlayerPosition(injury.playerId))}${esc(injury.playerName)}</span></td><td class="l">${esc(injury.teamName || 'n/a')}</td><td><span class="health-status ${injury.availabilityStatus === 'out' ? 'bad' : 'warn'}">${esc(predictionAvailabilityLabel({status: injury.reportedStatus}))}</span></td><td class="l">${esc(injury.detail || injury.shortComment || 'n/a')}</td><td>${injury.returnDate ? esc(window.PlayerViews?.formatCalendarDate ? window.PlayerViews.formatCalendarDate(injury.returnDate) : injury.returnDate) : 'n/a'}</td></tr>`).join('');
   el.innerHTML = `<section class="card"><div class="cardhead"><h3>Today’s ESPN injury report</h3><span class="dataset-meta">${fmtInt(injuries.length)} rows, observed ${healthDate(injuries[0].observedAt)}</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Player</th><th class="l">Team</th><th>Status</th><th class="l">Detail</th><th>Return</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
@@ -354,13 +354,6 @@ function slateContextText(context){
 }
 
 // Only a reported injury status is shown. "Unknown" is the absence of a report, so it shows nothing.
-function slateAvailability(forecast){
-  const status = forecast.availability?.status;
-  if (status === 'out') return '<span class="health-status bad">Out</span>';
-  if (status === 'questionable') return '<span class="health-status warn">Questionable</span>';
-  return '';
-}
-
 // Slate: one card per game. Each team shows its players with the most projected minutes, so both sides appear.
 // The Forecasts section lists everyone and can be filtered to a game.
 const SLATE_PLAYERS_PER_TEAM = 8;

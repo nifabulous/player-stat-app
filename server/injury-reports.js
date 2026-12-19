@@ -44,13 +44,14 @@ function importEspnInjuryReport(db, report, {season = report.season, now = new D
         provider_team_id AS providerTeamId, canonical_player_id AS canonicalPlayerId, canonical_team_id AS canonicalTeamId,
         player_name AS playerName, team_name AS teamName, source_url AS sourceUrl
       FROM player_injury_reports
-      WHERE provider = 'espn-injuries' AND season = ? AND availability_status IN ('out', 'questionable', 'unknown')
-        AND observed_at = (SELECT MAX(observed_at) FROM player_injury_reports WHERE provider = 'espn-injuries' AND season = ?)`)
-      .all(season, season);
+      WHERE provider = 'espn-injuries' AND season = ? AND availability_status IN ('out', 'questionable', 'unknown') AND COALESCE(json_extract(payload_json,'$.cleared'),0)=0
+        AND julianday(observed_at) < julianday(?)
+        AND observed_at = (SELECT MAX(observed_at) FROM player_injury_reports WHERE provider = 'espn-injuries' AND season = ? AND julianday(observed_at) < julianday(?))`)
+      .all(season, observedAt, season, observedAt);
     const clear = db.prepare(`INSERT INTO player_injury_reports
       (sport, league, season, provider, provider_injury_id, provider_player_id, provider_team_id, canonical_player_id, canonical_team_id,
        player_name, team_name, reported_status, availability_status, injury_date, short_comment, long_comment, detail, return_date, source_url, observed_at, payload_json)
-      VALUES ('basketball', 'NBA', ?, 'espn-injuries', ?, ?, ?, ?, ?, ?, ?, 'available', 'available', NULL, 'Cleared from latest ESPN snapshot', NULL, NULL, NULL, ?, ?, ?)
+      VALUES ('basketball', 'NBA', ?, 'espn-injuries', ?, ?, ?, ?, ?, ?, ?, 'unknown', 'unknown', NULL, 'No longer listed in ESPN snapshot', NULL, NULL, NULL, ?, ?, ?)
       ON CONFLICT(provider, provider_injury_id, observed_at) DO NOTHING`);
     for (const prior of previousActive) {
       if (incomingIds.has(String(prior.providerInjuryId)) || incomingPlayers.has(String(prior.providerPlayerId || ''))) continue;
@@ -62,8 +63,8 @@ function importEspnInjuryReport(db, report, {season = report.season, now = new D
         WHERE sport = 'basketball' AND league = 'NBA' AND season = ? AND (home_team_id = ? OR away_team_id = ?)
           AND status IN ('scheduled', 'live') AND scheduled_at >= ?`).all(season, prior.canonicalTeamId, prior.canonicalTeamId, observedAt);
       for (const game of upcoming) {
-        putAvailabilityEvidence(db, {gameId: game.id, playerId: prior.canonicalPlayerId, status: 'available', expectedRole: null,
-          starterStatus: 'unknown', source: 'espn-injuries', sourceUrl: report.sourceUrl, observedAt, confidence: 0.75,
+        putAvailabilityEvidence(db, {gameId: game.id, playerId: prior.canonicalPlayerId, status: 'unknown', expectedRole: null,
+          starterStatus: 'unknown', source: 'espn-injuries', sourceUrl: report.sourceUrl, observedAt, confidence: null,
           payload: {cleared: true, supersedes: prior.providerInjuryId}});
         availabilityEvidence++;
       }

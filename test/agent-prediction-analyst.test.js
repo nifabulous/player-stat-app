@@ -68,3 +68,14 @@ test('prediction analyst enforces the documented one-hour minimum horizon', () =
   assert.throws(() => horizon(0.5), /between 1 and 72/);
   assert.equal(horizon(1), 1);
 });
+
+test('Analyst support requires finite positive expected value even with a strong model edge', () => {
+  const now = '2026-12-18T00:00:00.000Z';
+  const row = {modelProbability: 0.72, edge: 0.15, quoteCapturedAt: now, featureSnapshot: {}};
+  for (const expectedValue of [undefined, null, '', NaN, Infinity, 0, -0.03]) {
+    const result = analyze({...row, expectedValue}, now);
+    assert.equal(result.decision, 'uncertain');
+    assert.ok(result.reasonCodes.some(code => code.endsWith('EXPECTED_VALUE')));
+  }
+  assert.equal(analyze({...row, expectedValue: 0.01}, now).decision, 'supported');
+});

@@ -7,6 +7,8 @@ const REASON_EXPLANATIONS = Object.freeze({
   POSITIVE_MODEL_EDGE: 'Model probability exceeds implied market probability by more than 5%.',
   EDGE_NOT_ABOVE_5_PERCENT: 'Model edge is 5% or lower against the recorded market price.',
   MISSING_EDGE: 'Model edge could not be computed for this selection.',
+  MISSING_EXPECTED_VALUE: 'Expected value is missing. The Analyst requires a positive value.',
+  NON_POSITIVE_EXPECTED_VALUE: 'Expected value is zero or negative at this price.',
   POSITIVE_EXPECTED_VALUE: 'Expected value is positive at the recorded decimal odds.',
   PLAYER_OUT: 'Player is listed as out in availability evidence.',
   PLAYER_QUESTIONABLE: 'Player availability is questionable and requires review.',
@@ -22,6 +24,8 @@ const REASON_EXPLANATIONS = Object.freeze({
   NEUTRAL_HIT_RATE: 'Recent hit rate against this line is between 50% and 70%.',
   STALE_OR_MISSING_AVAILABILITY: 'Availability evidence is stale or missing.',
   MISSING_MARKET_LINE: 'Market line is missing or non-numeric.',
+  AWAITING_TEAM_REPORT: 'Awaiting a current, complete team report or direct player confirmation.',
+  PRESUMED_AVAILABLE: 'Active roster, recent participation and no listing on a complete team report.',
   MISSING_AVAILABILITY: 'No recent availability status was recorded for the player.',
   AVAILABILITY_UNCONFIRMED: 'Player availability is not confirmed as available.',
 });

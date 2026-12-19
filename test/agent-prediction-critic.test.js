@@ -10,7 +10,7 @@ const {critique, runPredictionCritic} = require('../server/agents/prediction-cri
 function row(overrides = {}) {
   return {
     selectionId: 'critic-selection', gameId: 'critic-game', playerId: 'critic-player', playerName: 'Critic Player',
-    market: 'points', side: 'over', line: 20.5, odds: 1.9, modelProbability: 0.72, edge: 0.08,
+    market: 'points', side: 'over', line: 20.5, odds: 1.9, modelProbability: 0.72, edge: 0.08, expectedValue: 0.12,
     quoteCapturedAt: '2026-12-17T23:30:00.000Z', featureSnapshot: {
       availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 22}, {points: 21}, {points: 20}, {points: 19}],
     }, ...overrides,
@@ -43,6 +43,16 @@ test('prediction critic challenges small and fragile samples independently', () 
   const neutral = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [
     {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 20}, {points: 20}, {points: 20}, {points: 20},
   ]}}), '2026-12-18T00:00:00.000Z');
+  const missingEv = critique(row({expectedValue: null, featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [
+    {points: 24}, {points: 25}, {points: 26}, {points: 27}, {points: 28}, {points: 29},
+  ]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(missingEv.decision, 'uncertain');
+  assert.ok(missingEv.reasonCodes.includes('MISSING_EXPECTED_VALUE'));
+  const negEv = critique(row({expectedValue: -0.04, modelProbability: 0.66, odds: 1.45, featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [
+    {points: 24}, {points: 25}, {points: 26}, {points: 27}, {points: 28}, {points: 29},
+  ]}}), '2026-12-18T00:00:00.000Z');
+  assert.equal(negEv.decision, 'uncertain');
+  assert.ok(negEv.reasonCodes.includes('NON_POSITIVE_EXPECTED_VALUE'));
   assert.equal(neutral.decision, 'uncertain');
   assert.ok(neutral.reasonCodes.includes('NEUTRAL_HIT_RATE'));
   const fiveGameSupport = critique(row({featureSnapshot: {availability: {status: 'available', observedAt: '2026-12-17T23:30:00.000Z'}, recent: [{points: 21}, {points: 21}, {points: 21}, {points: 21}, {points: 20}]}}), '2026-12-18T00:00:00.000Z');

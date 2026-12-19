@@ -77,21 +77,29 @@ function analyze(row, asOf) {
   else if (probability >= 0.65) { supporting.push('MODEL_PROBABILITY_HIGH'); } else opposing.push('MODEL_PROBABILITY_BELOW_SUPPORT_THRESHOLD');
   if (edge === null) reasons.push('MISSING_EDGE');
   else if (edge > 0.05) supporting.push('POSITIVE_MODEL_EDGE'); else opposing.push('EDGE_NOT_ABOVE_5_PERCENT');
-  if (expectedValue !== null && expectedValue > 0) supporting.push('POSITIVE_EXPECTED_VALUE');
+  if (expectedValue === null) reasons.push('MISSING_EXPECTED_VALUE');
+  else if (expectedValue <= 0) reasons.push('NON_POSITIVE_EXPECTED_VALUE');
+  else supporting.push('POSITIVE_EXPECTED_VALUE');
   if (status === 'out') { opposing.push('PLAYER_OUT'); reasons.push('AVAILABILITY_BLOCKS_SELECTION'); }
   else if (status === 'questionable') { opposing.push('PLAYER_QUESTIONABLE'); reasons.push('AVAILABILITY_REQUIRES_REVIEW'); }
+  const pendingAvailability = !futureAvailability && ['awaiting_report', 'needs_review', 'not_listed'].includes(availability.assessment);
+  if (pendingAvailability) {
+    const code = availability.assessment === 'awaiting_report' ? 'AWAITING_TEAM_REPORT' : 'AVAILABILITY_UNCONFIRMED';
+    reasons.push(code);
+    opposing.push(code);
+  }
   const quoteAgeHours = Math.max(0, (Date.parse(asOf) - Date.parse(row.quoteCapturedAt)) / 3600000);
   if (!Number.isFinite(quoteAgeHours) || quoteAgeHours > 36) { reasons.push('STALE_QUOTE'); opposing.push('STALE_QUOTE'); }
   let decision = 'uncertain';
   if (status === 'out') decision = 'unsupported';
   else if (reasons.includes('STALE_QUOTE')) decision = 'wait';
-  else if (status === 'questionable' || probability === null || edge === null) decision = 'uncertain';
-  else if (probability >= 0.65 && edge > 0.05 && (expectedValue === null || expectedValue > 0)) decision = 'supported';
+  else if (status === 'questionable' || pendingAvailability || probability === null || edge === null) decision = 'uncertain';
+  else if (probability >= 0.65 && edge > 0.05 && expectedValue !== null && expectedValue > 0) decision = 'supported';
   return {
     selectionId: row.selectionId, gameId: row.gameId, playerId: row.playerId, playerName: row.playerName,
     decision, reasonCodes: [...new Set(reasons)], supportingEvidence: [...new Set(supporting)], opposingEvidence: [...new Set(opposing)],
     observed: {market: row.market, side: row.side, line: row.line, odds: row.odds, modelProbability: probability, edge, expectedValue,
-      availability: status, availabilityObservedAt: futureAvailability ? null : availability.observedAt || null,
+      availability: futureAvailability ? 'unknown' : availability.assessment || status, availabilityObservedAt: futureAvailability ? null : availability.observedAt || null,
       quoteCapturedAt: row.quoteCapturedAt, quoteAgeHours: Number.isFinite(quoteAgeHours) ? Math.round(quoteAgeHours * 100) / 100 : null},
   };
 }
