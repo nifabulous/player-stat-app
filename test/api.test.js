@@ -93,6 +93,17 @@ test('GET /api/agents/insights reports agent health and decision totals', () => 
   assert.equal(invalid.status, 400);
 }));
 
+test('GET /api/agents/insights supports football as a shared sport scope', () => withServer(db => {
+  db.prepare(`INSERT INTO agent_runs (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at)
+    VALUES ('football-insight-run', 'data-integrity', '1', 'football', '2026/27', '{}', 'football-insight-hash', 'completed', '2026-12-18T00:00:00.000Z')`).run();
+}, async base => {
+  const response = await fetch(`${base}/api/agents/insights?sport=football&season=2026/27`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.sport, 'football');
+  assert.equal(body.totals.executions, 1);
+}));
+
 test('GET /api/agents/insights returns five-section dashboard data including skipped reasons and readiness', () => withServer(db => {
   db.prepare(`INSERT INTO agent_runs
     (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, started_at, completed_at, result_json)
