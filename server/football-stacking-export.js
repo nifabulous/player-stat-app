@@ -23,6 +23,9 @@
  * statistics (corners, cards, goal kicks) have no arrival time of their own, so their lines take the export time:
  * the evaluator then never trains on them before that moment, which is late but never early.
  *
+ * Each row also carries the line's closing price (closeOver, closeUnder, closeCaptured): the last pair from the same
+ * source captured after the paired quote and before kickoff, or null. It is for closing-line value only.
+ *
  * Skipped forecasts and lines are counted on stderr. --include-skips also writes them as {skip: reason} records,
  * which the evaluator adds to its coverage counts.
  *
@@ -117,7 +120,7 @@ function pairedQuotesByMatch(db, matchIds) {
       if (!family || (side !== 'over' && side !== 'under') || line === null) continue;
       // Both sides must come from one capture: the same source, snapshot and capture time.
       const key = `${quote.source}|${quote.snapshot}|${family}|${line}|${quote.capturedAt}`;
-      const group = groups.get(key) || {family, line, capturedAt: quote.capturedAt, over: [], under: []};
+      const group = groups.get(key) || {family, line, source: quote.source, capturedAt: quote.capturedAt, over: [], under: []};
       group[side].push(quote);
       groups.set(key, group);
     }
@@ -132,7 +135,7 @@ function pairedQuotesByMatch(db, matchIds) {
       const written = [group.over[0].importedAt, group.under[0].importedAt];
       const importedAt = written.every(value => time(value) !== null)
         ? written.reduce((a, b) => (time(a) >= time(b) ? a : b)) : null;
-      pairs.push({family: group.family, line: group.line, capturedAt: group.capturedAt, importedAt, over, under,
+      pairs.push({family: group.family, line: group.line, source: group.source, capturedAt: group.capturedAt, importedAt, over, under,
         quoteIds: [group.over[0].id, group.under[0].id]});
     }
     byMatch.set(matchId, pairs);
@@ -165,6 +168,20 @@ function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours, {assumeImportedAtCaptu
   let reason = null;
   if (!known.length) reason = !captured ? 'no-paired-quote' : unknownImport === captured ? 'missing-import-time' : 'not-written-by-cutoff';
   return {pairs: known, reason};
+}
+
+// The last price for the same line and source captured after the forecast's pair and before kickoff: the closing price
+// for closing-line value. It describes how the market moved afterwards and is never a forecast input.
+function closingPair(pairs, known, startMs) {
+  const after = time(known.capturedAt);
+  let best = null;
+  for (const pair of pairs) {
+    if (pair.family !== known.family || pair.line !== known.line || pair.source !== known.source) continue;
+    const captured = time(pair.capturedAt);
+    if (captured === null || captured <= after || captured >= startMs) continue;
+    if (!best || captured > time(best.capturedAt)) best = pair;
+  }
+  return best;
 }
 
 function exportFootballStackingRows(db, {
@@ -215,6 +232,7 @@ function exportFootballStackingRows(db, {
       const actual = actualValueFor({family: pair.family, match: row, stats});
       if (actual.skip) { skip(actual.skip, detail); continue; }
       const teamStat = TEAM_STAT_FAMILIES.test(pair.family);
+      const close = closingPair(quotes.get(event) || [], pair, startMs);
       const settled = teamStat ? exportedAt : resultSettled;
       rows.push({
         sport: 'football', event, entity: entityFor(pair.family, row), market: pair.family,
@@ -225,6 +243,7 @@ function exportFootballStackingRows(db, {
         competition: row.competition, modelName: row.modelName, modelVersion: row.modelVersion,
         probabilitySource: stored ? 'frozen' : 'pinned', predictionId: row.predictionId, runId: row.runId,
         quoteIds: pair.quoteIds,
+        closeOver: close ? close.over : null, closeUnder: close ? close.under : null, closeCaptured: close ? close.capturedAt : null,
       });
       counts.rows += 1;
     }
