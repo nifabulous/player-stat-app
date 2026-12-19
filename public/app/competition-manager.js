@@ -1,7 +1,7 @@
 (function exposeCompetitionManager(root){
   'use strict';
 
-  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null};
+  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null, catalogRequestToken: 0};
   const $ = selector => root.document.querySelector(selector);
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
@@ -62,6 +62,7 @@
   async function load(sport = activeSport()){
     const previousSport = state.sport;
     const requested = urlScope();
+    const requestToken = ++state.catalogRequestToken;
     state.sport = sport;
     state.loading = true;
     state.error = null;
@@ -70,13 +71,16 @@
       const response = await root.fetch(`/api/competitions?sport=${encodeURIComponent(sport)}`);
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+      if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = body.competitions || [];
       state.competition = requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
       state.season = requested.season || null;
     } catch (error) {
+      if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = [];
       state.error = error.message;
     } finally {
+      if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.loading = false;
       render();
       if ((!previousSport || previousSport !== sport) && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
