@@ -519,7 +519,8 @@ Proportional, power and Shin de-vig are all reported.
   toward the release gate. It replaced a Premier League only registration the same day for feasibility: one league
   plays on only a few days a week and needed most of a season to reach 30 match days. Because pooled results had
   already been read, the new registration looks forward only: `evaluateFrom` is 2026-12-20, and no earlier match
-  counts toward it. The old registration is kept under `supersedes`.
+  counts toward it. Only rows with a recorded quote write time and probabilities from the stored forecast count;
+  assumed import times and pinned distributions stay exploratory. The old registration is kept under `supersedes`.
   Change it only with a new date and a reason, never after seeing the new choice's result.
 - **Every per-competition group is exploratory**, with Holm-Bonferroni correction across them as one family. The
   pooled primary is outside that family.

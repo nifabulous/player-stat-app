@@ -89,6 +89,11 @@ class BenchmarkTest(unittest.TestCase):
         # Days 4 to 6 count; days 1 to 3 (36 of 72 lines) are before the cutoff.
         self.assertEqual((primary["eligible"], primary["beforeEvaluateFrom"], primary["days"]), (36, 36, 3))
         self.assertEqual(primary["provenance"]["probability:frozen"], 36)
+        # Rows with an assumed import time or pinned probabilities never count toward the forward-only primary.
+        mixed = [dict(r, importedAtSource="captured_at") if r.get("event", "").endswith("-0") else r for r in sample()]
+        mixed = [dict(r, probabilitySource="pinned") if r.get("event", "").endswith("-1") else r for r in mixed]
+        primary = benchmark(mixed, forward)["primary"]["result"]
+        self.assertEqual((primary["eligible"], primary["unverifiedTimestampsOrProbabilities"]), (24, 12))
         later = dict(forward, evaluateFrom="2027-01-01T00:00:00Z")
         report = benchmark(sample(), later)
         self.assertEqual(report["primary"]["status"], "no-rows")

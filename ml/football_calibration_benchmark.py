@@ -80,6 +80,13 @@ def starts_from(row, evaluate_from):
     return start >= datetime.fromisoformat(str(evaluate_from).replace("Z", "+00:00"))
 
 
+def confirmatory(row):
+    """A row the forward-only primary may count: a recorded quote write time and a probability from the stored
+    forecast, not an assumed import time or pinned distributions. The evaluator's eligible() then enforces
+    captured <= imported <= cutoff <= generated < start < settled for every row."""
+    return row.get("importedAtSource") == "imported_at" and row.get("probabilitySource") == "frozen"
+
+
 def split_groups(rows):
     groups, skips, provenance = {}, Counter(), {}
     for row in rows:
@@ -138,7 +145,8 @@ def benchmark(rows, primary):
     if separate:
         members = [key for key in groups if in_primary(key, primary)]
         evaluate_from = primary.get("evaluateFrom")
-        primary_rows = [row for key in members for row in groups[key] if starts_from(row, evaluate_from)]
+        candidates = [row for key in members for row in groups[key] if starts_from(row, evaluate_from)]
+        primary_rows = [row for row in candidates if confirmatory(row)]
         if primary_rows:
             group = {k: ("*" if k in pooled else primary["group"][k]) for k in GROUP_KEYS}
             # Provenance of the rows the primary actually counts, not of the members' earlier rows.
@@ -147,7 +155,8 @@ def benchmark(rows, primary):
             summary = summarize(audit(primary_rows, "football", "raw", market=primary["group"]["market"], pooled=pooled))
             primary_entry = dict(id=group_id(primary["group"], pooled), group=group, primary=True, pooled=list(pooled),
                                  members=len(members), provenance=dict(tally), evaluateFrom=evaluate_from,
-                                 beforeEvaluateFrom=sum(len(groups[key]) for key in members) - len(primary_rows),
+                                 beforeEvaluateFrom=sum(len(groups[key]) for key in members) - len(candidates),
+                                 unverifiedTimestampsOrProbabilities=len(candidates) - len(primary_rows),
                                  pValue=summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {}).get("oneSidedPValue"),
                                  **summary)
     return dict(
