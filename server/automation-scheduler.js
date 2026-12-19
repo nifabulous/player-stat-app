@@ -56,22 +56,24 @@ function completeAutomationRun(db, {runId, attemptToken, status = 'succeeded', r
 function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = () => new Date().toISOString(), setIntervalFn = setInterval, clearIntervalFn = clearInterval, logger = console} = {}) {
   let timer = null;
   let running = false;
-  let lastTickMs = null;
+  const lastRunMs = new Map();
   const definitions = jobs.map(job => ({...job, intervalMs: Number(job.intervalMs || intervalMs)}));
 
   async function tick() {
     if (running) return {status: 'skipped', reason: 'automation-in-progress'};
     running = true;
-    const current = stamp(typeof now === 'function' ? now() : now);
-    const currentMs = Date.parse(current);
-    const results = [];
     try {
+      const current = stamp(typeof now === 'function' ? now() : now);
+      const currentMs = Date.parse(current);
+      const results = [];
       for (const job of definitions) {
-        if (lastTickMs !== null && currentMs - lastTickMs < job.intervalMs) continue;
+        const previousRunMs = lastRunMs.get(job.jobKey);
+        if (previousRunMs !== undefined && currentMs - previousRunMs < job.intervalMs) continue;
         const slotMs = Math.floor(currentMs / job.intervalMs) * job.intervalMs;
         const scheduledFor = new Date(slotMs).toISOString();
         const claim = claimAutomationRun(db, {jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season, scheduledFor, now: current});
         if (!claim.claimed) { results.push({jobKey: job.jobKey, status: 'skipped', reason: claim.reason}); continue; }
+        lastRunMs.set(job.jobKey, currentMs);
         try {
           const result = await job.run({db, now: current, jobKey: job.jobKey, sport: job.sport, competition: job.competition, season: job.season});
           const status = result?.status === 'failed' ? 'failed' : result?.status === 'skipped' ? 'skipped' : 'succeeded';
@@ -83,8 +85,10 @@ function createAutomationScheduler({db, jobs = [], intervalMs = 60_000, now = ()
           logger.error?.(`Automation job ${job.jobKey} failed: ${error.message}`);
         }
       }
-      lastTickMs = currentMs;
       return {status: 'completed', results};
+    } catch (error) {
+      logger.error?.(`Automation scheduler failed: ${error.message}`);
+      return {status: 'failed', error: error.message};
     } finally { running = false; }
   }
 

@@ -47,3 +47,22 @@ test('different scheduler instances share the same interval slot', async () => {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM automation_runs WHERE job_key = 'slot'").get().n, 1);
   db.close();
 });
+
+test('per-job intervals do not starve on a faster scheduler tick', async () => {
+  const db = openDb(':memory:');
+  let current = '2026-12-19T08:00:00Z';
+  let calls = 0;
+  const scheduler = createAutomationScheduler({db, now: () => current, jobs: [{jobKey: 'slow', intervalMs: 300_000, run: async () => { calls++; return {status: 'succeeded'}; }}]});
+  await scheduler.tick(); current = '2026-12-19T08:01:00Z'; await scheduler.tick(); current = '2026-12-19T08:05:00Z'; await scheduler.tick();
+  assert.equal(calls, 2);
+  db.close();
+});
+
+test('an invalid clock does not permanently lock the scheduler', async () => {
+  const db = openDb(':memory:');
+  const scheduler = createAutomationScheduler({db, now: () => 'not-a-time', jobs: []});
+  const first = await scheduler.tick();
+  assert.equal(first.status, 'failed');
+  assert.equal(scheduler.running, false);
+  db.close();
+});
