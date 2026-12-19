@@ -103,8 +103,12 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(order[3] < order[4]);
   assert.deepEqual({settled: goals.settled, source: goals.settledAtSource}, {settled: '2026-12-05T17:05:00.000Z', source: 'result-observed'});
+  // The capture after the cutoff is the closing price for closing-line value; it never feeds the forecast.
+  assert.deepEqual({over: goals.closeOver, under: goals.closeUnder, at: goals.closeCaptured},
+    {over: 1.6, under: 2.3, at: '2026-12-05T14:30:00.000Z'});
 
   const corners = rows.find(row => row.market === 'home_corners_total');
+  assert.equal(corners.closeOver, null);
   assert.deepEqual({entity: corners.entity, actual: corners.actual}, {entity: 'ft_home', actual: 6});
   // Team statistics have no arrival time, so their lines count as known only from the real export time, which a
   // caller cannot set.
