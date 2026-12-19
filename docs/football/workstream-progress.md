@@ -479,6 +479,9 @@ quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`
   have no over and under pair, so they are not exported.
 - The evaluator treats mixed competitions or model versions as a pooled diagnostic. Export one competition at a
   time with `--competition` for gate results.
+- Goal lines settle when the result was observed. Corner, card and goal kick counts have no arrival time, so their
+  lines take the export time and the evaluator never trains on them early; their forward log loss stays empty
+  until team statistics record when they arrived (as the goal kick draft's `goal_kicks_captured_at` will).
 - A forecast is used only when its cutoff is at or before generation and generation is before kickoff. Skip
   counts go to stderr; `--include-skips` also writes them as `{skip}` records for the evaluator's coverage counts.
 

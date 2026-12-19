@@ -71,7 +71,7 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
     ...pair('cards_total', 4.5, 1.9, 1.9),
   ]});
 
-  const result = exportFootballStackingRows(db);
+  const result = exportFootballStackingRows(db, {now: '2026-12-19T09:00:00.000Z'});
   const rows = rowsOf(result);
   assert.equal(rows.length, 2);
   const goals = rows.find(row => row.market === 'total_goals');
@@ -86,10 +86,12 @@ test('pairs each line with the latest two-sided quote the forecast could see, pr
   const order = ['captured', 'imported', 'cutoff', 'generated', 'start', 'settled'].map(key => Date.parse(goals[key]));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(order[3] < order[4]);
-  assert.equal(goals.settled, '2026-12-05T17:05:00.000Z');
+  assert.deepEqual({settled: goals.settled, source: goals.settledAtSource}, {settled: '2026-12-05T17:05:00.000Z', source: 'result-observed'});
 
   const corners = rows.find(row => row.market === 'home_corners_total');
   assert.deepEqual({entity: corners.entity, actual: corners.actual}, {entity: 'ft_home', actual: 6});
+  // Team statistics have no arrival time, so their lines count as known only from the export.
+  assert.deepEqual({settled: corners.settled, source: corners.settledAtSource}, {settled: '2026-12-19T09:00:00.000Z', source: 'export-time'});
   assert.equal(result.counts['not-a-half-line'], 1);
   db.close();
 });

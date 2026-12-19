@@ -17,8 +17,9 @@
  * Only quotes captured at or before the forecast's cutoff, and no older than --max-quote-age-hours, are paired.
  * The over and under prices must come from the same capture. Whole and quarter lines are skipped, because the
  * evaluator scores half lines only. The quote table has no separate import time, so `imported` repeats the capture
- * time. Settlement time is when the result was observed, or failing that when the forecast was settled; team
- * statistics (corners, cards, goal kicks) have no arrival time of their own and share it.
+ * time. Goal lines settle when the result was observed, or failing that when the forecast was settled. Team
+ * statistics (corners, cards, goal kicks) have no arrival time of their own, so their lines take the export time:
+ * the evaluator then never trains on them before that moment, which is late but never early.
  *
  * Skipped forecasts and lines are counted on stderr. --include-skips also writes them as {skip: reason} records,
  * which the evaluator adds to its coverage counts.
@@ -42,6 +43,7 @@ const OVER_UNDER_FAMILIES = Object.freeze([
   'goal_kicks_total', 'home_goal_kicks_total', 'away_goal_kicks_total',
 ]);
 const COUNT_FAMILIES_WITH_STORED_DISTRIBUTIONS = /corners|cards/;
+const TEAM_STAT_FAMILIES = /corners|cards|goal_kicks/;
 
 function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -144,7 +146,7 @@ function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours) {
 
 function exportFootballStackingRows(db, {
   competition = null, from = null, to = null, maxQuoteAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly = false,
-  includeSkips = false,
+  includeSkips = false, now = new Date().toISOString(),
 } = {}) {
   const forecasts = listForecasts(db, {competition, from, to});
   const quotes = pairedQuotesByMatch(db, [...new Set(forecasts.map(row => row.matchId))]);
@@ -170,8 +172,8 @@ function exportFootballStackingRows(db, {
     if (cutoffMs > generatedMs) { skip('cutoff-after-generation', {event}); continue; }
     if (generatedMs >= startMs) { skip('generated-at-or-after-start', {event}); continue; }
     if (finiteNumber(row.homeScore) === null || finiteNumber(row.awayScore) === null) { skip('unsettled-match', {event}); continue; }
-    const settled = row.resultObservedAt || row.settledAt;
-    if (time(settled) === null) { skip('missing-settlement-time', {event}); continue; }
+    const resultSettled = row.resultObservedAt || row.settledAt;
+    if (time(resultSettled) === null) { skip('missing-settlement-time', {event}); continue; }
     const known = pairsKnownAtCutoff(quotes.get(event) || [], cutoffMs, maxQuoteAgeHours);
     if (!known.length) { skip('no-paired-quote', {event}); continue; }
     if (!statsCache.has(event)) statsCache.set(event, statsForMatch(db, event));
@@ -187,11 +189,14 @@ function exportFootballStackingRows(db, {
       if (raw === null) { skip('no-model-probability', detail); continue; }
       const actual = actualValueFor({family: pair.family, match: row, stats});
       if (actual.skip) { skip(actual.skip, detail); continue; }
+      const teamStat = TEAM_STAT_FAMILIES.test(pair.family);
+      const settled = teamStat ? now : resultSettled;
       rows.push({
         sport: 'football', event, entity: entityFor(pair.family, row), market: pair.family,
         source: SOURCE, product: PRODUCT, line: pair.line, over: pair.over, under: pair.under, raw,
         captured: pair.capturedAt, imported: pair.capturedAt, cutoff: row.cutoffAt, generated: row.generatedAt,
         start: row.kickoffTime, actual: actual.value, settled,
+        settledAtSource: teamStat ? 'export-time' : row.resultObservedAt ? 'result-observed' : 'forecast-settled',
         competition: row.competition, modelName: row.modelName, modelVersion: row.modelVersion,
         probabilitySource: stored ? 'frozen' : 'pinned', predictionId: row.predictionId, runId: row.runId,
         quoteIds: pair.quoteIds,
