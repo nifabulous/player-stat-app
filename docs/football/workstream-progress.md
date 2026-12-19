@@ -191,6 +191,19 @@ the review exactly: matches 50,328 to 50,634 (+306), teams 970 to 979 (+9), play
 matches attached, none held; matches per competition unchanged except the added `2-bundesliga`; schema version
 unchanged (31); `quick_check` and `foreign_key_check` clean. `2-bundesliga` is now in `SCHEDULED_OPT_IN_KEYS`.
 
+### Serie B first import review (2026-12-19)
+
+Run against a fresh copy of the live database taken after the club merge (`--competition serie-b --no-migrate`). Not yet imported live.
+
+| Check | Result |
+|---|---|
+| Matches | 380 written (171 finished, 209 scheduled) = 20 teams x 19 home games, the whole 2026/27 season. 0 held, 0 team links needing review |
+| Teams | 20. Six linked to existing teams through their Flashscore ids (Empoli, Cremonese, Benevento, Hellas Verona, Sampdoria, Pisa). Fourteen are new clubs (Vicenza, Catanzaro, Modena, Mantova, Carrarese, Entella, Sudtirol, Avellino, Arezzo, Ascoli, Cesena, Palermo, Juve Stabia, Padova). A name-token search found no look-alike of the new clubs |
+| Player lines | 5,390 over 171 finished matches (about 31 per match, none under 11 per side). Shots, passes, xG and cards populated for 100 percent of lines, ratings 93.3 percent. Maximum minutes 90 |
+| Team statistics | All 171 finished matches have corners and xG for both teams |
+| Results against ESPN | League table rebuilt from the imported matches matches ESPN's Italian Serie B standings (`ita.2`) for 20 of 20 teams on played, goals for, goals against and points. An aggregate check, not match by match |
+| Overrides needed | None |
+
 ### Finding 15: clubs stored twice, with their matches duplicated (found during the 2. Bundesliga review)
 
 Not caused by this import and not fixed here. Team linking works within one competition and season, so a club that two
