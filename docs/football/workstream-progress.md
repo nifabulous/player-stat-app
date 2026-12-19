@@ -464,8 +464,43 @@ regular-time rule for this market is not verified. A missing count is never read
 stage matches, get no forecast and no settlement until the rule is confirmed. The forecast also never uses the
 fixture being forecast or any match that kicked off after it.
 
+## Stacking evaluation export (audit PR 4, 2026-12-19)
+
+`server/football-stacking-export.js` writes stored pregame forecasts paired with two-sided SportyBet over/under
+quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`. It opens the database read-only,
+and `--out` must name a new file, so an export can never overwrite the database or a link to it.
+
+- Nothing is forecast again. Each line's probability comes from the forecast stored at generation time, so later
+  data cannot leak in. Forecasts now also store their corner and card count distributions (`lineDistributions`)
+  and the goal kick forecast, so every line can be priced from the stored forecast alone.
+- Rows from forecasts made before that are marked `probabilitySource: 'pinned'` (corner and card lines, and goal
+  lines from any forecast that stored no Dixon-Coles rho); `--frozen-only` leaves them out.
+- Only quotes captured within `--max-quote-age-hours` (default 24) and both captured and written to the database
+  at or before the cutoff are paired, with both sides from one capture. The write time is the new `imported_at`
+  column (draft `002_market_quote_imported_at.sql`), which the importer stamps with the database clock. Older
+  rows have no recorded write time and are skipped unless `--assume-imported-at-capture` is given; they are then
+  marked `importedAtSource: 'captured_at'`. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
+  have no over and under pair, so they are not exported.
+- The evaluator treats mixed competitions or model versions as a pooled diagnostic. Export one competition at a
+  time with `--competition` for gate results.
+- Goal lines settle when the result was observed. Corner, card and goal kick counts have no arrival time, so their
+  lines take the export time and the evaluator never trains on them early; their forward log loss stays empty
+  until team statistics record when they arrived (as the goal kick draft's `goal_kicks_captured_at` will).
+- A forecast is used only when its cutoff is at or before generation and generation is before kickoff. Skip
+  counts go to stderr; `--include-skips` also writes them as `{skip}` records for the evaluator's coverage counts.
+
+First run on the live database (read-only, before the import time existed, so write time assumed equal to
+capture time), 2026-12-19: 1,503 stored forecasts gave 7,019 paired lines across
+190 matches on 13 match days. Pooled diagnostics only (35 competition and model groups, far below the 30 day gate):
+the model coefficient was negative for total goals (about -0.47) and cards (about -0.86) and about -0.10 for
+corners under all three de-vig methods. There is no sign yet that the football model adds information beyond
+SportyBet's prices. Goal kicks export nothing until the goal kick columns are applied and quotes are captured.
+
 ## Changed files
 
+- `server/football-stacking-export.js`, `test/football-stacking-export.test.js` (new; audit PR 4)
+- `server/football-predictions.js` (forecast stores `lineDistributions` and `goalKicks`), `server/football-quote-model.js`
+  (prices lines from the stored distributions and rho), `server/football-market-evaluation.js` (`actualValueFor`)
 - `server/football-player-props.js` (null-safe rates, history source and cutoff filters, alias identities, two new exports)
 - `server/football-normalize.js` (`normalizeKickoff`)
 - `server/football-match-linking.js` (ISO-only canonical kickoff, legacy Flashscore id healing)
@@ -494,7 +529,10 @@ fixture being forecast or any match that kicked off after it.
 
 ## Migration requirements
 
-None yet. Drafts will go in `server/migration-drafts/football/` for the platform workstream to number.
+Drafts in `server/migration-drafts/football/` for the platform workstream to number and apply:
+
+- `001_team_goal_kicks_throw_ins.sql`: team goal kicks and throw-ins. Not applied on live as of 2026-12-19.
+- `002_market_quote_imported_at.sql`: when each football quote row was written, needed by the stacking export.
 
 ## Blockers and integration requests
 

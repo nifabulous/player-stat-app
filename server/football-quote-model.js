@@ -1,10 +1,10 @@
 'use strict';
 
 const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
-const {forecastGoalKicks} = require('./football-goal-kicks');
 const {
-  loadMatches, forecastFootballMatch, goalLineProbabilities, overUnderFromPmf, negativeBinomialPmf,
+  loadMatches, forecastFootballMatch, goalLineProbabilities, overUnderFromPmf, negativeBinomialPmf, LINE_DISTRIBUTIONS,
 } = require('./football-predictions');
+const {DIXON_COLES_RHO} = require('./football-model');
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -34,9 +34,12 @@ function modelProbabilityForQuote({forecast, family, selection, line}) {
   }
   const threshold = finite(line);
   if (threshold === null) return null;
+  // A stored forecast carries the distributions it was made with; older ones predate that and use the defaults.
+  const lines = forecast.lineDistributions || LINE_DISTRIBUTIONS;
   if (family === 'total_goals' || family === 'home_goals_total' || family === 'away_goals_total') {
     const scope = family === 'home_goals_total' ? 'home' : family === 'away_goals_total' ? 'away' : 'total';
-    const dist = goalLineProbabilities(forecast.expectedGoals, threshold, scope);
+    const rho = finite(forecast.model?.rho) ?? DIXON_COLES_RHO;
+    const dist = goalLineProbabilities(forecast.expectedGoals, threshold, scope, rho);
     if (!dist) return null;
     const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
     return p === null ? null : {probability: p, pushProbability: dist.push || 0};
@@ -44,7 +47,7 @@ function modelProbabilityForQuote({forecast, family, selection, line}) {
   if (family.includes('corners') && forecast.expectedCorners) {
     const lambda = family === 'home_corners_total' ? forecast.expectedCorners.home
       : family === 'away_corners_total' ? forecast.expectedCorners.away : forecast.expectedCorners.total;
-    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, 8, 30), threshold);
+    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, lines.corners.dispersion, lines.corners.maxCount), threshold);
     if (!dist) return null;
     const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
     return p === null ? null : {probability: p, pushProbability: dist.push || 0};
@@ -52,14 +55,14 @@ function modelProbabilityForQuote({forecast, family, selection, line}) {
   if (family.includes('cards') && forecast.expectedCards) {
     const lambda = family === 'home_cards_total' ? forecast.expectedCards.home
       : family === 'away_cards_total' ? forecast.expectedCards.away : forecast.expectedCards.total;
-    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, 3.5, 20), threshold);
+    const dist = overUnderFromPmf(negativeBinomialPmf(lambda, lines.cards.dispersion, lines.cards.maxCount), threshold);
     if (!dist) return null;
     const p = selection === 'over' ? dist.over : selection === 'under' ? dist.under : null;
     return p === null ? null : {probability: p, pushProbability: dist.push || 0};
   }
   if (family.includes('goal_kicks')) {
     // Goal kicks come from their own forecast, which is unavailable until enough matches exist.
-    const expected = typeof forecast.goalKicks === 'function' ? forecast.goalKicks() : null;
+    const expected = forecast.goalKicks || null;
     if (!expected?.available) return null;
     const team = family !== 'goal_kicks_total';
     const lambda = family === 'home_goal_kicks_total' ? expected.home : family === 'away_goal_kicks_total' ? expected.away : expected.total;
@@ -118,11 +121,8 @@ function evaluateModelSelectedQuotes(db, entries, {minEdge = 0.05, minProbabilit
       awayTeamName: quote.awayTeamName || 'Away',
       _seasonMatches: seasonMatches,
     };
+    // The forecast includes the goal kick forecast at the same cutoff.
     const forecast = forecastFootballMatch(db, match, {cutoffAt: quote.capturedAt});
-    if (forecast) {
-      let goalKicks;
-      forecast.goalKicks = () => goalKicks ?? (goalKicks = forecastGoalKicks(db, match, {cutoffAt: quote.capturedAt}));
-    }
     forecastCache.set(cacheKey, forecast);
     return forecast;
   };

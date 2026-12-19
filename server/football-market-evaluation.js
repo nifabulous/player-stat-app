@@ -72,6 +72,41 @@ function statsForMatch(db, matchId) {
   return byTeam;
 }
 
+// The settled count for an over/under family, or why it is unknown. A missing count is never read as zero.
+function actualValueFor({family, match, stats}) {
+  const homeScore = finite(match.homeScore);
+  const awayScore = finite(match.awayScore);
+  if (homeScore === null || awayScore === null) return {skip: 'unsettled-match'};
+  if (family === 'total_goals') return {value: homeScore + awayScore};
+  if (family === 'home_goals_total') return {value: homeScore};
+  if (family === 'away_goals_total') return {value: awayScore};
+  const homeStats = stats.get(match.homeTeamId);
+  const awayStats = stats.get(match.awayTeamId);
+  if (!homeStats || !awayStats) return {skip: 'missing-team-stats'};
+  const cards = row => finite(row.yellowCards) === null || finite(row.redCards) === null ? null : finite(row.yellowCards) + finite(row.redCards);
+  const corners = row => finite(row.corners);
+  let actualValue = null;
+  if (family === 'corners_total') {
+    const home = corners(homeStats); const away = corners(awayStats);
+    actualValue = home === null || away === null ? null : home + away;
+  } else if (family === 'home_corners_total') actualValue = corners(homeStats);
+  else if (family === 'away_corners_total') actualValue = corners(awayStats);
+  else if (family === 'cards_total') {
+    const home = cards(homeStats); const away = cards(awayStats);
+    actualValue = home === null || away === null ? null : home + away;
+  } else if (family === 'home_cards_total') actualValue = cards(homeStats);
+  else if (family === 'away_cards_total') actualValue = cards(awayStats);
+  else if (family.endsWith('goal_kicks_total')) {
+    // See goalKickCompetitionSupported for which competitions are settled.
+    if (!goalKickCompetitionSupported(match.competitionKind)) return {skip: 'regulation-time-unverified'};
+    const home = finite(homeStats.goalKicks); const away = finite(awayStats.goalKicks);
+    if (family === 'goal_kicks_total') actualValue = home === null || away === null ? null : home + away;
+    else actualValue = family === 'home_goal_kicks_total' ? home : away;
+  }
+  if (actualValue === null) return {skip: 'missing-team-stats'};
+  return {value: actualValue};
+}
+
 function actualOutcome({family, selection, line, match, stats}) {
   const homeScore = finite(match.homeScore);
   const awayScore = finite(match.awayScore);
@@ -85,40 +120,11 @@ function actualOutcome({family, selection, line, match, stats}) {
   }
   const threshold = finite(line);
   if (threshold === null) return {skip: 'missing-line'};
-  let actualValue = null;
-  if (family === 'total_goals') actualValue = homeScore + awayScore;
-  else if (family === 'home_goals_total') actualValue = homeScore;
-  else if (family === 'away_goals_total') actualValue = awayScore;
-  else {
-    const homeStats = stats.get(match.homeTeamId);
-    const awayStats = stats.get(match.awayTeamId);
-    if (!homeStats || !awayStats) return {skip: 'missing-team-stats'};
-    const cards = row => finite(row.yellowCards) === null || finite(row.redCards) === null ? null : finite(row.yellowCards) + finite(row.redCards);
-    const corners = row => finite(row.corners);
-    if (family === 'corners_total') {
-      const home = corners(homeStats); const away = corners(awayStats);
-      if (home === null || away === null) return {skip: 'missing-team-stats'};
-      actualValue = home + away;
-    } else if (family === 'home_corners_total') actualValue = corners(homeStats);
-    else if (family === 'away_corners_total') actualValue = corners(awayStats);
-    else if (family === 'cards_total') {
-      const home = cards(homeStats); const away = cards(awayStats);
-      if (home === null || away === null) return {skip: 'missing-team-stats'};
-      actualValue = home + away;
-    } else if (family === 'home_cards_total') actualValue = cards(homeStats);
-    else if (family === 'away_cards_total') actualValue = cards(awayStats);
-    else if (family.endsWith('goal_kicks_total')) {
-      // A missing count is never read as zero. See goalKickCompetitionSupported for which competitions are settled.
-      if (!goalKickCompetitionSupported(match.competitionKind)) return {skip: 'regulation-time-unverified'};
-      const home = finite(homeStats.goalKicks); const away = finite(awayStats.goalKicks);
-      if (family === 'goal_kicks_total') actualValue = home === null || away === null ? null : home + away;
-      else actualValue = family === 'home_goal_kicks_total' ? home : away;
-    }
-    if (actualValue === null) return {skip: 'missing-team-stats'};
-  }
+  const actual = actualValueFor({family, match, stats});
+  if (actual.skip) return actual;
   if (selection !== 'over' && selection !== 'under') return {skip: 'unsupported-selection'};
-  if (actualValue === threshold) return {push: true};
-  return {win: selection === 'over' ? actualValue > threshold : actualValue < threshold};
+  if (actual.value === threshold) return {push: true};
+  return {win: selection === 'over' ? actual.value > threshold : actual.value < threshold};
 }
 
 function listEvaluationQuotes(db, {competition = null, season = null, from = null, to = null} = {}) {
@@ -192,4 +198,4 @@ function evaluateFootballMarketQuotes(db, {competition = null, season = null, fr
     totals: {quoted, settled, skipped, wins, pushes, profit: Number(profit.toFixed(4)), roi: settled ? Number((profit / settled).toFixed(4)) : null}};
 }
 
-module.exports = {evaluateFootballMarketQuotes, familyFor, selectionFor, SUPPORTED_FAMILIES};
+module.exports = {evaluateFootballMarketQuotes, actualValueFor, statsForMatch, familyFor, selectionFor, SUPPORTED_FAMILIES};

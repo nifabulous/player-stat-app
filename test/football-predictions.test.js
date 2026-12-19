@@ -10,6 +10,7 @@ const {
   evaluateFootballPredictions,
   forecastFootballMatch,
   selectExclusiveFootballRecommendations,
+  LINE_DISTRIBUTIONS,
 } = require('../server/football-predictions');
 
 const NOW = '2026-08-15T12:00:00.000Z';
@@ -209,6 +210,10 @@ test('football v2.0 uses Dixon-Coles draw correlation, xG from team stats, and p
   assert.equal(forecast.model.xgUsed, true);
   assert.ok(forecast.expectedCorners.total > 5);
   assert.ok(forecast.expectedCards.total > 2);
+  // The forecast keeps what it needs to price any line later: the count distributions and the goal kick forecast.
+  assert.deepEqual(forecast.lineDistributions, LINE_DISTRIBUTIONS);
+  assert.deepEqual({available: forecast.goalKicks.available, reason: forecast.goalKicks.reason},
+    {available: false, reason: 'no-goal-kick-columns'});
   db.close();
 });
 

@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const {competitionId: lookupCompetitionId, normalizeSeason} = require('./football-normalize');
 const {getTeamMatchAvailability} = require('./football-availability');
 const {normalizeTwoWayOdds, normalizeThreeWayOdds} = require('./market-math');
+const {forecastGoalKicks} = require('./football-goal-kicks');
 const {
   DEFAULT_WINDOW, DEFAULT_HALF_LIFE_DAYS, DIXON_COLES_RHO,
   number, round, dateValue, matchTime, decayWeight, poisson, negativeBinomialPmf,
@@ -14,6 +15,13 @@ const {
 const MODEL_NAME = 'football-poisson-form';
 const MODEL_VERSION = '2.0';
 const DEFAULT_ODDS_MAX_AGE_HOURS = 36;
+// Count distributions for corner and card lines. Each forecast stores them, so the probability of any line can be
+// recomputed later from the stored forecast alone, even after these defaults change.
+const LINE_DISTRIBUTIONS = Object.freeze({
+  version: 'football-lines-1',
+  corners: Object.freeze({dispersion: 8, maxCount: 30}),
+  cards: Object.freeze({dispersion: 3.5, maxCount: 20}),
+});
 
 function loadTeamStatsByMatch(db, matchIds) {
   const map = new Map();
@@ -356,6 +364,9 @@ function forecastFootballMatch(db, match, {cutoffAt, window = DEFAULT_WINDOW} = 
     expectedGoals: expected,
     ...(expectedCorners ? {expectedCorners} : {}),
     ...(expectedCards ? {expectedCards} : {}),
+    // Stored even when unavailable, so the reason is kept with the forecast.
+    goalKicks: forecastGoalKicks(db, {...match, competition}, {cutoffAt: new Date(cutoff).toISOString()}),
+    lineDistributions: LINE_DISTRIBUTIONS,
     probabilities,
     marketOdds: odds,
     recommendations,
@@ -573,7 +584,7 @@ function listFootballPredictions(db, {competition = null, season = null, runId =
   };
 }
 
-module.exports = {MODEL_NAME, MODEL_VERSION, poisson, marketProbabilities, goalLineProbabilities,
+module.exports = {MODEL_NAME, MODEL_VERSION, LINE_DISTRIBUTIONS, poisson, marketProbabilities, goalLineProbabilities,
   overUnderFromPmf, negativeBinomialPmf, loadMatches, availabilitySummary, forecastFootballMatch,
   selectExclusiveFootballRecommendations, footballProbabilityCalibration,
   generateFootballPredictions, settleFootballPredictions, evaluateFootballPredictions, listFootballPredictions};
