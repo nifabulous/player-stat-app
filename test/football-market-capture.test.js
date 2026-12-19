@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {importSourceSeason} = require('../server/football-linking');
+const {importFootballMarketQuotes} = require('../server/football-market-quotes');
 const {selectDueFootballCaptureWindows, resolveFootballCaptureSeason, configuredCompetitions, runFootballMarketCaptureCycle, runSportyBetFootballImport} = require('../server/football-market-capture-cycle');
 
 function fixture(db, scheduledAt) {
@@ -116,6 +117,69 @@ test('supports a bounded comma-separated competition list without touching unrel
   assert.deepEqual(result.competitions, ['Premier League', 'La Liga']);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].args.tournament, 'Premier League');
+  db.close();
+});
+
+test('advances prediction cutoff past quote import completion and rejects post-kickoff generation', async () => {
+  const db = openDb(':memory:');
+  const baseMs = Date.now();
+  const cycleStart = new Date(baseMs - 5000).toISOString();
+  const kickoff = new Date(baseMs + 59 * 60000).toISOString();
+  const importCompleted = new Date(baseMs + 10000).toISOString();
+  const availabilityObserved = new Date(baseMs + 15000).toISOString();
+  fixture(db, kickoff);
+  const matchId = db.prepare('SELECT id FROM football_matches LIMIT 1').get().id;
+  let capturedOptions = null;
+  const result = await runFootballMarketCaptureCycle({
+    db, competition: 'Premier League', season: '2026/27', now: cycleStart,
+    oddsRunner: async () => {
+      importFootballMarketQuotes(db, {
+        matchId, source: 'sportybet', bookmaker: 'sportybet', snapshot: 'pre_close',
+        capturedAt: cycleStart, quotes: [{market: 'total_goals', quoteKey: 'o25', line: 2.5, selection: 'Over', odds: 1.9}],
+      });
+      return {status: 'succeeded', rows: 1, importedAt: importCompleted};
+    },
+    availabilityRunner: async () => ({rows: 1, observedAt: availabilityObserved}),
+    predictionRunner: options => { capturedOptions = options; return {predictions: [{matchId}]}; },
+  });
+  const storedQuote = db.prepare('SELECT imported_at AS importedAt FROM football_market_quotes WHERE match_id = ? LIMIT 1').get(matchId);
+  assert.ok(Date.parse(capturedOptions.cutoffAt) >= Date.parse(importCompleted));
+  assert.ok(Date.parse(capturedOptions.cutoffAt) >= Date.parse(availabilityObserved));
+  assert.ok(Date.parse(capturedOptions.cutoffAt) >= Date.parse(storedQuote.importedAt));
+  assert.equal(result.captures[0].prediction.status, 'succeeded');
+  assert.equal(result.captures[0].prediction.rejectedPostKickoff.length, 0);
+
+  // If import finishes after kickoff, prediction generation must be skipped.
+  const lateKickoff = new Date(baseMs + 15 * 60000).toISOString();
+  const lateDb = openDb(':memory:');
+  fixture(lateDb, lateKickoff);
+  const late = await runFootballMarketCaptureCycle({
+    db: lateDb, competition: 'Premier League', season: '2026/27', now: cycleStart,
+    oddsRunner: async () => ({status: 'succeeded', rows: 1, importedAt: new Date(baseMs + 20 * 60000).toISOString()}),
+    availabilityRunner: async () => ({rows: 0}),
+    predictionRunner: () => { throw new Error('must not run after kickoff'); },
+  });
+  assert.equal(late.captures[0].prediction.status, 'skipped');
+  assert.equal(late.captures[0].prediction.reason, 'post-kickoff-cutoff');
+  assert.equal(late.captures[0].prediction.rejectedPostKickoff.length, 1);
+
+  // Missing kickoff time must fail closed (rejected as unknown-kickoff).
+  const unknownDb = openDb(':memory:');
+  fixture(unknownDb, lateKickoff);
+  const unknownId = unknownDb.prepare('SELECT id FROM football_matches LIMIT 1').get().id;
+  const unknownRes = await runFootballMarketCaptureCycle({
+    db: unknownDb, competition: 'Premier League', season: '2026/27', now: cycleStart,
+    oddsRunner: async () => {
+      unknownDb.prepare('UPDATE football_matches SET kickoff_time = NULL WHERE id = ?').run(unknownId);
+      return {status: 'succeeded', rows: 1, importedAt: importCompleted};
+    },
+    availabilityRunner: async () => ({rows: 0}),
+    predictionRunner: () => { throw new Error('must not run with unknown kickoff'); },
+  });
+  assert.equal(unknownRes.captures[0].prediction.status, 'skipped');
+  assert.equal(unknownRes.captures[0].prediction.rejectedPostKickoff[0].reason, 'unknown-kickoff');
+  unknownDb.close();
+  lateDb.close();
   db.close();
 });
 

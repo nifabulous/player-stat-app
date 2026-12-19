@@ -112,6 +112,7 @@ async function runSportyBetFootballImport({db, env = process.env, args = {}, now
     sport: 'football', provider: 'sportybet', bookmaker: 'sportybet',
     competition: args.tournament || 'Premier League', season: args.season || '2026/27',
     captureWindow: args.captureWindow || null, capturedAt: normalized.capturedAt,
+    importedAt: new Date().toISOString(),
     requests: fetched.requests, cacheHits: fetched.cacheHits, availableEvents: fetched.events.length,
     matched: normalized.matched, skipped: normalized.skipped, rows: normalized.odds.length, written,
     extraMarkets: {fixtures: extraFixtures, rows: extraRows, requests: extraRequests, cacheHits: extraCacheHits},
@@ -201,6 +202,47 @@ function footballCycleKey({competition, season, captureWindow, gameIds = []}) {
   return `pregame:football:${competitionId(competition)}:${season}:${captureWindow || 'default'}:${ids.join(',')}`;
 }
 
+function laterIso(...values) {
+  let best = null;
+  let bestMs = -Infinity;
+  for (const value of values) {
+    if (!value) continue;
+    const ms = Date.parse(value);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      best = new Date(ms).toISOString();
+    }
+  }
+  return best;
+}
+
+function latestImportedAtForMatches(db, matchIds = []) {
+  if (!matchIds.length) return null;
+  const hasCol = Boolean(db.prepare("SELECT 1 AS found FROM pragma_table_info('football_market_quotes') WHERE name = 'imported_at'").get());
+  if (!hasCol) return null;
+  const placeholders = matchIds.map(() => '?').join(',');
+  const row = db.prepare(`SELECT MAX(imported_at) AS latest FROM football_market_quotes WHERE match_id IN (${placeholders})`).get(...matchIds);
+  return row?.latest || null;
+}
+
+function splitPreKickoffMatches(db, matchIds = [], cutoffAt) {
+  const cutoffMs = Date.parse(cutoffAt);
+  const eligibleIds = [];
+  const rejectedPostKickoff = [];
+  const stmt = db.prepare('SELECT id, kickoff_time AS kickoffTime FROM football_matches WHERE id = ?');
+  for (const id of matchIds) {
+    const row = stmt.get(id);
+    const kickoffMs = row?.kickoffTime ? Date.parse(row.kickoffTime) : NaN;
+    if (!Number.isFinite(kickoffMs) || kickoffMs <= cutoffMs) {
+      rejectedPostKickoff.push({matchId: id, kickoffTime: row?.kickoffTime ?? null, cutoffAt,
+        reason: Number.isFinite(kickoffMs) ? 'post-kickoff' : 'unknown-kickoff'});
+    } else {
+      eligibleIds.push(id);
+    }
+  }
+  return {eligibleIds, rejectedPostKickoff};
+}
+
 async function runFootballMarketCaptureCycle({
   db, env = process.env, competition = 'Premier League', season = null,
   now = new Date().toISOString(), toleranceMinutes = DEFAULT_TOLERANCE_MINUTES, dryRun = false,
@@ -244,13 +286,36 @@ async function runFootballMarketCaptureCycle({
             }
             availabilityRefreshed = true;
           }
-          settleFootballPredictions(db, {now});
-          const predictionOptions = {competition: currentCompetition, season: normalizedSeason, now, cutoffAt: now,
-            from: now, matchIds: window.gameIds, horizon: window.gameIds.length, window: 8, db};
-          const generated = predictionRunner === generateFootballPredictions
-            ? predictionRunner(db, predictionOptions)
-            : predictionRunner(predictionOptions);
-          prediction = {status: 'succeeded', generated};
+          const dbImportedAt = latestImportedAtForMatches(db, window.gameIds);
+          const predictionCutoffAt = laterIso(
+            now,
+            result?.importedAt,
+            dbImportedAt,
+            availability?.observedAt,
+            availability?.importedAt,
+          );
+          const {eligibleIds, rejectedPostKickoff} = splitPreKickoffMatches(db, window.gameIds, predictionCutoffAt);
+          settleFootballPredictions(db, {now: predictionCutoffAt});
+          if (!eligibleIds.length) {
+            prediction = {status: 'skipped', reason: 'post-kickoff-cutoff', cutoffAt: predictionCutoffAt, rejectedPostKickoff};
+          } else {
+            const predictionOptions = {
+              competition: currentCompetition,
+              season: normalizedSeason,
+              now: predictionCutoffAt,
+              cutoffAt: predictionCutoffAt,
+              from: predictionCutoffAt,
+              matchIds: eligibleIds,
+              horizon: eligibleIds.length,
+              window: 8,
+              db,
+            };
+            const generated = predictionRunner === generateFootballPredictions
+              ? predictionRunner(db, predictionOptions)
+              : predictionRunner(predictionOptions);
+            prediction = {status: 'succeeded', cutoffAt: predictionCutoffAt, importedAt: laterIso(result?.importedAt, dbImportedAt),
+              rejectedPostKickoff, generated};
+          }
         }
         const entry = {competition: currentCompetition, season: normalizedSeason, captureWindow: window.captureWindow,
           gameIds: window.gameIds, cycleKey, result, availability, prediction};
