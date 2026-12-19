@@ -86,7 +86,8 @@
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.loading = false;
       render();
-      if ((applyScope || !previousSport || previousSport !== sport) && !preserveDataset && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+      const explicitScope = Boolean(requested.competition || requested.season);
+      if ((applyScope || explicitScope || (previousSport && previousSport !== sport)) && !preserveDataset && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
         void syncUrl();
       }
     }
