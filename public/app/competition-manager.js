@@ -64,6 +64,7 @@
   async function load(sport = activeSport(), {applyScope = false} = {}){
     const previousSport = state.sport;
     const requested = urlScope();
+    const preserveDataset = requested.dataset === 'live' || String(requested.dataset || '').startsWith('history:');
     const requestToken = ++state.catalogRequestToken;
     state.sport = sport;
     state.loading = true;
@@ -75,7 +76,6 @@
       if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = body.competitions || [];
-      const preserveDataset = requested.dataset === 'live' || String(requested.dataset || '').startsWith('history:');
       state.competition = !preserveDataset && requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
       state.season = preserveDataset ? null : requested.season || null;
     } catch (error) {
