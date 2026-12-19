@@ -131,6 +131,9 @@ function discoverP2BasketballCompetitions(providerBatches = []) {
     const mapKey = `${baseSlug}::${identitySuffix}`;
 
     const probed = probeBasketballCompetitionCapabilities(batch);
+    const incomingSeasonFormat = batch.seasonFormat === 'calendar' || batch.seasonFormat === 'split'
+      ? batch.seasonFormat
+      : null;
     const hasValidRules = Number.isFinite(batch.regulationMinutes) && batch.regulationMinutes > 0
       && Number.isInteger(batch.periodCount) && batch.periodCount >= 1 && batch.periodCount <= 6
       && Number.isFinite(batch.periodMinutes) && batch.periodMinutes > 0
@@ -149,7 +152,9 @@ function discoverP2BasketballCompetitions(providerBatches = []) {
         providerCompetitionId: providerCompId || null,
         sport: 'basketball',
         priority: 'P2',
-        seasonFormat: batch.seasonFormat === 'calendar' ? 'calendar' : 'split',
+        seasonFormat: incomingSeasonFormat || 'split',
+        _seasonFormatVerified: Boolean(hasValidRules && incomingSeasonFormat),
+        _seasonFormatExplicit: Boolean(incomingSeasonFormat),
         regulationMinutes: hasValidRules ? batch.regulationMinutes : null,
         periodCount: hasValidRules ? batch.periodCount : null,
         periodMinutes: hasValidRules ? batch.periodMinutes : null,
@@ -176,7 +181,6 @@ function discoverP2BasketballCompetitions(providerBatches = []) {
           existing.periodCount = batch.periodCount;
           existing.periodMinutes = batch.periodMinutes;
           existing.foulLimit = batch.foulLimit;
-          existing.seasonFormat = batch.seasonFormat === 'calendar' ? 'calendar' : existing.seasonFormat;
           existing.rulesVerified = true;
         } else if (existing.rulesVerified && hasValidRules) {
           const rulesDiffer = existing.regulationMinutes !== batch.regulationMinutes
@@ -190,6 +194,24 @@ function discoverP2BasketballCompetitions(providerBatches = []) {
             existing.periodCount = null;
             existing.periodMinutes = null;
             existing.foulLimit = null;
+          }
+        }
+      }
+      if (incomingSeasonFormat) {
+        if (hasValidRules) {
+          if (!existing._seasonFormatVerified) {
+            existing.seasonFormat = incomingSeasonFormat;
+            existing._seasonFormatVerified = true;
+            existing._seasonFormatExplicit = true;
+          } else if (existing.seasonFormat !== incomingSeasonFormat) {
+            existing.seasonFormat = 'unknown';
+          }
+        } else if (!existing._seasonFormatVerified) {
+          if (!existing._seasonFormatExplicit) {
+            existing.seasonFormat = incomingSeasonFormat;
+            existing._seasonFormatExplicit = true;
+          } else if (existing.seasonFormat !== incomingSeasonFormat) {
+            existing.seasonFormat = 'unknown';
           }
         }
       }
@@ -216,7 +238,7 @@ function discoverP2BasketballCompetitions(providerBatches = []) {
     }
   }
 
-  return Array.from(discovered.values());
+  return Array.from(discovered.values()).map(({_seasonFormatVerified, _seasonFormatExplicit, ...item}) => item);
 }
 
 module.exports = {

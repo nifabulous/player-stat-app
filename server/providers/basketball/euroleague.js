@@ -34,9 +34,14 @@ function getEuroLeagueProviderCapabilities() {
 function seasonLabel(season) {
   const raw = String(season ?? '').trim();
   const codeMatch = /^E(\d{4})$/i.exec(raw);
-  const year = codeMatch ? codeMatch[1] : /^\d{4}(?:\/\d{2})?$/.test(raw) ? raw.slice(0, 4) : null;
+  const slashMatch = /^(\d{4})\/(\d{2})$/.exec(raw);
+  const year = codeMatch ? codeMatch[1] : slashMatch ? slashMatch[1] : /^\d{4}$/.test(raw) ? raw : null;
   if (!year) throw new HistoryImportError(`Invalid EuroLeague season "${season}"`);
-  return `${year}/${String((Number(year) + 1) % 100).padStart(2, '0')}`;
+  const expectedSuffix = String((Number(year) + 1) % 100).padStart(2, '0');
+  if (slashMatch && slashMatch[2] !== expectedSuffix) {
+    throw new HistoryImportError(`Invalid EuroLeague season "${season}"`);
+  }
+  return `${year}/${expectedSuffix}`;
 }
 
 function toEuroLeagueSeasonCode(season) {
