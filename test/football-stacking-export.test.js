@@ -185,6 +185,11 @@ test('the command line writes JSON lines from a read-only database', () => {
   assert.deepEqual(lines.map(line => line.market), ['total_goals']);
   assert.equal(JSON.parse(errors.at(-1)).rows, 1);
   assert.equal(main(['--db', path.join(dir, 'missing.db')], {stdout: {write() {}}, stderr, env: {}}), 2);
+  // Pointing the output at the database, or its journal, is refused and leaves the file untouched.
+  const before = fs.readFileSync(dbPath);
+  assert.equal(main(['--db', dbPath, '--out', path.join(dir, '.', 'app.db')], {stdout: {write() {}}, stderr, env: {}}), 2);
+  assert.equal(main(['--db', dbPath, '--out', `${dbPath}-wal`], {stdout: {write() {}}, stderr, env: {}}), 2);
+  assert.deepEqual(fs.readFileSync(dbPath), before);
   assert.equal(main([], {stdout: {write() {}}, stderr, env: {}}), 2);
   assert.throws(() => parseArgs(['--max-quote-age-hours', '0']), /positive/);
   assert.throws(() => parseArgs(['--db']), /needs a value/);

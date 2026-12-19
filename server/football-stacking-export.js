@@ -235,6 +235,18 @@ function parseArgs(argv = []) {
   return options;
 }
 
+function realPath(file) {
+  const resolved = path.resolve(file);
+  try { return fs.realpathSync(resolved); } catch { return resolved; }
+}
+
+// The output must never land on the database, its write-ahead log or shared-memory file.
+function writesOverDatabase(out, dbPath) {
+  const target = realPath(out);
+  const db = realPath(dbPath);
+  return [db, `${db}-wal`, `${db}-shm`, `${db}-journal`].includes(target);
+}
+
 const USAGE = 'Usage: node server/football-stacking-export.js --db PATH [--out FILE] [--competition NAME] '
   + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only] [--include-skips]\n';
 
@@ -245,6 +257,10 @@ function main(argv = process.argv.slice(2), {stdout = process.stdout, stderr = p
   const dbPath = options.db || env.PSL_DB;
   if (!dbPath) { stderr.write(`--db is required\n${USAGE}`); return 2; }
   if (!fs.existsSync(dbPath)) { stderr.write(`No database at ${dbPath}\n`); return 2; }
+  if (options.out && writesOverDatabase(options.out, dbPath)) {
+    stderr.write(`--out ${options.out} would overwrite the database or its journal\n`);
+    return 2;
+  }
   const db = new DatabaseSync(path.resolve(dbPath), {readOnly: true});
   try {
     const {rows, counts} = exportFootballStackingRows(db, options);
