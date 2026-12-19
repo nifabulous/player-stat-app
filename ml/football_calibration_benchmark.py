@@ -1,9 +1,10 @@
 """Football calibration benchmark over the stacking export.
 
 Reads the JSON lines written by server/football-stacking-export.js and runs ml/market_stacking.py's audit once per
-compatible group: one market, source, product, competition and model version. Groups are never pooled. One group,
-fixed in ml/football_primary_test.json, is the pre-registered primary test; every other group is exploratory, and
-their one-sided p-values are Holm-Bonferroni corrected as one family. Proportional, power and Shin de-vig are all
+compatible group: one market, source, product, competition and model version. The pre-registered primary test,
+fixed in ml/football_primary_test.json, may pool competitions within one market, source, product and model version
+(its "pool" list); nothing else is ever pooled. Every per-competition group is exploratory, and their one-sided
+p-values are Holm-Bonferroni corrected as one family. Proportional, power and Shin de-vig are all
 reported, but only the registered method decides the primary result.
 
     python3 ml/football_calibration_benchmark.py --input rows.jsonl [--markdown report.md] [--out report.json]
@@ -20,7 +21,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ml.market_stacking import PRIMARY_DEVIG, audit, holm_bonferroni  # noqa: E402
+from ml.market_stacking import POOLABLE, PRIMARY_DEVIG, audit, holm_bonferroni  # noqa: E402
 
 GROUP_KEYS = ("market", "source", "product", "competition", "modelVersion")
 METHODS = ("proportional", "power", "shin")
@@ -28,14 +29,17 @@ WEIGHTINGS = ("lines", "equalMarkets")
 DEFAULT_PRIMARY = Path(__file__).resolve().parent / "football_primary_test.json"
 
 
-def group_id(group):
-    return "|".join("" if group.get(k) is None else str(group[k]) for k in GROUP_KEYS)
+def group_id(group, pooled=()):
+    return "|".join("*" if k in pooled else "" if group.get(k) is None else str(group[k]) for k in GROUP_KEYS)
 
 
 def load_primary(path):
     with Path(path).open() as file:
         primary = json.load(file)
-    missing = [k for k in GROUP_KEYS if not primary.get("group", {}).get(k)]
+    pooled = primary.setdefault("pool", [])
+    if any(field not in POOLABLE for field in pooled):
+        raise ValueError(f"only {', '.join(POOLABLE)} can be pooled")
+    missing = [k for k in GROUP_KEYS if k not in pooled and not primary.get("group", {}).get(k)]
     if missing:
         raise ValueError(f"primary test is missing {', '.join(missing)}")
     if primary.get("devig") != PRIMARY_DEVIG:
@@ -79,19 +83,36 @@ def summarize(result):
                 evidence=result["evidence"], methods=methods)
 
 
+def in_primary(key, primary):
+    pooled = primary.get("pool", [])
+    return all(field in pooled or primary["group"].get(field) == value for field, value in zip(GROUP_KEYS, key))
+
+
 def benchmark(rows, primary):
     groups, skips, provenance = split_groups(rows)
-    primary_key = tuple(primary["group"][k] for k in GROUP_KEYS)
+    pooled = tuple(primary.get("pool", []))
     entries = []
     for key in sorted(groups, key=lambda g: tuple("" if v is None else str(v) for v in g)):
         group = dict(zip(GROUP_KEYS, key))
         result = audit(groups[key], "football", "raw", market=group["market"])
         summary = summarize(result)
         primary_lines = summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {})
-        entries.append(dict(id=group_id(group), group=group, primary=key == primary_key,
+        # With a pooled primary every per-competition group, its own members included, stays exploratory.
+        entries.append(dict(id=group_id(group), group=group, primary=not pooled and in_primary(key, primary),
                             provenance=dict(provenance[key]), pValue=primary_lines.get("oneSidedPValue"), **summary))
     exploratory = holm_bonferroni([e for e in entries if not e["primary"]])
     primary_entry = next((e for e in entries if e["primary"]), None)
+    if pooled:
+        members = [key for key in groups if in_primary(key, primary)]
+        if members:
+            primary_rows = [row for key in members for row in groups[key]]
+            group = {k: ("*" if k in pooled else primary["group"][k]) for k in GROUP_KEYS}
+            tally = sum((provenance[key] for key in members), Counter())
+            summary = summarize(audit(primary_rows, "football", "raw", market=primary["group"]["market"], pooled=pooled))
+            primary_entry = dict(id=group_id(primary["group"], pooled), group=group, primary=True, pooled=list(pooled),
+                                 members=len(members), provenance=dict(tally),
+                                 pValue=summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {}).get("oneSidedPValue"),
+                                 **summary)
     return dict(
         sport="football",
         probability="raw",
@@ -111,7 +132,7 @@ def fmt(value, digits=3):
 def markdown(report, limit=40):
     reg = report["primary"]["registration"]
     lines = ["# Football calibration benchmark", "",
-             f"Primary test (registered {reg['registeredAt']}): {group_id(reg['group'])}, "
+             f"Primary test (registered {reg['registeredAt']}): {group_id(reg['group'], reg.get('pool', []))}, "
              f"{reg['devig']} de-vig, {reg['probability']} probabilities. Status: {report['primary']['status']}.", ""]
     # The primary group first, then the largest exploratory groups; the JSON report keeps every group.
     exploratory = sorted(report["exploratory"], key=lambda e: (-e["eligible"], e["id"]))

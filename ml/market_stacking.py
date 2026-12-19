@@ -318,14 +318,24 @@ def evaluate(rows, method, balanced):
                 forwardDays=len(losses), skippedDays=skipped)
 
 
-def audit(rows, sport, probability, market=None):
+POOLABLE = ("competition",)
+
+
+def audit(rows, sport, probability, market=None, pooled=()):
+    """pooled names group fields a pre-registered test may span (only competition): rows must still identify their
+    competition, but several competitions with one market, source, product and model version count as one group.
+    Day clustering already absorbs what the competitions of one day share."""
+    pooled = tuple(pooled)
+    if any(field not in POOLABLE for field in pooled):
+        raise ValueError(f"only {', '.join(POOLABLE)} can be pooled")
     data, counts = eligible(rows, sport, probability, market)
     days = Counter(x["day"] for x in data)
     groups = sorted(
         {(x["market"], x["source"], x["product"], x.get("competition"), x.get("modelVersion")) for x in data},
         key=lambda g: tuple("" if v is None else str(v) for v in g),
     )
-    mixed_groups = len(groups) > 1
+    identities = {(m, s, p, None if "competition" in pooled else c, mv) for m, s, p, c, mv in groups}
+    mixed_groups = len(identities) > 1
     sentinels = (None, "", "unspecified", "other", "unknown")
     missing_group_identity = any(
         s in sentinels or p in sentinels or c in sentinels or mv in sentinels
@@ -339,6 +349,7 @@ def audit(rows, sport, probability, market=None):
         days=days,
         events=len({x["event"] for x in data}),
         groups=[dict(market=m, source=s, product=p, competition=c, modelVersion=mv) for m, s, p, c, mv in groups],
+        pooled=list(pooled),
         mixedGroups=mixed_groups,
         missingGroupIdentity=missing_group_identity,
         evidence=("pooled_diagnostic_only" if mixed_groups
@@ -396,12 +407,14 @@ if __name__ == "__main__":
     parser.add_argument("--sport", choices=["football", "basketball"], required=True)
     parser.add_argument("--probability", choices=["raw", "blended"], default="raw")
     parser.add_argument("--market")
+    parser.add_argument("--pool", action="append", choices=list(POOLABLE), default=[],
+                        help="Group field a pre-registered test may span, such as competition")
     parser.add_argument("--input", type=Path, help="Frozen paired quotes in JSONL format")
     parser.add_argument("--db", type=Path, default=Path("data/app.db"))
     args = parser.parse_args()
     if args.input:
         with args.input.open() as file:
-            output = audit(map(json.loads, file), args.sport, args.probability, args.market)
+            output = audit(map(json.loads, file), args.sport, args.probability, args.market, pooled=args.pool)
     elif args.sport == "basketball":
         db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
         db.row_factory = sqlite3.Row

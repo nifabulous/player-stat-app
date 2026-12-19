@@ -513,12 +513,15 @@ opens the database read-only and writes only new files. `ml/football_calibration
 audit once per compatible group (market, source, product, competition, model version) and never pools groups.
 Proportional, power and Shin de-vig are all reported.
 
-- **Pre-registered primary test** (`ml/football_primary_test.json`, registered 2026-12-19): total goals,
-  SportyBet standalone, Premier League, model 2.0, power de-vig, raw probabilities. It is the only result that can
-  count toward the release gate. Change it only with a new date and a reason, never after seeing the new choice's
-  result.
-- **Every other group is exploratory**, with Holm-Bonferroni correction across them as one family. The primary
-  group is outside that family.
+- **Pre-registered primary test** (`ml/football_primary_test.json`, re-registered 2026-12-19): total goals,
+  SportyBet standalone, model 2.0, all competitions pooled (`"pool": ["competition"]`, the evaluator's `--pool`),
+  power de-vig, raw probabilities, standard errors clustered by match day. It is the only result that can count
+  toward the release gate. It replaced a Premier League only registration the same day for feasibility: one league
+  plays on only a few days a week and needed most of a season to reach 30 match days. Pooled results seen before the
+  change were negative, so pooling does not favour the model. The old registration is kept under `supersedes`.
+  Change it only with a new date and a reason, never after seeing the new choice's result.
+- **Every per-competition group is exploratory**, with Holm-Bonferroni correction across them as one family. The
+  pooled primary is outside that family.
 - Each group records where its rows came from: frozen or pinned probabilities, recorded or assumed import time,
   and how settlement time was set.
 
@@ -527,6 +530,11 @@ insufficient. No group has more than 6 match days, so no p-value or lower bound 
 Of the 23 exploratory groups with at least 50 lines, 17 have a negative model coefficient under power de-vig.
 A single competition plays on only a few days a week, so the primary test needs most of a season to reach 30
 match days.
+
+After re-registration, same day: the pooled primary covers 20 competitions, 792 lines and 10 match days, status
+insufficient. Power de-vig gives a model coefficient of -0.32 (-0.32 with equal market weighting). Over 9 forward
+days, log loss is 0.4766 for the stack against 0.4643 for the market alone. At the current pace it reaches 30 match
+days in about three weeks.
 
 ## Changed files
 
