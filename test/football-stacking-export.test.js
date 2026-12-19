@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {openDb} = require('../server/db');
-const {importFootballMarketQuotes} = require('../server/football-market-quotes');
+const {importFootballMarketQuotes, hasImportedAtColumn} = require('../server/football-market-quotes');
 const {modelProbabilityForQuote} = require('../server/football-quote-model');
 const {LINE_DISTRIBUTIONS} = require('../server/football-predictions');
 const {spawnSync} = require('node:child_process');
@@ -61,9 +61,15 @@ function rowsOf(result) {
   return result.rows;
 }
 
-// Quotes written when they were captured, unless a later write time is given.
+// Writes quotes, then sets their recorded write time (the importer always uses the database clock) to the capture
+// time or a later time given, as a capture cycle would have written them then.
 function put(db, capturedAt, quotes, {snapshot = 'pre_close', importedAt = capturedAt} = {}) {
-  return importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt, snapshot, quotes, importedAt});
+  const written = importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt, snapshot, quotes});
+  if (hasImportedAtColumn(db)) {
+    db.prepare('UPDATE football_market_quotes SET imported_at = ? WHERE match_id = ? AND snapshot = ? AND captured_at = ?')
+      .run(importedAt, 'fm_1', snapshot, capturedAt);
+  }
+  return written;
 }
 
 test('pairs each line with the latest two-sided quote the forecast could see, priced from the stored forecast', () => {
@@ -178,11 +184,20 @@ test('quotes written before the import time was recorded are used only when assu
   db.close();
 });
 
-test('the quote importer records the write time once the column exists', () => {
+test('the quote importer records the database clock as the write time, whatever the capture time', () => {
   const db = fixture();
-  put(db, '2026-12-05T12:00:00.000Z', pair('total_goals', 2.5, 1.9, 1.9), {importedAt: '2026-12-05T12:00:03.000Z'});
+  const before = Date.now();
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  const after = Date.now();
   const stored = db.prepare('SELECT DISTINCT imported_at AS importedAt FROM football_market_quotes').all();
-  assert.deepEqual(stored.map(row => row.importedAt), ['2026-12-05T12:00:03.000Z']);
+  assert.equal(stored.length, 1);
+  assert.match(stored[0].importedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  const written = Date.parse(stored[0].importedAt);
+  assert.ok(written >= before - 1000 && written <= after + 1000, stored[0].importedAt);
+  // The importer takes no write time from its caller.
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9),
+    importedAt: '2020-01-01T00:00:00.000Z'});
+  assert.ok(Date.parse(db.prepare('SELECT MIN(imported_at) AS v FROM football_market_quotes').get().v) >= before - 1000);
   db.close();
 });
 

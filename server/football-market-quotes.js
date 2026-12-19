@@ -12,25 +12,22 @@ function importFootballMarketQuotes(db, {
   snapshot = 'pre_close',
   capturedAt,
   quotes = [],
-  // Wall-clock write time, recorded only once the imported_at migration draft is applied. Tests may fix it.
-  importedAt = new Date().toISOString(),
 } = {}) {
   if (!db) throw new Error('db is required');
   if (!matchId) throw new Error('matchId is required');
   if (!Number.isFinite(Date.parse(capturedAt))) throw new Error('capturedAt must be an ISO timestamp');
   if (!['pre_close', 'close'].includes(snapshot)) throw new Error('snapshot must be pre_close or close');
-  if (!Number.isFinite(Date.parse(importedAt))) throw new Error('importedAt must be an ISO timestamp');
+  // The write time comes from the database clock inside the insert, so no caller can set or backdate it.
   const withImportedAt = hasImportedAtColumn(db);
   const insert = db.prepare(`INSERT INTO football_market_quotes
     (match_id, source, bookmaker, market, snapshot, quote_key, line, selection, odds, entity_type, entity_key, entity_name,
      specifier, source_market_id, source_outcome_id, source_event_id, captured_at, payload_json${withImportedAt ? ', imported_at' : ''})
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withImportedAt ? ', ?' : ''})
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withImportedAt ? ", strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : ''})
     ON CONFLICT(match_id, source, bookmaker, market, snapshot, quote_key) DO UPDATE SET line = excluded.line,
       selection = excluded.selection, odds = excluded.odds, entity_type = excluded.entity_type, entity_key = excluded.entity_key,
       entity_name = excluded.entity_name, specifier = excluded.specifier, source_market_id = excluded.source_market_id,
       source_outcome_id = excluded.source_outcome_id, source_event_id = excluded.source_event_id,
       captured_at = excluded.captured_at, payload_json = excluded.payload_json${withImportedAt ? ', imported_at = excluded.imported_at' : ''}`);
-  const imported = new Date(importedAt).toISOString();
   const timestamp = new Date(capturedAt).toISOString();
   let written = 0;
   db.exec('BEGIN IMMEDIATE');
@@ -40,7 +37,7 @@ function importFootballMarketQuotes(db, {
       insert.run(matchId, source, bookmaker, quote.market, snapshot, quote.quoteKey, quote.line ?? null, quote.selection || '', Number(quote.odds),
         quote.entityType || 'match', quote.entityKey || '', quote.entityName || null, quote.specifier || null,
         quote.sourceMarketId || null, quote.sourceOutcomeId || null, quote.sourceEventId || null, timestamp,
-        quote.payload ? JSON.stringify(quote.payload) : null, ...(withImportedAt ? [imported] : []));
+        quote.payload ? JSON.stringify(quote.payload) : null);
       written += 1;
     }
     db.exec('COMMIT');

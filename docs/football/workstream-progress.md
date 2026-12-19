@@ -477,7 +477,7 @@ and `--out` must name a new file, so an export can never overwrite the database 
   lines from any forecast that stored no Dixon-Coles rho); `--frozen-only` leaves them out.
 - Only quotes captured within `--max-quote-age-hours` (default 24) and both captured and written to the database
   at or before the cutoff are paired, with both sides from one capture. The write time is the new `imported_at`
-  column (draft `002_market_quote_imported_at.sql`), which the quote importer fills once the column exists. Older
+  column (draft `002_market_quote_imported_at.sql`), which the importer stamps with the database clock. Older
   rows have no recorded write time and are skipped unless `--assume-imported-at-capture` is given; they are then
   marked `importedAtSource: 'captured_at'`. Whole and quarter lines are skipped. Result, BTTS and the one-sided player ladders
   have no over and under pair, so they are not exported.
