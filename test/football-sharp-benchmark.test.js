@@ -207,7 +207,7 @@ test('downloads each division into a new folder and stops when a file lacks the 
   const code = await main(['--db', dbFile, '--download-dir', downloadDir, '--report-dir', path.join(dir, 'reports'),
     '--now', '2026-12-30T00:00:00Z'], {stdout: sink(), stderr: sink(), env: {}, fetchImpl});
   assert.equal(code, 0);
-  assert.ok(requested.every(url => url.startsWith('https://www.football-data.co.uk/mmz4281/2627/')));
+  assert.ok(requested.every(url => url.startsWith('https://football-data.co.uk/mmz4281/2627/')));
   const [folder] = fs.readdirSync(downloadDir);
   assert.ok(fs.readdirSync(path.join(downloadDir, folder)).includes('E0.csv'));
 
@@ -217,5 +217,12 @@ test('downloads each division into a new folder and stops when a file lacks the 
     '--now', '2026-12-31T00:00:00Z'], {stdout: sink(), stderr, env: {}, fetchImpl: broken});
   assert.equal(failed, 1);
   assert.match(stderr.text, /missing columns/);
+
+  const offline = sink();
+  const refused = async () => { throw new TypeError('fetch failed', {cause: new Error('redirect mode is set to error')}); };
+  const down = await main(['--db', dbFile, '--download-dir', downloadDir, '--report-dir', path.join(dir, 'reports-3'),
+    '--now', '2027-01-01T00:00:00Z'], {stdout: sink(), stderr: offline, env: {}, fetchImpl: refused});
+  assert.equal(down, 1);
+  assert.match(offline.text, /E0\.csv could not be fetched: redirect mode is set to error/);
   assert.equal(fs.existsSync(path.join(dir, 'reports-2')), false);
 });

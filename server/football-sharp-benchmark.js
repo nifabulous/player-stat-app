@@ -14,7 +14,8 @@ const {normalizeText} = require('./football-normalize');
 const {fetchWithTimeout} = require('./providers/fetch-utils');
 
 const REGISTRATION = require('./football/sharp-price-test.json');
-const BASE_URL = 'https://www.football-data.co.uk/mmz4281';
+// The shared fetch helper refuses redirects, and www.football-data.co.uk redirects here.
+const BASE_URL = 'https://football-data.co.uk/mmz4281';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const REQUIRED_COLUMNS = Object.freeze(['Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG',
   ...REGISTRATION.referencePreClose, ...REGISTRATION.referenceClose]);
@@ -153,7 +154,12 @@ async function downloadReference({fetchImpl = globalThis.fetch, downloadDir, sea
   fs.mkdirSync(folder);
   for (const code of Object.keys(COMPETITION_CODES)) {
     const url = `${BASE_URL}/${season}/${code}.csv`;
-    const response = await fetchWithTimeout(fetchImpl, url, {headers: {'user-agent': 'player-stat-research/1.0'}});
+    let response;
+    try {
+      response = await fetchWithTimeout(fetchImpl, url, {headers: {'user-agent': 'player-stat-research/1.0'}});
+    } catch (error) {
+      throw new Error(`${url} could not be fetched: ${error.cause?.message || error.message}`);
+    }
     if (!response.ok) throw new Error(`${url} answered ${response.status}`);
     const text = await response.text();
     if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error(`${url} is larger than ${MAX_FILE_BYTES} bytes`);
