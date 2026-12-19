@@ -339,7 +339,8 @@ function sgmMatch(game) {
     const offer = sgmSkipMarket(row?.market) ? null : sgmOffer(row);
     if (offer) offers.push(offer); else skippedRows++;
   }
-  return {id: game.url || game.title || game.fixture, startsAt, sourceUrl: game.url || null,
+  const product = game.product === 'standalone' ? 'standalone' : 'sgm';
+  return {id: game.url || game.title || game.fixture, startsAt, sourceUrl: game.url || null, product,
     competitors: [{name: teams[0], role: 'home'}, {name: teams[1], role: 'away'}], offers, skippedRows};
 }
 
@@ -380,6 +381,9 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
     const eventRows = [];
     const pairRows = new Map();
     const sourceUrl = match?.sourceUrl || match?.url || null;
+    const product = match?.product === 'sgm' || match?.product === 'standalone'
+      ? match.product
+      : (sourceUrl && /\/sgm(?:\/|$|\?)/i.test(sourceUrl) ? 'sgm' : 'standalone');
     for (const offer of offerList(match)) {
       const name = offerName(offer);
       const market = normalizedMarket(name);
@@ -424,7 +428,7 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
         if (isOverUnder && entityKey) {
           const key = `${market}|${entityKey}|${line ?? ''}`;
           const current = pairRows.get(key) || {gameId: game.gameId, playerId: player?.id || null, teamId: team?.teamId || null,
-            market, selection: entityKey === 'match' ? 'match' : null, line, odds: null, overOdds: null, underOdds: null, sourceUrl};
+            market, selection: entityKey === 'match' ? 'match' : null, line, odds: null, overOdds: null, underOdds: null, sourceUrl, product, observed: true};
           if (/^over/.test(side)) current.overOdds = odds;
           if (/^under/.test(side)) current.underOdds = odds;
           pairRows.set(key, current);
@@ -432,7 +436,7 @@ function normalizeStakeMatches(matches, {db, season, capturedAt, provider = 'sta
         }
         if (market === 'moneyline' || market === 'spread') {
           if (!team) continue;
-          eventRows.push({gameId: game.gameId, teamId: team.teamId, market, selection: team.selection, line, odds, sourceUrl});
+          eventRows.push({gameId: game.gameId, teamId: team.teamId, market, selection: team.selection, line, odds, sourceUrl, product, observed: true});
         }
       }
     }

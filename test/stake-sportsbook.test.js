@@ -31,8 +31,8 @@ test('normalizes Stake match-winner selections into canonical moneyline rows', (
   assert.equal(result.matched, 1);
   assert.equal(result.skipped, 1);
   assert.deepEqual(result.rows, [
-    {gameId: 'stake-game', teamId: 'stake-home', market: 'moneyline', selection: 'home', line: null, odds: 1.8, sourceUrl: null},
-    {gameId: 'stake-game', teamId: 'stake-away', market: 'moneyline', selection: 'away', line: null, odds: 2.2, sourceUrl: null},
+    {gameId: 'stake-game', teamId: 'stake-home', market: 'moneyline', selection: 'home', line: null, odds: 1.8, sourceUrl: null, product: 'standalone', observed: true},
+    {gameId: 'stake-game', teamId: 'stake-away', market: 'moneyline', selection: 'away', line: null, odds: 2.2, sourceUrl: null, product: 'standalone', observed: true},
   ]);
   db.close();
 });

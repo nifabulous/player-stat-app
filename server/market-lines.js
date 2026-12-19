@@ -51,7 +51,18 @@ function validateRow(db, row, index) {
   const overOdds = numberOrNull(row.overOdds, `${label}.overOdds`, {positive: true});
   const underOdds = numberOrNull(row.underOdds, `${label}.underOdds`, {positive: true});
   if (odds === null && (overOdds === null || underOdds === null)) throw new Error(`${label}: odds or both overOdds and underOdds are required`);
-  return {gameId, playerId, teamId, scope, selection, market, line, odds, overOdds, underOdds, sourceUrl: row.sourceUrl ? String(row.sourceUrl) : null};
+  const product = row.product === 'sgm' || row.product === 'standalone' ? row.product : null;
+  const isFresh = typeof row.isFresh === 'boolean' ? row.isFresh : null;
+  const observed = typeof row.observed === 'boolean' ? row.observed : null;
+  const estimated = row.estimated === true;
+  return {
+    gameId, playerId, teamId, scope, selection, market, line, odds, overOdds, underOdds,
+    sourceUrl: row.sourceUrl ? String(row.sourceUrl) : null,
+    ...(product ? {product} : {}),
+    ...(isFresh !== null ? {isFresh} : {}),
+    ...(observed !== null ? {observed} : {}),
+    ...(estimated ? {estimated: true} : {}),
+  };
 }
 
 function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows = [], now = new Date().toISOString()} = {}) {
@@ -73,7 +84,18 @@ function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const row of normalized) {
-      const payload = normalizedCaptureWindow ? {...row, captureWindow: normalizedCaptureWindow} : row;
+      const product = row.product === 'sgm' || row.product === 'standalone'
+        ? row.product
+        : (row.sourceUrl && /\/sgm(?:\/|$|\?)/i.test(row.sourceUrl) ? 'sgm' : null);
+      const isFresh = typeof row.isFresh === 'boolean' ? row.isFresh : true;
+      const observed = row.estimated === true ? false : (typeof row.observed === 'boolean' ? row.observed : true);
+      const payload = {
+        ...row,
+        ...(normalizedCaptureWindow ? {captureWindow: normalizedCaptureWindow} : {}),
+        ...(product ? {product} : {}),
+        isFresh,
+        observed,
+      };
       insert.run(crypto.randomUUID(), source, captured, row.gameId, row.playerId, row.teamId, row.scope, row.market, row.selection,
         row.line, row.odds, row.overOdds, row.underOdds, row.sourceUrl, JSON.stringify(payload), importedAt,
         source, captured, row.gameId, row.playerId, row.teamId, row.market, row.selection, row.line);
@@ -109,6 +131,9 @@ function marketRow(row, {cutoffAt = null, maxAgeHours = DEFAULT_MARKET_MAX_AGE_H
     underOdds: row.underOdds,
     sourceUrl: row.sourceUrl,
     captureWindow: row.captureWindow || payload?.captureWindow || null,
+    product: row.product || payload?.product || null,
+    observed: payload?.estimated === true ? false : (typeof payload?.observed === 'boolean' ? payload.observed : true),
+    isFresh: typeof payload?.isFresh === 'boolean' ? payload.isFresh : null,
     payload,
     overProbability: normalized?.overProbability ?? null,
     underProbability: normalized?.underProbability ?? null,

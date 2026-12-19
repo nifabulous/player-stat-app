@@ -65,25 +65,44 @@ function coverageTargets(due) {
 }
 
 function playerPriceCoverage(db, targets, now) {
-  const query = db.prepare(`SELECT DISTINCT captured_at AS capturedAt FROM market_lines
+  const query = db.prepare(`SELECT DISTINCT captured_at AS capturedAt,
+      json_extract(payload_json, '$.product') AS product,
+      COALESCE(json_extract(payload_json, '$.isFresh'), 1) AS isFresh,
+      COALESCE(json_extract(payload_json, '$.estimated'), 0) AS estimated,
+      COALESCE(json_extract(payload_json, '$.observed'), 1) AS observed
+    FROM market_lines
     WHERE game_id=? AND scope='player' AND line IS NOT NULL AND over_odds>1 AND under_odds>1
       AND julianday(captured_at)<=julianday(?) AND julianday(captured_at)<julianday(?)`);
   const scheduled = db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id=?');
   const missing = [];
+  const byProduct = {
+    standalone: {expected: 0, covered: 0},
+    sgm: {expected: 0, covered: 0},
+    unspecified: {expected: 0, covered: 0},
+  };
   let expected = 0;
   for (const {gameId, captureWindow} of targets) {
     expected++;
+    byProduct.standalone.expected++;
+    byProduct.sgm.expected++;
+    byProduct.unspecified.expected++;
     const game = scheduled.get(gameId);
     const scheduledAt = game?.scheduledAt;
     if (!scheduledAt) {
       missing.push({gameId, captureWindow});
       continue;
     }
-    const found = query.all(gameId, now, scheduledAt).some(({capturedAt}) =>
-      captureWindowForGame({scheduledAt, capturedAt}) === captureWindow);
-    if (!found) missing.push({gameId, captureWindow});
+    const matching = query.all(gameId, now, scheduledAt).filter(row =>
+      row.isFresh !== 0 && row.estimated !== 1 && row.observed !== 0
+      && captureWindowForGame({scheduledAt, capturedAt: row.capturedAt}) === captureWindow);
+    if (!matching.length) {
+      missing.push({gameId, captureWindow});
+      continue;
+    }
+    const products = new Set(matching.map(row => row.product === 'sgm' || row.product === 'standalone' ? row.product : 'unspecified'));
+    for (const product of products) byProduct[product].covered++;
   }
-  return {expected, covered: expected - missing.length, missing};
+  return {expected, covered: expected - missing.length, missing, byProduct};
 }
 
 async function runMarketCaptureCycle({
