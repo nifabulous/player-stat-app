@@ -538,6 +538,27 @@ loss is 0.4766 for the stack against 0.4643 for the market alone. The confirmato
 2026-12-20. Pooled total goals gained about 10 match days in two weeks, so it should reach 30 match days in roughly
 six weeks.
 
+## Closing-line test (2026-12-19)
+
+`ml/football_closing_line.py` asks whether SportyBet's closing price moves toward the model. The export now carries
+each line's closing price (`closeOver`, `closeUnder`, `closeCaptured`: the last pair from the same source after the
+paired quote and before kickoff). With power de-vig, it regresses the logit move from the paired price to the close on
+the model's logit disagreement with the paired price, clustered by match. It needs no results, so it answers sooner
+than the stacking test, but it is exploratory, not a release gate.
+
+    node server/football-stacking-export.js --db data/app.db --out rows.jsonl --assume-imported-at-capture
+    python3 ml/football_closing_line.py --input rows.jsonl
+
+First run, 2026-12-19: 3,879 lines with a closing price across 120 matches.
+
+- Slope -0.002 (standard error 0.003).
+- The close moved toward the model on 49% of the lines that moved.
+- The model's favoured side moved +0.0001 (standard error 0.0002) in fair probability by the close.
+- No market family stands out once ten families are compared: corners total t = 1.7, home corners t = -1.9.
+
+The market does not move toward the model. Together with the negative stacking coefficients, the football model shows
+no information beyond SportyBet's prices in goals, corners or cards.
+
 ## Changed files
 
 - `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,
