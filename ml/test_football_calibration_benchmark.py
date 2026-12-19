@@ -82,11 +82,23 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(sorted(e["group"]["competition"] for e in report["exploratory"]), ["La Liga", "Premier League"])
         self.assertIn("|*|", markdown(report))
 
+    def test_a_forward_only_primary_ignores_matches_before_its_cutoff(self):
+        forward = dict(PRIMARY, group={k: v for k, v in PRIMARY["group"].items() if k != "competition"}, pool=["competition"],
+                       evaluateFrom="2026-12-04T00:00:00Z")
+        primary = benchmark(sample(), forward)["primary"]["result"]
+        # Days 4 to 6 count; days 1 to 3 (36 of 72 lines) are before the cutoff.
+        self.assertEqual((primary["eligible"], primary["beforeEvaluateFrom"], primary["days"]), (36, 36, 3))
+        later = dict(forward, evaluateFrom="2027-01-01T00:00:00Z")
+        report = benchmark(sample(), later)
+        self.assertEqual(report["primary"]["status"], "no-rows")
+        self.assertEqual(len(report["exploratory"]), 2)
+
     def test_registration_is_validated(self):
         registered = load_primary(DEFAULT_PRIMARY)
         self.assertEqual(registered["pool"], ["competition"])
         self.assertEqual(registered["group"], {k: v for k, v in PRIMARY["group"].items() if k != "competition"})
         self.assertIn("reason", registered["supersedes"])
+        self.assertEqual(registered["evaluateFrom"], "2026-12-20T00:00:00Z")
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / "bad.json"
             bad.write_text(json.dumps(dict(PRIMARY, devig="shin")))
@@ -96,6 +108,13 @@ class BenchmarkTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_primary(bad)
             bad.write_text(json.dumps(dict(PRIMARY, pool=["market"])))
+            with self.assertRaises(ValueError):
+                load_primary(bad)
+            no_cutoff = dict(PRIMARY, group={k: v for k, v in PRIMARY["group"].items() if k != "competition"}, pool=["competition"])
+            bad.write_text(json.dumps(no_cutoff))
+            with self.assertRaises(ValueError):
+                load_primary(bad)
+            bad.write_text(json.dumps(dict(no_cutoff, evaluateFrom="soon")))
             with self.assertRaises(ValueError):
                 load_primary(bad)
 

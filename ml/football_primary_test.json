@@ -9,9 +9,10 @@
   "pool": [
     "competition"
   ],
+  "evaluateFrom": "2026-12-20T00:00:00Z",
   "devig": "power",
   "probability": "raw",
-  "rationale": "Total goals is the football model's core output (expected goals) and the two-sided market with the most quotes. All competitions are pooled for this one market, source, product and model version, with standard errors clustered by match day, because a single competition plays on only a few days a week and would need most of a season to reach the 30 match days the gate requires. Power de-vig and raw probabilities follow the evaluator's pre-registered primary method. Every per-competition group is exploratory and Holm-Bonferroni corrected. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice.",
+  "rationale": "Total goals is the football model's core output (expected goals) and the two-sided market with the most quotes. All competitions are pooled for this one market, source, product and model version, with standard errors clustered by match day, because a single competition plays on only a few days a week and would need most of a season to reach the 30 match days the gate requires. Power de-vig and raw probabilities follow the evaluator's pre-registered primary method. Every per-competition group is exploratory and Holm-Bonferroni corrected. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice. Only matches starting on or after evaluateFrom count, so no result seen before this registration is part of the confirmatory test; earlier matches stay exploratory.",
   "supersedes": {
     "registeredAt": "2026-12-19",
     "group": {

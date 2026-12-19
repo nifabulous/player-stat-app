@@ -16,6 +16,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -42,11 +43,32 @@ def load_primary(path):
     missing = [k for k in GROUP_KEYS if k not in pooled and not primary.get("group", {}).get(k)]
     if missing:
         raise ValueError(f"primary test is missing {', '.join(missing)}")
+    # A registration made after results were seen must look forward only: matches starting before evaluateFrom never
+    # count toward it. Required for a pooled test, whose pool was chosen after earlier pooled results were read.
+    if primary.get("evaluateFrom") is not None and not stamp_ok(primary["evaluateFrom"]):
+        raise ValueError("evaluateFrom must be an ISO timestamp")
+    if pooled and primary.get("evaluateFrom") is None:
+        raise ValueError("a pooled primary test needs evaluateFrom")
     if primary.get("devig") != PRIMARY_DEVIG:
         raise ValueError(f"primary de-vig {primary.get('devig')!r} differs from the evaluator's {PRIMARY_DEVIG!r}")
     if primary.get("probability") != "raw":
         raise ValueError("the primary test uses raw model probabilities")
     return primary
+
+
+def stamp_ok(value):
+    try:
+        datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return True
+    except ValueError:
+        return False
+
+
+def starts_from(row, evaluate_from):
+    if evaluate_from is None:
+        return True
+    start = datetime.fromisoformat(str(row["start"]).replace("Z", "+00:00"))
+    return start >= datetime.fromisoformat(str(evaluate_from).replace("Z", "+00:00"))
 
 
 def split_groups(rows):
@@ -91,6 +113,8 @@ def in_primary(key, primary):
 def benchmark(rows, primary):
     groups, skips, provenance = split_groups(rows)
     pooled = tuple(primary.get("pool", []))
+    # A pooled or forward-only primary is computed from its own rows; every per-competition group stays exploratory.
+    separate = bool(pooled) or primary.get("evaluateFrom") is not None
     entries = []
     for key in sorted(groups, key=lambda g: tuple("" if v is None else str(v) for v in g)):
         group = dict(zip(GROUP_KEYS, key))
@@ -98,19 +122,21 @@ def benchmark(rows, primary):
         summary = summarize(result)
         primary_lines = summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {})
         # With a pooled primary every per-competition group, its own members included, stays exploratory.
-        entries.append(dict(id=group_id(group), group=group, primary=not pooled and in_primary(key, primary),
+        entries.append(dict(id=group_id(group), group=group, primary=not separate and in_primary(key, primary),
                             provenance=dict(provenance[key]), pValue=primary_lines.get("oneSidedPValue"), **summary))
     exploratory = holm_bonferroni([e for e in entries if not e["primary"]])
     primary_entry = next((e for e in entries if e["primary"]), None)
-    if pooled:
+    if separate:
         members = [key for key in groups if in_primary(key, primary)]
-        if members:
-            primary_rows = [row for key in members for row in groups[key]]
+        evaluate_from = primary.get("evaluateFrom")
+        primary_rows = [row for key in members for row in groups[key] if starts_from(row, evaluate_from)]
+        if primary_rows:
             group = {k: ("*" if k in pooled else primary["group"][k]) for k in GROUP_KEYS}
             tally = sum((provenance[key] for key in members), Counter())
             summary = summarize(audit(primary_rows, "football", "raw", market=primary["group"]["market"], pooled=pooled))
             primary_entry = dict(id=group_id(primary["group"], pooled), group=group, primary=True, pooled=list(pooled),
-                                 members=len(members), provenance=dict(tally),
+                                 members=len(members), provenance=dict(tally), evaluateFrom=evaluate_from,
+                                 beforeEvaluateFrom=sum(len(groups[key]) for key in members) - len(primary_rows),
                                  pValue=summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {}).get("oneSidedPValue"),
                                  **summary)
     return dict(
