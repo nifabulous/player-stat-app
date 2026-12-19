@@ -12,6 +12,8 @@
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
     match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
     insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-analyst.js']),
+    // On-demand basketball expansion components (served via APP_MODULES; loaded via loadAppModule('basketball')).
+    basketball: Object.freeze(['/app/basketball/workload-card.js', '/app/basketball/competition-profile.js', '/app/basketball/rotation-predictions.js', '/app/basketball/index.js']),
   });
   const VIEW_MODULE = Object.freeze({
     history: 'history',
@@ -20,6 +22,7 @@
     player: 'profile',
     match: 'match',
     insights: 'insights',
+    basketball: 'basketball',
   });
   const modulePromises = new Map();
   const scriptPromises = new Map();
@@ -49,7 +52,17 @@
       return Promise.reject(new Error(`Unknown browser module: ${name}`));
     }
     if (!modulePromises.has(name)) {
-      modulePromises.set(name, MODULES[name].reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve()).then(() => name));
+      modulePromises.set(
+        name,
+        MODULES[name]
+          .reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve())
+          .then(() => {
+            if (name === 'basketball' && root && root.PSLBasketballUI && typeof root.PSLBasketballUI.registerBasketballUi === 'function') {
+              root.PSLBasketballUI.registerBasketballUi(root.PSLSportUiRegistry || {});
+            }
+            return name;
+          }),
+      );
     }
     return modulePromises.get(name);
   }

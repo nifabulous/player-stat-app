@@ -387,7 +387,7 @@ test('serves focused browser modules instead of one application script', () => w
   const page = await (await fetch(`${base}/`)).text();
   const eagerModules = ['core', 'views', 'module-loader', 'runtime', 'bootstrap'];
   const {MODULES} = require('../public/app/module-loader');
-  const lazyModules = new Set(Object.values(MODULES).flat().map(src => path.basename(src, '.js')));
+  const lazyModulePaths = new Set(Object.values(MODULES).flat());
   for (const name of eagerModules) {
     assert.match(page, new RegExp(`<script src="/app/${name}\\.js\\?v=[^"]+" defer><\\/script>`));
     const response = await fetch(`${base}/app/${name}.js`);
@@ -396,13 +396,13 @@ test('serves focused browser modules instead of one application script', () => w
     const source = await response.text();
     assert.ok(source.split(/\r?\n/).length <= 650, `${name} module is too large`);
   }
-  for (const name of lazyModules) {
-    assert.doesNotMatch(page, new RegExp(`<script src="/app/${name}\\.js(?:\\?v=[^"]+)?" defer><\\/script>`));
-    const response = await fetch(`${base}/app/${name}.js`);
-    assert.equal(response.status, 200, name);
+  for (const src of lazyModulePaths) {
+    assert.doesNotMatch(page, new RegExp(`<script src="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\?v=[^"]+)?" defer><\\/script>`));
+    const response = await fetch(`${base}${src}`);
+    assert.equal(response.status, 200, src);
     assert.match(response.headers.get('content-type'), /^application\/javascript/);
     const source = await response.text();
-    assert.ok(source.split(/\r?\n/).length <= 650, `${name} module is too large`);
+    assert.ok(source.split(/\r?\n/).length <= 650, `${src} module is too large`);
   }
   const loader = await (await fetch(`${base}/app/module-loader.js`)).text();
   assert.match(loader, /MODULES/);
