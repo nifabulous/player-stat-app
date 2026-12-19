@@ -100,15 +100,69 @@ function selectionOdds(selection) {
   return number(selection?.decimalOdds ?? selection?.odds ?? selection?.price);
 }
 
-function lineValue(offer, selection) {
-  return number(selection?.line ?? selection?.points ?? selection?.handicap ?? offer?.line ?? offer?.points ?? offer?.handicap);
-}
+// Exact offer names only. Stake lists variants such as "1x2 (1up)", "1x2 & Both Teams to Score", team totals and
+// half markets next to the full-time markets, and a loose pattern let those overwrite the real prices.
+const MARKET_NAMES = new Map([
+  ['1x2', '1x2'], ['match winner', '1x2'], ['match result', '1x2'], ['full time result', '1x2'],
+  ['total', 'ou25'], ['total goals', 'ou25'], ['asian total', 'ou25'], ['over under', 'ou25'],
+  ['asian handicap', 'ah'],
+]);
+const TOTAL_LINE = 2.5;
+const CLOSED_EVENT = /live|in ?play|ended|finished|closed|suspended|cancel|postpon|abandon/;
 
 function marketType(name) {
-  if (/match winner|game winner|1x2|three way|winner/.test(name)) return '1x2';
-  if (/total goals|goals over|match goals|game total|total\b/.test(name)) return 'ou25';
-  if (/asian handicap|handicap|spread/.test(name)) return 'ah';
-  return null;
+  return MARKET_NAMES.get(name) || null;
+}
+
+// The line sits on each selection in Stake's feed; older payloads put it on the offer.
+function selectionLine(offer, selection) {
+  return number(selection?.line ?? selection?.points ?? selection?.handicap) ?? number(offer?.line ?? offer?.points ?? offer?.handicap);
+}
+
+// Prices for one match: the plain full-time 1x2, the 2.5 goal total, and the Asian handicap pair nearest even prices.
+function matchPrices(match, {matchId, provider, bookmaker, homeName, awayName}) {
+  const row = market => ({matchId, source: provider, bookmaker, market, line: market === 'ou25' ? TOTAL_LINE : null,
+    priceHome: null, priceDraw: null, priceAway: null, priceOver: null, priceUnder: null});
+  const result = row('1x2');
+  const total = row('ou25');
+  const handicaps = new Map();
+  for (const offer of offerList(match)) {
+    const market = marketType(offerName(offer));
+    if (!market || String(offer?.status || '').toLowerCase() === 'suspended') continue;
+    const offerPrices = {home: null, draw: null, away: null};
+    for (const selection of selections(offer)) {
+      const oddsValue = selectionOdds(selection);
+      if (selection?.available === false || oddsValue === null || oddsValue <= 1) continue;
+      const side = selectionSide(selection, homeName, awayName);
+      if (market === '1x2' && side && side in offerPrices && offerPrices[side] === null) offerPrices[side] = oddsValue;
+      if (market === 'ou25' && (side === 'over' || side === 'under') && selectionLine(offer, selection) === TOTAL_LINE) {
+        const key = side === 'over' ? 'priceOver' : 'priceUnder';
+        if (total[key] === null) total[key] = oddsValue;
+      }
+      if (market === 'ah' && (side === 'home' || side === 'away')) {
+        const line = selectionLine(offer, selection);
+        if (line === null) continue;
+        // A pair is keyed by the home line: a selection carries its own line, an offer-level line is the home line.
+        const ownLine = number(selection?.line ?? selection?.points ?? selection?.handicap) !== null;
+        const homeLine = side === 'home' || !ownLine ? line : -line;
+        const pair = handicaps.get(homeLine) || {home: null, away: null};
+        if (pair[side] === null) pair[side] = oddsValue;
+        handicaps.set(homeLine, pair);
+      }
+    }
+    // The first complete plain 1x2 offer wins; a later offer never overwrites it.
+    if (market === '1x2' && result.priceHome === null && offerPrices.home && offerPrices.draw && offerPrices.away) {
+      result.priceHome = offerPrices.home; result.priceDraw = offerPrices.draw; result.priceAway = offerPrices.away;
+    }
+  }
+  const rows = [];
+  // Implied probabilities of a real 1x2 sum above 1 (the margin); anything below is not one market.
+  if (result.priceHome && 1 / result.priceHome + 1 / result.priceDraw + 1 / result.priceAway >= 1) rows.push(result);
+  if (total.priceOver && total.priceUnder) rows.push(total);
+  const evenest = [...handicaps.entries()].filter(([, pair]) => pair.home && pair.away)
+    .sort(([lineA, a], [lineB, b]) => Math.abs(a.home - a.away) - Math.abs(b.home - b.away) || Math.abs(lineA) - Math.abs(lineB))[0];
+  if (evenest) rows.push({...row('ah'), line: evenest[0], priceHome: evenest[1].home, priceAway: evenest[1].away});
+  return rows;
 }
 
 function canonicalMatches(db, {competition, season}) {
@@ -180,7 +234,9 @@ function selectionSide(selection, homeName, awayName) {
 
 function normalizeStakeFootballMatches(matches, {db, competition = 'Premier League', season = '2026/27', capturedAt, provider = 'stake-sportsbook', bookmaker = 'stake', snapshot = 'pre_close', matchIds = null} = {}) {
   if (!db) throw new Error('db is required');
-  if (!Number.isFinite(Date.parse(capturedAt))) throw new Error('capturedAt must be an ISO timestamp');
+  // A capture time that does not parse is rejected here, so the pregame check below always has a real time.
+  const capturedMs = Date.parse(capturedAt);
+  if (!Number.isFinite(capturedMs)) throw new Error('capturedAt must be an ISO timestamp');
   if (!['pre_close', 'close'].includes(snapshot)) throw new Error('snapshot must be pre_close or close');
   const games = canonicalMatches(db, {competition, season});
   const wantedMatchIds = Array.isArray(matchIds) && matchIds.length ? new Set(matchIds.map(String)) : null;
@@ -191,33 +247,14 @@ function normalizeStakeFootballMatches(matches, {db, competition = 'Premier Leag
     const game = matchCanonical(match, games, {competition});
     if (!game) { skipped++; continue; }
     if (wantedMatchIds && !wantedMatchIds.has(String(game.matchId))) { skipped++; continue; }
+    // Only prices for a match that has not started: a live or finished status, or a kickoff at or before the capture,
+    // means the odds are not pregame prices, whatever else the feed says.
+    if (CLOSED_EVENT.test(String(match?.status || '').toLowerCase())) { skipped++; continue; }
+    const kickoffMs = Date.parse(matchStart(match) || '');
+    if (!Number.isFinite(kickoffMs) || kickoffMs <= capturedMs) { skipped++; continue; }
     const {home, away} = competitorPair(match);
-    const homeName = normalizedName(home.name);
-    const awayName = normalizedName(away.name);
-    const byMarket = new Map();
-    for (const offer of offerList(match)) {
-      const market = marketType(offerName(offer));
-      if (!market || String(offer?.status || '').toLowerCase() === 'suspended') continue;
-      const line = lineValue(offer, {line: offer?.line});
-      const entry = byMarket.get(`${market}|${market === 'ou25' ? (line ?? 2.5) : market === 'ah' ? line ?? '' : ''}`) || {
-        matchId: game.matchId, source: provider, bookmaker, market, line: market === 'ou25' ? (line ?? 2.5) : line ?? null,
-        priceHome: null, priceDraw: null, priceAway: null, priceOver: null, priceUnder: null,
-      };
-      for (const selection of selections(offer)) {
-        const oddsValue = selectionOdds(selection);
-        if (selection?.available === false || oddsValue === null || oddsValue <= 1) continue;
-        const side = selectionSide(selection, homeName, awayName);
-        if (market === '1x2' && side === 'home') entry.priceHome = oddsValue;
-        if (market === '1x2' && side === 'draw') entry.priceDraw = oddsValue;
-        if (market === '1x2' && side === 'away') entry.priceAway = oddsValue;
-        if (market === 'ou25' && side === 'over') entry.priceOver = oddsValue;
-        if (market === 'ou25' && side === 'under') entry.priceUnder = oddsValue;
-        if (market === 'ah' && side === 'home') entry.priceHome = oddsValue;
-        if (market === 'ah' && side === 'away') entry.priceAway = oddsValue;
-      }
-      byMarket.set(`${market}|${market === 'ou25' ? (line ?? 2.5) : market === 'ah' ? line ?? '' : ''}`, entry);
-    }
-    const rows = [...byMarket.values()].filter(row => row.priceHome !== null || row.priceDraw !== null || row.priceAway !== null || row.priceOver !== null || row.priceUnder !== null);
+    const rows = matchPrices(match, {matchId: game.matchId, provider, bookmaker,
+      homeName: normalizedName(home.name), awayName: normalizedName(away.name)});
     if (!rows.length) { skipped++; continue; }
     matched++;
     odds.push(...rows);
