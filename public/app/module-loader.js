@@ -10,7 +10,7 @@
     history: Object.freeze(['/app/history.js']),
     prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']),
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
-    match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
+    match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/basketball/workload-card.js', '/app/basketball/competition-profile.js', '/app/basketball/rotation-predictions.js', '/app/basketball/index.js', '/app/match.js']),
     insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-analyst.js']),
     basketball: Object.freeze(['/app/basketball/workload-card.js', '/app/basketball/competition-profile.js', '/app/basketball/rotation-predictions.js', '/app/basketball/index.js']),
   });
