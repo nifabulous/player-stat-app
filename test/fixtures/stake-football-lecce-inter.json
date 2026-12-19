@@ -1,0 +1,621 @@
+{
+ "id": "1797623100000-lecce-inter",
+ "path": "/sports/soccer/italy/serie-a/1797623100000-lecce-inter",
+ "name": "Lecce - Inter",
+ "type": "match",
+ "status": "upcoming",
+ "startsAt": "2026-12-18T19:45:00.000Z",
+ "endsAt": null,
+ "props": false,
+ "competitors": [
+  {
+   "name": "Lecce",
+   "role": "home"
+  },
+  {
+   "name": "Inter",
+   "role": "away"
+  }
+ ],
+ "offers": [
+  {
+   "name": "1x2",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce",
+     "decimalOdds": 9.6,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1/none/1"
+    },
+    {
+     "name": "Draw",
+     "decimalOdds": 6.2,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1/none/2"
+    },
+    {
+     "name": "Inter",
+     "decimalOdds": 1.24,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1/none/3"
+    }
+   ]
+  },
+  {
+   "name": "1x2 (1up)",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce",
+     "decimalOdds": 3.4,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/ab718f3aa9e6/1"
+    },
+    {
+     "name": "Draw",
+     "decimalOdds": 5.8,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/ab718f3aa9e6/2"
+    },
+    {
+     "name": "Inter",
+     "decimalOdds": 1.16,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/ab718f3aa9e6/3"
+    }
+   ]
+  },
+  {
+   "name": "1x2 (2up)",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce",
+     "decimalOdds": 8,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/1c1fa0515100/1"
+    },
+    {
+     "name": "Draw",
+     "decimalOdds": 5.8,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/1c1fa0515100/2"
+    },
+    {
+     "name": "Inter",
+     "decimalOdds": 1.26,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/1601/1c1fa0515100/3"
+    }
+   ]
+  },
+  {
+   "name": "Draw No Bet",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce",
+     "decimalOdds": 6.4,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/11/none/4"
+    },
+    {
+     "name": "Inter",
+     "decimalOdds": 1.08,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/11/none/5"
+    }
+   ]
+  },
+  {
+   "name": "Both Teams to Score",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Yes",
+     "decimalOdds": 1.86,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/29/none/74"
+    },
+    {
+     "name": "No",
+     "decimalOdds": 1.84,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/29/none/76"
+    }
+   ]
+  },
+  {
+   "name": "Double Chance",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce or Inter",
+     "decimalOdds": 1.13,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/10/none/10"
+    },
+    {
+     "name": "Draw or Inter",
+     "decimalOdds": 1.07,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/10/none/11"
+    },
+    {
+     "name": "Lecce or Draw",
+     "decimalOdds": 3.7,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/10/none/9"
+    }
+   ]
+  },
+  {
+   "name": "Asian Total",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Over 1.75",
+     "decimalOdds": 1.15,
+     "available": true,
+     "line": 1.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/a48a6ce8d51c/12"
+    },
+    {
+     "name": "Under 1.75",
+     "decimalOdds": 5,
+     "available": true,
+     "line": 1.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/a48a6ce8d51c/13"
+    },
+    {
+     "name": "Over 2",
+     "decimalOdds": 1.18,
+     "available": true,
+     "line": 2,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/d5541a570a43/12"
+    },
+    {
+     "name": "Under 2",
+     "decimalOdds": 4.6,
+     "available": true,
+     "line": 2,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/d5541a570a43/13"
+    },
+    {
+     "name": "Over 2.25",
+     "decimalOdds": 1.31,
+     "available": true,
+     "line": 2.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/e9dd0810eba5/12"
+    },
+    {
+     "name": "Under 2.25",
+     "decimalOdds": 3.25,
+     "available": true,
+     "line": 2.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/e9dd0810eba5/13"
+    },
+    {
+     "name": "Over 2.5",
+     "decimalOdds": 1.44,
+     "available": true,
+     "line": 2.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/23c49bc6bfa3/12"
+    },
+    {
+     "name": "Under 2.5",
+     "decimalOdds": 2.65,
+     "available": true,
+     "line": 2.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/23c49bc6bfa3/13"
+    },
+    {
+     "name": "Over 2.75",
+     "decimalOdds": 1.54,
+     "available": true,
+     "line": 2.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/062986da6b91/12"
+    },
+    {
+     "name": "Under 2.75",
+     "decimalOdds": 2.38,
+     "available": true,
+     "line": 2.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/062986da6b91/13"
+    },
+    {
+     "name": "Over 3",
+     "decimalOdds": 1.69,
+     "available": true,
+     "line": 3,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/4e235add0e3c/12"
+    },
+    {
+     "name": "Under 3",
+     "decimalOdds": 2.09,
+     "available": true,
+     "line": 3,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/4e235add0e3c/13"
+    },
+    {
+     "name": "Over 3.25",
+     "decimalOdds": 1.9,
+     "available": true,
+     "line": 3.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/c62932003c3d/12"
+    },
+    {
+     "name": "Under 3.25",
+     "decimalOdds": 1.84,
+     "available": true,
+     "line": 3.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/c62932003c3d/13"
+    },
+    {
+     "name": "Over 3.5",
+     "decimalOdds": 2.12,
+     "available": true,
+     "line": 3.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/0c5b6aa4d196/12"
+    },
+    {
+     "name": "Under 3.5",
+     "decimalOdds": 1.67,
+     "available": true,
+     "line": 3.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/0c5b6aa4d196/13"
+    },
+    {
+     "name": "Over 3.75",
+     "decimalOdds": 2.41,
+     "available": true,
+     "line": 3.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/f95875806aa7/12"
+    },
+    {
+     "name": "Under 3.75",
+     "decimalOdds": 1.53,
+     "available": true,
+     "line": 3.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/f95875806aa7/13"
+    },
+    {
+     "name": "Over 4",
+     "decimalOdds": 2.9,
+     "available": true,
+     "line": 4,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/b3f66ba73bc1/12"
+    },
+    {
+     "name": "Under 4",
+     "decimalOdds": 1.38,
+     "available": true,
+     "line": 4,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/b3f66ba73bc1/13"
+    },
+    {
+     "name": "Over 4.25",
+     "decimalOdds": 3.15,
+     "available": true,
+     "line": 4.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/ce5734f57282/12"
+    },
+    {
+     "name": "Under 4.25",
+     "decimalOdds": 1.32,
+     "available": true,
+     "line": 4.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/ce5734f57282/13"
+    },
+    {
+     "name": "Over 4.5",
+     "decimalOdds": 3.45,
+     "available": true,
+     "line": 4.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/b5deb7d2166b/12"
+    },
+    {
+     "name": "Under 4.5",
+     "decimalOdds": 1.28,
+     "available": true,
+     "line": 4.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/b5deb7d2166b/13"
+    },
+    {
+     "name": "Over 4.75",
+     "decimalOdds": 4.1,
+     "available": true,
+     "line": 4.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/bbb040bafea7/12"
+    },
+    {
+     "name": "Under 4.75",
+     "decimalOdds": 1.21,
+     "available": true,
+     "line": 4.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/18/bbb040bafea7/13"
+    }
+   ]
+  },
+  {
+   "name": "Asian Handicap",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce (0.25)",
+     "decimalOdds": 4.8,
+     "available": true,
+     "line": 0.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/022a6adb6044/1714"
+    },
+    {
+     "name": "Inter (-0.25)",
+     "decimalOdds": 1.16,
+     "available": true,
+     "line": -0.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/022a6adb6044/1715"
+    },
+    {
+     "name": "Lecce (0.5)",
+     "decimalOdds": 3.7,
+     "available": true,
+     "line": 0.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/74a6d7f072ee/1714"
+    },
+    {
+     "name": "Inter (-0.5)",
+     "decimalOdds": 1.25,
+     "available": true,
+     "line": -0.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/74a6d7f072ee/1715"
+    },
+    {
+     "name": "Lecce (0.75)",
+     "decimalOdds": 3.35,
+     "available": true,
+     "line": 0.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/c89f8a71e9bc/1714"
+    },
+    {
+     "name": "Inter (-0.75)",
+     "decimalOdds": 1.3,
+     "available": true,
+     "line": -0.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/c89f8a71e9bc/1715"
+    },
+    {
+     "name": "Lecce (1)",
+     "decimalOdds": 2.95,
+     "available": true,
+     "line": 1,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/8ffb794b4fe5/1714"
+    },
+    {
+     "name": "Inter (-1)",
+     "decimalOdds": 1.36,
+     "available": true,
+     "line": -1,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/8ffb794b4fe5/1715"
+    },
+    {
+     "name": "Lecce (1.25)",
+     "decimalOdds": 2.37,
+     "available": true,
+     "line": 1.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/2921eda4b556/1714"
+    },
+    {
+     "name": "Inter (-1.25)",
+     "decimalOdds": 1.54,
+     "available": true,
+     "line": -1.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/2921eda4b556/1715"
+    },
+    {
+     "name": "Lecce (1.5)",
+     "decimalOdds": 2.05,
+     "available": true,
+     "line": 1.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/fbbccb3649fc/1714"
+    },
+    {
+     "name": "Inter (-1.5)",
+     "decimalOdds": 1.72,
+     "available": true,
+     "line": -1.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/fbbccb3649fc/1715"
+    },
+    {
+     "name": "Lecce (1.75)",
+     "decimalOdds": 1.84,
+     "available": true,
+     "line": 1.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/ed5be1fb3f23/1714"
+    },
+    {
+     "name": "Inter (-1.75)",
+     "decimalOdds": 1.9,
+     "available": true,
+     "line": -1.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/ed5be1fb3f23/1715"
+    },
+    {
+     "name": "Lecce (2)",
+     "decimalOdds": 1.63,
+     "available": true,
+     "line": 2,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/95da9358ed48/1714"
+    },
+    {
+     "name": "Inter (-2)",
+     "decimalOdds": 2.19,
+     "available": true,
+     "line": -2,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/95da9358ed48/1715"
+    },
+    {
+     "name": "Lecce (2.25)",
+     "decimalOdds": 1.51,
+     "available": true,
+     "line": 2.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/b4904065fd17/1714"
+    },
+    {
+     "name": "Inter (-2.25)",
+     "decimalOdds": 2.46,
+     "available": true,
+     "line": -2.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/b4904065fd17/1715"
+    },
+    {
+     "name": "Lecce (2.5)",
+     "decimalOdds": 1.42,
+     "available": true,
+     "line": 2.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/977f9db18339/1714"
+    },
+    {
+     "name": "Inter (-2.5)",
+     "decimalOdds": 2.7,
+     "available": true,
+     "line": -2.5,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/977f9db18339/1715"
+    },
+    {
+     "name": "Lecce (2.75)",
+     "decimalOdds": 1.31,
+     "available": true,
+     "line": 2.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/7a2cd4e48792/1714"
+    },
+    {
+     "name": "Inter (-2.75)",
+     "decimalOdds": 3.25,
+     "available": true,
+     "line": -2.75,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/7a2cd4e48792/1715"
+    },
+    {
+     "name": "Lecce (3)",
+     "decimalOdds": 1.21,
+     "available": true,
+     "line": 3,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/e16aad41397a/1714"
+    },
+    {
+     "name": "Inter (-3)",
+     "decimalOdds": 4.2,
+     "available": true,
+     "line": -3,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/e16aad41397a/1715"
+    },
+    {
+     "name": "Lecce (3.25)",
+     "decimalOdds": 1.18,
+     "available": true,
+     "line": 3.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/41c1c7f64a21/1714"
+    },
+    {
+     "name": "Inter (-3.25)",
+     "decimalOdds": 4.5,
+     "available": true,
+     "line": -3.25,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/16/41c1c7f64a21/1715"
+    }
+   ]
+  },
+  {
+   "name": "1st Goal",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce",
+     "decimalOdds": 3.85,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/8/77a24962a127/6"
+    },
+    {
+     "name": "None",
+     "decimalOdds": 22,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/8/77a24962a127/7"
+    },
+    {
+     "name": "Inter",
+     "decimalOdds": 1.29,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/8/77a24962a127/8"
+    }
+   ]
+  },
+  {
+   "name": "1x2 & Both Teams to Score",
+   "status": "open",
+   "selections": [
+    {
+     "name": "Lecce & Yes",
+     "decimalOdds": 16,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/78"
+    },
+    {
+     "name": "Lecce & No",
+     "decimalOdds": 18,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/80"
+    },
+    {
+     "name": "Draw & Yes",
+     "decimalOdds": 7.2,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/82"
+    },
+    {
+     "name": "Draw & No",
+     "decimalOdds": 22,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/84"
+    },
+    {
+     "name": "Inter & Yes",
+     "decimalOdds": 2.55,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/86"
+    },
+    {
+     "name": "Inter & No",
+     "decimalOdds": 2.16,
+     "available": true,
+     "line": null,
+     "id": "gid://stake/sportsbook/selection/v2/1797623100000-lecce-inter/betradar/sr:match:71945496/35/none/88"
+    }
+   ]
+  }
+ ]
+}
