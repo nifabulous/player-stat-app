@@ -172,6 +172,23 @@ test('a correction whose stored score has changed is not applied, and a blocked 
   db.close();
 });
 
+test('a correction to a source that does not decide the shown score changes nothing in the dry run or the apply', () => {
+  const db = openDb(':memory:');
+  seed(db, {scoreMismatch: true});
+  // Each Flashscore copy also gets a higher-priority FBref row with the same wrong score; correcting only the
+  // Flashscore rows leaves the shown score with FBref, so the pair stays blocked in both the plan and the apply.
+  const rows = db.prepare("SELECT source_match_id AS id, match_id AS matchId, match_date AS date, home_score AS home, away_score AS away FROM football_source_matches WHERE source = 'flashscore'").all();
+  for (const row of rows) {
+    db.prepare(`INSERT INTO football_source_matches (source, source_match_id, match_id, season_id, season_label, match_date,
+        home_source_team_id, away_source_team_id, home_source_team_name, away_source_team_name, home_score, away_score, status)
+      VALUES ('fbref', ?, ?, 1000001, '2026/27', ?, 'x', 'y', 'X', 'Y', ?, ?, 'finished')`).run(`fbx-${row.id}`, row.matchId, row.date, row.home, row.away);
+  }
+  const corrections = rows.map(row => ({source: 'flashscore', sourceMatchId: row.id, from: [row.home, row.away], to: [row.home - 1, row.away], reason: 'test'}));
+  assert.equal(planTeamMerges(db, MERGES, {corrections})[0].status, 'blocked');
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES, {corrections}), /nothing was changed/);
+  db.close();
+});
+
 test('two clubs that carry an id from the same source are blocked', () => {
   const db = openDb(':memory:');
   seed(db);

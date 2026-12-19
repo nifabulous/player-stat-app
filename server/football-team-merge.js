@@ -9,7 +9,7 @@
 //
 // plan* only reads. apply* writes and must run against a backed-up database.
 
-const {recomputeMatch, mergeCanonicalMatches, moveDependentRows} = require('./football-match-linking');
+const {recomputeMatch, mergeCanonicalMatches, moveDependentRows, scoredSource} = require('./football-match-linking');
 
 // keep is the surviving club. A name plus a country (null when the club has none) must identify exactly one team.
 // The first fifteen were found by name, the rest by a name-free scan of match twins. The survivor has more source
@@ -83,18 +83,20 @@ function applySourceScoreCorrections(db, corrections = SOURCE_SCORE_CORRECTIONS)
   return applied;
 }
 
-// The score each match will have once pending corrections are applied, for a match whose stored score is the
-// corrected source's. Read-only: used by the planner.
+// The score each match will show once pending corrections are applied, chosen from its source rows the same way
+// recomputeMatch chooses (scoredSource), so a dry run and --apply agree. Read-only: used by the planner.
 function correctedScores(db, corrections) {
   const scores = new Map();
-  const current = db.prepare('SELECT home_score AS homeScore, away_score AS awayScore FROM football_matches WHERE id = ?');
+  const sourcesOf = db.prepare(`SELECT source, source_match_id AS sourceMatchId, home_score AS homeScore, away_score AS awayScore
+    FROM football_source_matches WHERE match_id = ?`);
   for (const correction of pendingCorrections(db, corrections)) {
-    const row = current.get(correction.matchId);
-    if (row && row.homeScore === correction.from[0] && row.awayScore === correction.from[1]) {
-      scores.set(correction.matchId, {homeScore: correction.to[0], awayScore: correction.to[1]});
-    }
+    const rows = (scores.get(correction.matchId)?.rows || sourcesOf.all(correction.matchId)).map(row => (
+      row.source === correction.source && row.sourceMatchId === correction.sourceMatchId
+        ? {...row, homeScore: correction.to[0], awayScore: correction.to[1]} : row));
+    const shown = scoredSource(rows);
+    scores.set(correction.matchId, {rows, homeScore: shown ? shown.homeScore : null, awayScore: shown ? shown.awayScore : null});
   }
-  return scores;
+  return new Map([...scores].map(([matchId, {homeScore, awayScore}]) => [matchId, {homeScore, awayScore}]));
 }
 
 // Evidence thresholds. A season counts when both clubs have finished matches in it. The smaller club's finished
