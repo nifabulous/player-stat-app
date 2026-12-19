@@ -214,3 +214,19 @@ test('a surviving club with no country takes the duplicate club country', () => 
   assert.equal(db.prepare("SELECT country FROM football_teams WHERE id = 'ft_keep'").get().country, 'Testland');
   db.close();
 });
+
+test('a match of the surviving club against a different opponent is never a twin', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  // Same side, same score and one day after a twin pair, but against another club, so it is a distinct fixture.
+  const twin = db.prepare("SELECT match_date AS d, home_team_id AS h, away_team_id AS a, home_score AS hs, away_score AS aws FROM football_matches WHERE id = 'fm_keep_0_0'").get();
+  const [home, away] = twin.h === 'ft_keep' ? ['ft_keep', 'ft_opp1'] : ['ft_opp1', 'ft_keep'];
+  db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status, home_score, away_score)
+    VALUES ('fm_other_opponent', 1000001, ?, ?, ?, 'finished', ?, ?)`).run(addDay(twin.d, 1), home, away, twin.hs, twin.aws);
+  const plan = planTeamMerges(db, MERGES);
+  assert.equal(plan[0].status, 'ready');
+  const result = applyTeamMergesAtomically(db, MERGES);
+  assert.equal(result.merged[0].mergedMatches, ROUNDS * 2);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_matches WHERE id = 'fm_other_opponent'"), 1);
+  db.close();
+});

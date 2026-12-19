@@ -233,7 +233,7 @@ club and a duplicate). It is not the heuristic. The surviving club has more sour
 except Leeds and Willem II, where the short name has equal identities and equal or more matches; the choice only
 decides which name is displayed, and a survivor with no country takes the duplicate's. Before any write each pair must
 pass an evidence check. Twins are paired one to one (same season, same side, within a day, scores equal when both are
-scored). In every season where both clubs have finished matches at least 80 percent of the smaller club's matches must
+scored, and the opponent is the same club or another copy of one club in this list). In every season where both clubs have finished matches at least 80 percent of the smaller club's matches must
 be twinned, with at least 30 twins overall. A match with several possible twins, both clubs carrying an id from the
 same source, or a match between the two clubs blocks the pair.
 
@@ -251,18 +251,19 @@ League playoff second leg against Roma disagree on the score (1-1 and 5-3; one s
 inside the score). The pair fails the evidence check, so it is not in the list. It needs a decision on that score first.
 This is a separate data-quality finding: score fields that may include penalty shootouts.
 
-Run on a copy of the live database (2026-12-19), all 29 pairs ready, about 220 seconds:
+Run on a copy of the live database (2026-12-19), all 29 pairs ready, about 170 seconds:
 
 | Table | Before | After |
 |---|---:|---:|
 | `football_teams` | 979 | 950 |
-| `football_matches` | 50,634 | 47,079 (3,555 merged) |
+| `football_matches` | 50,634 | 47,153 (3,481 merged) |
 | `football_source_matches`, player lines, lineups, team stats, predictions, quotes, odds, source ids, aliases | unchanged | unchanged |
 
 `foreign_key_check` and `quick_check` clean; no duplicate canonical match groups; every match still has a source match.
 Premier League, La Liga and Serie A seasons 2021/22 to 2025/26 now hold 380 matches each (Serie A 2022/23 holds 381),
 the Bundesliga 308 (306 plus two playoff matches) and Ligue 1 310 for the 18-club seasons. The second scan on the merged
-copy finds Feyenoord only. Finished matches with no player lines fall because the FBref copy of a match with lines now
+copy finds Feyenoord only; 74 matches of merged clubs against Feyenoord stay duplicated until that pair is merged,
+because their opponent is a copy of a club that is not in the list. Finished matches with no player lines fall because the FBref copy of a match with lines now
 merges with the Flashscore copy that had none.
 
 ## F05 goal kicks: provider probe (2026-12-18)

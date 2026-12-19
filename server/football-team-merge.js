@@ -71,18 +71,21 @@ function scoresCompatible(d, k) {
 
 // Pairs each match of the duplicate club with its twin of the surviving club, one to one. A twin is a match in the
 // same season, on the same side, within a day, with a compatible score (equal when both are scored). A match with
-// several candidates, or a candidate claimed by several matches, is ambiguous: it is never paired and blocks the
+// several candidates, or a candidate claimed by several matches, is ambiguous. The opponents must be the same club,
+// or two copies of one club that this same list merges: it is never paired and blocks the
 // merge. Only these validated cross-club pairs are ever merged, so two nearby matches of one club are never collapsed.
-function pairTwins(db, keepId, dropId) {
-  const load = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home,
+function pairTwins(db, keepId, dropId, canonical = (id) => id) {
+  const load = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home, away_team_id AS away,
       home_score AS homeScore, away_score AS awayScore FROM football_matches WHERE home_team_id = ? OR away_team_id = ?`).all(teamId, teamId);
+  const opponent = (row, teamId) => (row.home === teamId ? row.away : row.home);
   const keepRows = load(keepId);
   const candidatesOf = new Map();
   const claims = new Map();
   const dropRows = load(dropId);
   for (const d of dropRows) {
     const candidates = keepRows.filter(k => k.seasonId === d.seasonId && (d.home === dropId) === (k.home === keepId)
-      && Math.abs(Date.parse(k.matchDate) - Date.parse(d.matchDate)) <= DAY_MS && scoresCompatible(d, k));
+      && Math.abs(Date.parse(k.matchDate) - Date.parse(d.matchDate)) <= DAY_MS && scoresCompatible(d, k)
+      && canonical(opponent(k, keepId)) === canonical(opponent(d, dropId)));
     candidatesOf.set(d.id, candidates);
     for (const k of candidates) claims.set(k.id, (claims.get(k.id) || 0) + 1);
   }
@@ -97,8 +100,8 @@ function pairTwins(db, keepId, dropId) {
   return {pairs, ambiguous, dropRows, keepRows};
 }
 
-function seasonTwinStats(db, keepId, dropId) {
-  const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId);
+function seasonTwinStats(db, keepId, dropId, canonical) {
+  const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId, canonical);
   const finished = rows => rows.filter(row => row.homeScore !== null && row.awayScore !== null);
   const countBySeason = rows => finished(rows).reduce((map, row) => map.set(row.seasonId, (map.get(row.seasonId) || 0) + 1), new Map());
   const dropCounts = countBySeason(dropRows);
@@ -128,7 +131,19 @@ function countRows(db, teamId) {
   return {matches, lines};
 }
 
+// Maps each duplicate club in the list to its survivor, so opponents that are themselves split clubs compare equal.
+function canonicalClubs(db, merges) {
+  const survivorOf = new Map();
+  for (const merge of merges) {
+    const keep = resolveTeam(db, merge.keep, merge.country);
+    const drop = resolveTeam(db, merge.drop, merge.dropCountry);
+    if (keep && drop) survivorOf.set(drop.id, keep.id);
+  }
+  return (id) => survivorOf.get(id) || id;
+}
+
 function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
+  const canonical = canonicalClubs(db, merges);
   return merges.map(merge => {
     const keep = resolveTeam(db, merge.keep, merge.country);
     const drop = resolveTeam(db, merge.drop, merge.dropCountry);
@@ -136,10 +151,10 @@ function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
     if (!drop) return {...merge, status: 'already-merged', problems: []};
     if (!keep) return {...merge, status: 'blocked', problems: [`surviving club "${merge.keep}" does not exist`]};
     const problems = [];
-    const seasons = seasonTwinStats(db, keep.id, drop.id);
+    const seasons = seasonTwinStats(db, keep.id, drop.id, canonical);
     const twins = seasons.reduce((sum, season) => sum + season.twins, 0);
     if (twins < MIN_TWINS) problems.push(`only ${twins} twinned matches, need ${MIN_TWINS}`);
-    const ambiguous = pairTwins(db, keep.id, drop.id).ambiguous.length;
+    const ambiguous = pairTwins(db, keep.id, drop.id, canonical).ambiguous.length;
     if (ambiguous) problems.push(`${ambiguous} matches have several possible twins`);
     for (const season of seasons) {
       const smaller = Math.min(season.dropMatches, season.keepMatches);
@@ -197,11 +212,11 @@ function mergeTwinPairs(db, pairs) {
   return pairs.length;
 }
 
-function mergeOne(db, plan) {
+function mergeOne(db, plan, canonical) {
   const {keepId, dropId} = plan;
   const dropMatchesBefore = countRows(db, dropId).matches;
   // Pair the twins before the remap, while the two clubs can still be told apart.
-  const {pairs, ambiguous} = pairTwins(db, keepId, dropId);
+  const {pairs, ambiguous} = pairTwins(db, keepId, dropId, canonical);
   if (ambiguous.length) throw new Error(`nothing was changed; ${plan.drop}: ${ambiguous.length} matches have several possible twins`);
   db.prepare("UPDATE football_source_ids SET entity_id = ? WHERE kind = 'team' AND entity_id = ?").run(keepId, dropId);
   db.prepare('UPDATE football_team_aliases SET entity_team_id = ? WHERE entity_team_id = ?').run(keepId, dropId);
@@ -229,7 +244,8 @@ function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES) {
     const blocked = plans.filter(plan => plan.status === 'blocked' || plan.status === 'missing');
     if (blocked.length) throw new Error(`nothing was changed; ${blocked.length} merges are blocked, first: ${blocked[0].drop} into ${blocked[0].keep}: ${blocked[0].problems.join('; ')}`);
     const duplicatesBefore = duplicateMatchCount(db);
-    const results = plans.filter(plan => plan.status === 'ready').map(plan => mergeOne(db, plan));
+    const canonical = canonicalClubs(db, merges);
+    const results = plans.filter(plan => plan.status === 'ready').map(plan => mergeOne(db, plan, canonical));
     const stray = db.prepare('PRAGMA foreign_key_check').all();
     if (stray.length) throw new Error(`nothing was changed; foreign key check found ${stray.length} problems after the merge`);
     const duplicatesAfter = duplicateMatchCount(db);
