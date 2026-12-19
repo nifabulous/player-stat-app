@@ -93,11 +93,15 @@ class BenchmarkTest(unittest.TestCase):
         mixed = [dict(r, importedAtSource="captured_at") if r.get("event", "").endswith("-0") else r for r in sample()]
         mixed = [dict(r, probabilitySource="pinned") if r.get("event", "").endswith("-1") else r for r in mixed]
         primary = benchmark(mixed, forward)["primary"]["result"]
-        self.assertEqual((primary["eligible"], primary["unverifiedTimestampsOrProbabilities"]), (24, 12))
+        self.assertEqual((primary["eligible"], primary["notConfirmatory"]), (24, 12))
         # A later match whose forecast was made before the cutoff does not count either.
         early_forecast = [dict(r, generated="2026-12-03T23:00:00Z") if r.get("event", "").startswith("pl-5") else r for r in sample()]
         primary = benchmark(early_forecast, forward)["primary"]["result"]
         self.assertEqual((primary["eligible"], primary["beforeEvaluateFrom"]), (30, 42))
+        # Nor does a row that does not name its competition.
+        unnamed = [dict(r, competition="unknown") if r.get("event", "").startswith("ll-6") else r for r in sample()]
+        primary = benchmark(unnamed, forward)["primary"]["result"]
+        self.assertEqual((primary["eligible"], primary["notConfirmatory"]), (30, 6))
         later = dict(forward, evaluateFrom="2027-01-01T00:00:00Z")
         report = benchmark(sample(), later)
         self.assertEqual(report["primary"]["status"], "no-rows")

@@ -24,6 +24,8 @@ if __package__ in (None, ""):
 
 from ml.market_stacking import POOLABLE, PRIMARY_DEVIG, audit, holm_bonferroni  # noqa: E402
 
+# Values that do not identify a group, as the evaluator treats them; a pooled row must still name its competition.
+UNIDENTIFIED = ("", "none", "unspecified", "other", "unknown")
 GROUP_KEYS = ("market", "source", "product", "competition", "modelVersion")
 METHODS = ("proportional", "power", "shin")
 WEIGHTINGS = ("lines", "equalMarkets")
@@ -87,10 +89,11 @@ def starts_from(row, evaluate_from):
 
 
 def confirmatory(row):
-    """A row the forward-only primary may count: a recorded quote write time and a probability from the stored
-    forecast, not an assumed import time or pinned distributions. The evaluator's eligible() then enforces
+    """A row the forward-only primary may count: a named competition, a recorded quote write time and a probability
+    from the stored forecast, not an assumed import time or pinned distributions. The evaluator's eligible() then enforces
     captured <= imported <= cutoff <= generated < start < settled for every row."""
-    return row.get("importedAtSource") == "imported_at" and row.get("probabilitySource") == "frozen"
+    return (row.get("importedAtSource") == "imported_at" and row.get("probabilitySource") == "frozen"
+            and str(row.get("competition") or "").strip().lower() not in UNIDENTIFIED)
 
 
 def split_groups(rows):
@@ -162,7 +165,7 @@ def benchmark(rows, primary):
             primary_entry = dict(id=group_id(primary["group"], pooled), group=group, primary=True, pooled=list(pooled),
                                  members=len(members), provenance=dict(tally), evaluateFrom=evaluate_from,
                                  beforeEvaluateFrom=sum(len(groups[key]) for key in members) - len(candidates),
-                                 unverifiedTimestampsOrProbabilities=len(candidates) - len(primary_rows),
+                                 notConfirmatory=len(candidates) - len(primary_rows),
                                  pValue=summary["methods"].get(PRIMARY_DEVIG, {}).get("lines", {}).get("oneSidedPValue"),
                                  **summary)
     return dict(
