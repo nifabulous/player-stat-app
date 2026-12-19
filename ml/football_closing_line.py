@@ -33,8 +33,9 @@ from ml.market_stacking import PRIMARY_DEVIG, devig, logit  # noqa: E402
 
 KEY = ("event", "entity", "market", "source", "product", "line")
 MIN_LINES = 30
-# Standard errors cluster by match, so a group also needs enough independent matches to say anything.
-MIN_MATCHES = 10
+# Standard errors cluster by match, and cluster-robust errors are unreliable with few clusters, so a group needs
+# at least this many independent matches before a slope is reported.
+MIN_MATCHES = 20
 
 
 def finite(x):
@@ -109,16 +110,22 @@ def analyse(rows):
     d = logit(p_model) - logit(p_open)
     m = logit(p_close) - logit(p_open)
     clusters = [r["event"] for r in rows]
+    # Without variation in the disagreement there is no slope to estimate (for example a model equal to the market).
+    if float(np.var(d)) < 1e-12:
+        return dict(lines=len(rows), matches=matches, status="no-disagreement")
     beta, se, groups = clustered_ols(d, m, clusters)
     moved = m != 0
     toward = float(np.mean(np.sign(d[moved]) == np.sign(m[moved]))) if moved.any() else None
     # The side the model prefers at the opening price, valued at the de-vigged closing probability.
+    # A line where the model agrees with the price favours neither side and is left out.
     favour_over = p_model > p_open
-    clv = np.where(favour_over, p_close * over, (1 - p_close) * under) - 1
-    clv_mean, clv_se = clustered_mean(clv.tolist(), clusters)
+    sided = p_model != p_open
+    side_clusters = [c for c, keep in zip(clusters, sided) if keep]
+    clv = (np.where(favour_over, p_close * over, (1 - p_close) * under) - 1)[sided]
+    clv_mean, clv_se = clustered_mean(clv.tolist(), side_clusters) if sided.any() else (None, None)
     # The same, free of the bookmaker's margin: how far the favoured side's fair probability moved by the close.
-    shift = np.where(favour_over, p_close - p_open, p_open - p_close)
-    shift_mean, shift_se = clustered_mean(shift.tolist(), clusters)
+    shift = np.where(favour_over, p_close - p_open, p_open - p_close)[sided]
+    shift_mean, shift_se = clustered_mean(shift.tolist(), side_clusters) if sided.any() else (None, None)
     return {key: (value if not isinstance(value, float) or math.isfinite(value) else None) for key, value in dict(
         lines=len(rows), matches=groups, status="ok",
         slope=float(beta[1]), slopeSE=float(se[1]), slopeT=float(beta[1] / se[1]) if se[1] > 0 else None,

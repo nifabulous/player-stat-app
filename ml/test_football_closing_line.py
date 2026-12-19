@@ -77,6 +77,11 @@ class ClosingLineTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 main(["--input", str(source), "--out", str(out)])
 
+    def test_a_model_equal_to_the_market_has_no_slope_to_report(self):
+        from ml.market_stacking import devig
+        same = [dict(r, raw=float(devig(r["over"], r["under"], "power"))) for r in rows(0.5)]
+        self.assertEqual(analyse(usable(same)[0])["status"], "no-disagreement")
+
     def test_equal_prices_open_and_close_mean_no_move(self):
         flat = [dict(r, closeOver=r["over"], closeUnder=r["under"]) for r in rows(0.5)]
         result = analyse(usable(flat)[0])
