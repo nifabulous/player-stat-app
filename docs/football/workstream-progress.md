@@ -37,7 +37,7 @@ The defects are on the read side and in a few provider assumptions.
 | 12 | The same person exists once per provider and the importers never merge them: 6,439 players have a twin with the same name and birth date (fbref and transfermarkt). Player history keyed by one id missed the other provider's matches. History now merges ids that share a name and birth date, using an alias only once its identity was linked (`football_source_ids.linked_at`) at or before the cutoff. Every line must also have its own source-player link at or before the cutoff. Each match is still read from its one selected lines source, so nothing is double counted. | 6,439 pairs, 5,702 share at least one match across sources, 0 share a match within one source | Fixed at read time. The stored identities are not merged; that needs a reviewed identity migration. |
 | 13 | 25,643 finished matches have no player lines (7,867 in the last two years). A coverage gap, not a defect. Prop projections for those matches have no history. | | Reported. Belongs in F03 coverage assessment. |
 | 14 | 1 of 58 Flashscore lineups was observed after kickoff. | | Reported. Negligible. |
-| 15 | 30 clubs are stored twice (one entity per source naming), with about 3,500 matches duplicated across the top European leagues and UEFA competitions, seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge of 29 applied to live 2026-12-19. Feyenoord held on a score disagreement. |
+| 15 | 30 clubs are stored twice (one entity per source naming), with about 3,500 matches duplicated across the top European leagues and UEFA competitions, seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge of 29 applied to live 2026-12-19; Feyenoord merged after a reviewed score correction the same day. |
 
 Checked and clean: duplicate canonical matches on the same date, a player on both teams in one match, lines for a team that did not play, lines on unfinished matches, stat-less lines, match dates outside their season window, and market quotes captured after kickoff (none of 329,812).
 
@@ -335,10 +335,16 @@ dropped club) and roll back together. `scripts/merge-football-duplicate-clubs.js
 takes a verified backup first, refuses the 07:30 to 08:30 WAT import window (checked again after the backup) and uses a
 plain connection so it cannot run migrations.
 
-**Held: Feyenoord and Feyenoord Rotterdam.** One club (208 twinned matches), but the two copies of the 2023/24 Europa
-League playoff second leg against Roma disagree on the score (1-1 and 5-3; one source may have recorded a shootout
-inside the score). The pair fails the evidence check, so it is not in the list. It needs a decision on that score first.
-This is a separate data-quality finding: score fields that may include penalty shootouts.
+**Feyenoord and Feyenoord Rotterdam (resolved 2026-12-19).** One club (209 twinned matches). The two copies of the
+2023/24 Europa League playoff second leg against Roma disagreed: 1-1 (FBref) and 5-3 (Transfermarkt, `tm-4243718`).
+The match ended 1-1 after extra time and Roma won 4-2 on penalties, so 5-3 is the score plus the shootout. The player
+goal lines of both copies add up to 2, and Wikipedia agrees. `SOURCE_SCORE_CORRECTIONS` in
+`server/football-team-merge.js` corrects that source row from 5-3 to 1-1, guarded on the stored 5-3, inside the merge
+transaction. The planner reads the correction the same way, so the dry run shows the pair as ready. Score fields that
+include a penalty shootout remain a data-quality risk for other cup ties.
+
+The survivor lookup now falls back to the duplicate's country. Red Bull Salzburg and Rapid Wien took Austria when
+they were merged, so their entries had started to read as missing, which would have stopped every later `--apply`.
 
 Run on a copy of the live database (2026-12-19), all 29 pairs ready, about 170 seconds:
 
