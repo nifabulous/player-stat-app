@@ -235,9 +235,11 @@ function parseArgs(argv = []) {
   return options;
 }
 
+// Resolves links in the folder too, so a file that does not exist yet still compares equal to its real path.
 function realPath(file) {
   const resolved = path.resolve(file);
-  try { return fs.realpathSync(resolved); } catch { return resolved; }
+  try { return fs.realpathSync(resolved); } catch { /* not created yet */ }
+  try { return path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved)); } catch { return resolved; }
 }
 
 // The output must never land on the database, its write-ahead log or shared-memory file.
