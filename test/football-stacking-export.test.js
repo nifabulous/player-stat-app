@@ -185,10 +185,13 @@ test('the command line writes JSON lines from a read-only database', () => {
   assert.deepEqual(lines.map(line => line.market), ['total_goals']);
   assert.equal(JSON.parse(errors.at(-1)).rows, 1);
   assert.equal(main(['--db', path.join(dir, 'missing.db')], {stdout: {write() {}}, stderr, env: {}}), 2);
-  // Pointing the output at the database, or its journal, is refused and leaves the file untouched.
+  // An existing output path is refused: the database itself, a hard link to it, or an earlier export.
   const before = fs.readFileSync(dbPath);
-  assert.equal(main(['--db', dbPath, '--out', path.join(dir, '.', 'app.db')], {stdout: {write() {}}, stderr, env: {}}), 2);
-  assert.equal(main(['--db', dbPath, '--out', `${dbPath}-wal`], {stdout: {write() {}}, stderr, env: {}}), 2);
+  const link = path.join(dir, 'linked.db');
+  fs.linkSync(dbPath, link);
+  for (const target of [path.join(dir, '.', 'app.db'), link, out]) {
+    assert.equal(main(['--db', dbPath, '--out', target], {stdout: {write() {}}, stderr, env: {}}), 2);
+  }
   assert.deepEqual(fs.readFileSync(dbPath), before);
   assert.equal(main([], {stdout: {write() {}}, stderr, env: {}}), 2);
   assert.throws(() => parseArgs(['--max-quote-age-hours', '0']), /positive/);

@@ -235,20 +235,6 @@ function parseArgs(argv = []) {
   return options;
 }
 
-// Resolves links in the folder too, so a file that does not exist yet still compares equal to its real path.
-function realPath(file) {
-  const resolved = path.resolve(file);
-  try { return fs.realpathSync(resolved); } catch { /* not created yet */ }
-  try { return path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved)); } catch { return resolved; }
-}
-
-// The output must never land on the database, its write-ahead log or shared-memory file.
-function writesOverDatabase(out, dbPath) {
-  const target = realPath(out);
-  const db = realPath(dbPath);
-  return [db, `${db}-wal`, `${db}-shm`, `${db}-journal`].includes(target);
-}
-
 const USAGE = 'Usage: node server/football-stacking-export.js --db PATH [--out FILE] [--competition NAME] '
   + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only] [--include-skips]\n';
 
@@ -259,15 +245,16 @@ function main(argv = process.argv.slice(2), {stdout = process.stdout, stderr = p
   const dbPath = options.db || env.PSL_DB;
   if (!dbPath) { stderr.write(`--db is required\n${USAGE}`); return 2; }
   if (!fs.existsSync(dbPath)) { stderr.write(`No database at ${dbPath}\n`); return 2; }
-  if (options.out && writesOverDatabase(options.out, dbPath)) {
-    stderr.write(`--out ${options.out} would overwrite the database or its journal\n`);
+  // The export only ever creates a new file, so it can never overwrite the database, its journals or a link to them.
+  if (options.out && fs.existsSync(options.out)) {
+    stderr.write(`--out ${options.out} already exists; choose a new file\n`);
     return 2;
   }
   const db = new DatabaseSync(path.resolve(dbPath), {readOnly: true});
   try {
     const {rows, counts} = exportFootballStackingRows(db, options);
     const text = rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
-    if (options.out) fs.writeFileSync(options.out, text);
+    if (options.out) fs.writeFileSync(options.out, text, {flag: 'wx'});
     else stdout.write(text);
     stderr.write(`${JSON.stringify(counts)}\n`);
     return 0;

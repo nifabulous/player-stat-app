@@ -467,7 +467,8 @@ fixture being forecast or any match that kicked off after it.
 ## Stacking evaluation export (audit PR 4, 2026-12-19)
 
 `server/football-stacking-export.js` writes stored pregame forecasts paired with two-sided SportyBet over/under
-quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`. It opens the database read-only.
+quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`. It opens the database read-only,
+and `--out` must name a new file, so an export can never overwrite the database or a link to it.
 
 - Nothing is forecast again. Each line's probability comes from the forecast stored at generation time, so later
   data cannot leak in. Forecasts now also store their corner and card count distributions (`lineDistributions`)
