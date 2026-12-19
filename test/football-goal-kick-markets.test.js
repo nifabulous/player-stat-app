@@ -167,14 +167,14 @@ test('goal kick forecasts and probabilities are unavailable for competitions who
   db.prepare("UPDATE football_competitions SET kind = 'cup'").run();
   const result = forecastGoalKicks(db, matchOf(ids, 'Alpha FC', 'Bravo FC'), {cutoffAt: CUTOFF});
   assert.deepEqual({available: result.available, reason: result.reason, kind: result.kind}, {available: false, reason: 'competition-kind-unverified', kind: 'cup'});
-  const forecast = {goalKicks: () => result};
+  const forecast = {goalKicks: result};
   assert.equal(modelProbabilityForQuote({forecast, family: 'goal_kicks_total', selection: 'over', line: 17.5}), null);
   db.close();
 });
 
 test('goal kick probabilities come from the forecast and are unavailable without one', () => {
   const available = {available: true, home: 11, away: 8, total: 19, teamDispersion: 40, totalDispersion: 40};
-  const forecast = goalKicks => ({goalKicks: () => goalKicks});
+  const forecast = goalKicks => ({goalKicks});
   const prob = (family, selection, line, f = forecast(available)) => modelProbabilityForQuote({forecast: f, family, selection, line});
   const over = prob('goal_kicks_total', 'over', 17.5);
   const under = prob('goal_kicks_total', 'under', 17.5);
