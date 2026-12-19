@@ -410,14 +410,14 @@ function renderAiInsights(){
 async function loadAiInsights({force = false} = {}){
   const sport = state.sport;
   const season = typeof seasonFor === 'function' ? seasonFor(sport) : '2026/27';
-  const sameSeason = state.aiInsights.season === season;
-  if (state.aiInsights.loading && sameSeason && !force) return;
-  if (force || !sameSeason) state.aiInsightsAbortController?.abort();
+  const sameScope = state.aiInsights.sport === sport && state.aiInsights.season === season;
+  if (state.aiInsights.loading && sameScope && !force) return;
+  if (force || !sameScope) state.aiInsightsAbortController?.abort();
   state.aiInsightsRequestToken++;
   const token = state.aiInsightsRequestToken;
   state.aiInsightsAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
-  const previousData = sameSeason ? state.aiInsights.data : null;
-  state.aiInsights = {data: previousData, season, loading: true, error: null};
+  const previousData = sameScope ? state.aiInsights.data : null;
+  state.aiInsights = {data: previousData, sport, season, loading: true, error: null};
   renderAiInsights();
   try {
     const response = await fetch(`/api/agents/insights?sport=${encodeURIComponent(sport)}&season=${encodeURIComponent(season)}&limit=100`, {signal: state.aiInsightsAbortController?.signal});
@@ -426,19 +426,19 @@ async function loadAiInsights({force = false} = {}){
     const currentSeason = typeof seasonFor === 'function' ? seasonFor(state.sport) : '2026/27';
     if (token !== state.aiInsightsRequestToken) return;
     if (state.sport !== sport || currentSeason !== season) {
-      state.aiInsights = {data: previousData, season, loading: false, error: null};
+      state.aiInsights = {data: previousData, sport, season, loading: false, error: null};
       return;
     }
-    state.aiInsights = {data: body, season, loading: false, error: null};
+    state.aiInsights = {data: body, sport, season, loading: false, error: null};
     renderAiInsights();
   } catch (error) {
     if (token !== state.aiInsightsRequestToken) return;
     const currentSeason = typeof seasonFor === 'function' ? seasonFor(state.sport) : '2026/27';
     if (error.name === 'AbortError' || state.sport !== sport || currentSeason !== season) {
-      state.aiInsights = {data: previousData, season, loading: false, error: null};
+      state.aiInsights = {data: previousData, sport, season, loading: false, error: null};
       return;
     }
-    state.aiInsights = {data: previousData, season, loading: false, error: error.message};
+    state.aiInsights = {data: previousData, sport, season, loading: false, error: error.message};
     renderAiInsights();
   }
 }
@@ -446,14 +446,14 @@ async function loadAiInsights({force = false} = {}){
 async function loadAiEffectiveness({force = false} = {}){
   const sport = state.sport;
   const season = typeof seasonFor === 'function' ? seasonFor(sport) : '2026/27';
-  const sameSeason = state.aiEffectiveness.season === season;
-  if (state.aiEffectiveness.loading && sameSeason && !force) return;
-  if (force || !sameSeason) state.aiEffectivenessAbortController?.abort();
+  const sameScope = state.aiEffectiveness.sport === sport && state.aiEffectiveness.season === season;
+  if (state.aiEffectiveness.loading && sameScope && !force) return;
+  if (force || !sameScope) state.aiEffectivenessAbortController?.abort();
   state.aiEffectivenessRequestToken++;
   const token = state.aiEffectivenessRequestToken;
   state.aiEffectivenessAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
-  const previousData = sameSeason ? state.aiEffectiveness.data : null;
-  state.aiEffectiveness = {data: previousData, season, loading: true, error: null};
+  const previousData = sameScope ? state.aiEffectiveness.data : null;
+  state.aiEffectiveness = {data: previousData, sport, season, loading: true, error: null};
   renderAiInsights();
   try {
     const response = await fetch(`/api/agents/effectiveness?sport=${encodeURIComponent(sport)}&season=${encodeURIComponent(season)}`, {signal: state.aiEffectivenessAbortController?.signal});
@@ -462,19 +462,19 @@ async function loadAiEffectiveness({force = false} = {}){
     const currentSeason = typeof seasonFor === 'function' ? seasonFor(state.sport) : '2026/27';
     if (token !== state.aiEffectivenessRequestToken) return;
     if (state.sport !== sport || currentSeason !== season) {
-      state.aiEffectiveness = {data: previousData, season, loading: false, error: null};
+      state.aiEffectiveness = {data: previousData, sport, season, loading: false, error: null};
       return;
     }
-    state.aiEffectiveness = {data: body, season, loading: false, error: null};
+    state.aiEffectiveness = {data: body, sport, season, loading: false, error: null};
     renderAiInsights();
   } catch (error) {
     if (token !== state.aiEffectivenessRequestToken) return;
     const currentSeason = typeof seasonFor === 'function' ? seasonFor(state.sport) : '2026/27';
     if (error.name === 'AbortError' || state.sport !== sport || currentSeason !== season) {
-      state.aiEffectiveness = {data: previousData, season, loading: false, error: null};
+      state.aiEffectiveness = {data: previousData, sport, season, loading: false, error: null};
       return;
     }
-    state.aiEffectiveness = {data: previousData, season, loading: false, error: error.message};
+    state.aiEffectiveness = {data: previousData, sport, season, loading: false, error: error.message};
     renderAiInsights();
   }
 }
