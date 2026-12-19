@@ -479,6 +479,8 @@ quotes as JSON lines for `ml/market_stacking.py --sport football --input <file>`
   have no over and under pair, so they are not exported.
 - The evaluator treats mixed competitions or model versions as a pooled diagnostic. Export one competition at a
   time with `--competition` for gate results.
+- A forecast is used only when its cutoff is at or before generation and generation is before kickoff. Skip
+  counts go to stderr; `--include-skips` also writes them as `{skip}` records for the evaluator's coverage counts.
 
 First run on the live database (read-only), 2026-12-19: 1,503 stored forecasts gave 7,019 paired lines across
 190 matches on 13 match days. Pooled diagnostics only (35 competition and model groups, far below the 30 day gate):

@@ -20,6 +20,9 @@
  * time. Settlement time is when the result was observed, or failing that when the forecast was settled; team
  * statistics (corners, cards, goal kicks) have no arrival time of their own and share it.
  *
+ * Skipped forecasts and lines are counted on stderr. --include-skips also writes them as {skip: reason} records,
+ * which the evaluator adds to its coverage counts.
+ *
  * The database is opened read-only, and never migrated.
  */
 
@@ -133,6 +136,7 @@ function pairsKnownAtCutoff(pairs, cutoffMs, maxAgeHours) {
 
 function exportFootballStackingRows(db, {
   competition = null, from = null, to = null, maxQuoteAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly = false,
+  includeSkips = false,
 } = {}) {
   const forecasts = listForecasts(db, {competition, from, to});
   const quotes = pairedQuotesByMatch(db, [...new Set(forecasts.map(row => row.matchId))]);
@@ -141,7 +145,8 @@ function exportFootballStackingRows(db, {
   const counts = {forecasts: forecasts.length, rows: 0};
   const skip = (reason, detail) => {
     counts[reason] = (counts[reason] || 0) + 1;
-    rows.push({skip: reason, ...detail});
+    // The evaluator counts {skip} records in its coverage diagnostics; they are written only when asked for.
+    if (includeSkips) rows.push({skip: reason, ...detail});
   };
 
   for (const row of forecasts) {
@@ -153,6 +158,8 @@ function exportFootballStackingRows(db, {
     const cutoffMs = time(row.cutoffAt);
     const startMs = time(row.kickoffTime);
     if (generatedMs === null || cutoffMs === null || startMs === null) { skip('missing-time', {event}); continue; }
+    // Quotes are paired up to the cutoff, so the cutoff itself must not be later than generation or kickoff.
+    if (cutoffMs > generatedMs) { skip('cutoff-after-generation', {event}); continue; }
     if (generatedMs >= startMs) { skip('generated-at-or-after-start', {event}); continue; }
     if (finiteNumber(row.homeScore) === null || finiteNumber(row.awayScore) === null) { skip('unsettled-match', {event}); continue; }
     const settled = row.resultObservedAt || row.settledAt;
@@ -189,7 +196,7 @@ function exportFootballStackingRows(db, {
 
 function parseArgs(argv = []) {
   const options = {db: null, out: null, competition: null, from: null, to: null,
-    maxQuoteAgeHours: DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly: false, help: false};
+    maxQuoteAgeHours: DEFAULT_MAX_QUOTE_AGE_HOURS, frozenOnly: false, includeSkips: false, help: false};
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     const next = () => {
@@ -209,13 +216,14 @@ function parseArgs(argv = []) {
       if (!Number.isFinite(hours) || hours <= 0) throw new Error('--max-quote-age-hours must be a positive number');
       options.maxQuoteAgeHours = hours;
     } else if (value === '--frozen-only') options.frozenOnly = true;
+    else if (value === '--include-skips') options.includeSkips = true;
     else throw new Error(`Unknown option ${value}`);
   }
   return options;
 }
 
 const USAGE = 'Usage: node server/football-stacking-export.js --db PATH [--out FILE] [--competition NAME] '
-  + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only]\n';
+  + '[--from ISO] [--to ISO] [--max-quote-age-hours 24] [--frozen-only] [--include-skips]\n';
 
 function main(argv = process.argv.slice(2), {stdout = process.stdout, stderr = process.stderr, env = process.env} = {}) {
   let options;

@@ -54,7 +54,7 @@ function pair(market, line, over, under, entityKey = '') {
 }
 
 function rowsOf(result) {
-  return result.rows.filter(row => !row.skip);
+  return result.rows;
 }
 
 test('pairs each line with the latest two-sided quote the forecast could see, priced from the stored forecast', () => {
@@ -127,6 +127,26 @@ test('skips quotes older than the age limit, one-sided ladders, and forecasts ma
   importFootballMarketQuotes(late, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
   assert.equal(exportFootballStackingRows(late).counts['generated-at-or-after-start'], 1);
   late.close();
+
+  // A cutoff later than generation would let quotes the forecast never saw be paired with it.
+  const cutoffLater = fixture({generatedAt: '2026-12-05T12:30:00.000Z'});
+  importFootballMarketQuotes(cutoffLater, {matchId: 'fm_1', capturedAt: '2026-12-05T12:45:00.000Z', quotes: pair('total_goals', 2.5, 1.9, 1.9)});
+  const rejected = exportFootballStackingRows(cutoffLater);
+  assert.deepEqual({rows: rejected.rows.length, reason: rejected.counts['cutoff-after-generation']}, {rows: 0, reason: 1});
+  cutoffLater.close();
+});
+
+test('skip records are written only when asked for', () => {
+  const db = fixture();
+  importFootballMarketQuotes(db, {matchId: 'fm_1', capturedAt: '2026-12-05T12:00:00.000Z', quotes: [
+    ...pair('total_goals', 2.5, 1.9, 1.9),
+    ...pair('total_goals', 3, 2.4, 1.55),
+  ]});
+  const labels = result => result.rows.map(row => row.skip || row.market).sort();
+  assert.deepEqual(labels(exportFootballStackingRows(db)), ['total_goals']);
+  assert.deepEqual(labels(exportFootballStackingRows(db, {includeSkips: true})), ['not-a-half-line', 'total_goals']);
+  assert.equal(parseArgs(['--include-skips']).includeSkips, true);
+  db.close();
 });
 
 test('a line with no model probability or no settled count is skipped with the reason', () => {
