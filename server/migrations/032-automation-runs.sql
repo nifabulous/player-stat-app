@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   competition TEXT NOT NULL DEFAULT 'global',
   season TEXT NOT NULL,
   scheduled_for TEXT NOT NULL,
+  attempt_token TEXT NOT NULL,
   started_at TEXT NOT NULL,
   completed_at TEXT,
   status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'skipped')),
