@@ -37,7 +37,7 @@ The defects are on the read side and in a few provider assumptions.
 | 12 | The same person exists once per provider and the importers never merge them: 6,439 players have a twin with the same name and birth date (fbref and transfermarkt). Player history keyed by one id missed the other provider's matches. History now merges ids that share a name and birth date, using an alias only once its identity was linked (`football_source_ids.linked_at`) at or before the cutoff. Every line must also have its own source-player link at or before the cutoff. Each match is still read from its one selected lines source, so nothing is double counted. | 6,439 pairs, 5,702 share at least one match across sources, 0 share a match within one source | Fixed at read time. The stored identities are not merged; that needs a reviewed identity migration. |
 | 13 | 25,643 finished matches have no player lines (7,867 in the last two years). A coverage gap, not a defect. Prop projections for those matches have no history. | | Reported. Belongs in F03 coverage assessment. |
 | 14 | 1 of 58 Flashscore lineups was observed after kickoff. | | Reported. Negligible. |
-| 15 | 30 clubs are stored twice (one entity per source naming), with about 3,500 matches duplicated across the top European leagues and UEFA competitions, seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge of 29 built and tested on a copy of the live database. Not applied to live yet. Feyenoord held on a score disagreement. |
+| 15 | 30 clubs are stored twice (one entity per source naming), with about 3,500 matches duplicated across the top European leagues and UEFA competitions, seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge of 29 applied to live 2026-12-19. Feyenoord held on a score disagreement. |
 
 Checked and clean: duplicate canonical matches on the same date, a player on both teams in one match, lines for a team that did not play, lines on unfinished matches, stat-less lines, match dates outside their season window, and market quotes captured after kickoff (none of 329,812).
 
@@ -219,7 +219,7 @@ Why it matters: anything that reads a season's matches counts these games twice 
 standings, forecasts, replay). In the Bundesliga sample checked (Mainz) the Flashscore copies have no player lines, so
 player history is not doubled there; the other leagues were not checked for that.
 
-#### The merge (built, tested on a copy, not applied to live)
+#### The merge (applied to live 2026-12-19 10:47 WAT)
 
 The first scan above matched clubs by name, and its generic-word filter hid more splits (AS Roma and Roma, Inter and
 Internazionale, PSG, Lyon, Atletico, Betis, PSV, Celtic and others). A second scan ignored names entirely: for every pair
@@ -265,6 +265,14 @@ the Bundesliga 308 (306 plus two playoff matches) and Ligue 1 310 for the 18-clu
 copy finds Feyenoord only; 74 matches of merged clubs against Feyenoord stay duplicated until that pair is merged,
 because their opponent is a copy of a club that is not in the list. Finished matches with no player lines fall because the FBref copy of a match with lines now
 merges with the Flashscore copy that had none.
+
+Live application (2026-12-19 10:47 WAT, outside the import window, with a verified backup
+`data/backups/app.db-2026-12-19T09-47-02-548Z.db`, `--apply` with a plain connection): the dry run showed all 29 pairs
+ready with 3,860 twins. Result matched the rehearsal on the copy exactly: `football_teams` 979 to 950,
+`football_matches` 50,634 to 47,153 (3,481 merged); source matches, lines (1,012,695), lineups, team stats,
+predictions (1,503), quotes, odds, source ids and aliases unchanged; `foreign_key_check` clean, `quick_check` ok, no
+duplicate groups, every match has a source match, schema version still 31. Premier League, La Liga and Serie A
+2021/22 to 2025/26 hold 380 matches per season (Serie A 2022/23: 381).
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
@@ -409,7 +417,7 @@ None yet. Drafts will go in `server/migration-drafts/football/` for the platform
 
 ## Next
 
-1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) has a tested merge but is not yet applied to live.
-2. F01 finding 15: apply the reviewed club merge to live (above) after approval. F02: EFL Championship and 2. Bundesliga are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
+1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) was merged on live 2026-12-19 for 29 of 30 clubs; Feyenoord is held.
+2. F01 finding 15: resolve the Feyenoord score disagreement, then add that pair to `DUPLICATE_CLUB_MERGES` and apply. F02: EFL Championship and 2. Bundesliga are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
