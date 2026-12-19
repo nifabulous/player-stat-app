@@ -7,7 +7,7 @@ const {MODULES, VIEW_MODULE} = require('../public/app/module-loader');
 test('keeps browser feature loading allowlisted and ordered by dependency', () => {
   assert.deepEqual(Object.keys(MODULES), ['history', 'prediction', 'profile', 'match', 'insights', 'basketball']);
   assert.deepEqual(VIEW_MODULE, {
-    history: 'history', health: 'history', predictions: 'prediction', player: 'profile', match: 'match', insights: 'insights',
+    history: 'history', health: 'history', predictions: 'prediction', player: 'profile', match: 'match', insights: 'insights', basketball: 'basketball',
   });
   assert.deepEqual(MODULES.insights, ['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-analyst.js']);
   assert.deepEqual(MODULES.prediction, ['/app/history.js', '/app/prediction-core.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']);

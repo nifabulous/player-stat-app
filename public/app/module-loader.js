@@ -22,6 +22,7 @@
     player: 'profile',
     match: 'match',
     insights: 'insights',
+    basketball: 'basketball',
   });
   const modulePromises = new Map();
   const scriptPromises = new Map();
@@ -51,7 +52,17 @@
       return Promise.reject(new Error(`Unknown browser module: ${name}`));
     }
     if (!modulePromises.has(name)) {
-      modulePromises.set(name, MODULES[name].reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve()).then(() => name));
+      modulePromises.set(
+        name,
+        MODULES[name]
+          .reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve())
+          .then(() => {
+            if (name === 'basketball' && root && root.PSLBasketballUI && typeof root.PSLBasketballUI.registerBasketballUi === 'function') {
+              root.PSLBasketballUI.registerBasketballUi(root.PSLSportUiRegistry || {});
+            }
+            return name;
+          }),
+      );
     }
     return modulePromises.get(name);
   }
