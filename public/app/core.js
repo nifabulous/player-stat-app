@@ -398,6 +398,7 @@ const state = {
   sport:'football', view:'players',
   competition:null, season:null,
   dataset:{football:'live', basketball:'live'},
+  scopedDataset:{football:null, basketball:null},
   q:'', pos:'ALL', team:'ALL', minMin:0,
   grp:'overview', sort:{key:'g', dir:-1}, adv:false,
   pool:'all', selected:'fb-0', compare:['fb-0','fb-18'],
@@ -490,6 +491,7 @@ const state = {
 window.PSLSetCompetitionScope = async (competition, season) => {
   const previous = {competition: state.competition, season: state.season};
   const requestToken = ++state.scopeRequestToken;
+  const requestedSport = state.sport;
   state.competition = competition || null;
   state.season = season || null;
   try {
@@ -499,11 +501,11 @@ window.PSLSetCompetitionScope = async (competition, season) => {
     const response = await fetch(`/api/dataset?${params}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
-    if (requestToken !== state.scopeRequestToken) return false;
-    LIVE_SOURCE[state.sport] = body;
-    applySportData(state.sport, body);
-    state.dataset[state.sport] = 'live';
-    resetSportView(state.sport);
+    if (requestToken !== state.scopeRequestToken || requestedSport !== state.sport) return false;
+    state.scopedDataset[requestedSport] = {competition: state.competition, season: state.season, source: body.source, data: body};
+    applySportData(requestedSport, body);
+    state.dataset[requestedSport] = 'scope';
+    resetSportView(requestedSport);
     renderFooter(); renderControls(); renderAll({syncUrl:false});
     if (typeof syncViewUrl === 'function') syncViewUrl();
     return true;
@@ -612,11 +614,13 @@ const cell = (p, m) => m.roles.includes(p.pos) ? m.fmt(p.val[m.key]) : 'n/a';
 
 function datasetOptions(s){
   const live = LIVE_SOURCE[s];
+  const scoped = state.scopedDataset?.[s];
+  const scopedOption = scoped ? [{id:'scope', label:`Scoped, ${scoped.competition || 'competition'}${scoped.season ? `, ${scoped.season}` : ''}`}] : [];
   const history = HISTORY.filter(d => d.sport === s).map(d => ({
     id: `history:${d.id}`,
     label: `Historical, ${d.competition ? `${d.competition}, ` : ''}${d.season}`,
   }));
-  return [{id:'live', label:`Live, ${live.source}, ${live.season}`}, ...history];
+  return [...scopedOption, {id:'live', label:`Live, ${live.source}, ${live.season}`}, ...history];
 }
 
 function renderDatasetPicker(){

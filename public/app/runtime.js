@@ -274,9 +274,10 @@ async function setDataset(id, {historyMode = 'push'} = {}){
   $('#dataset').disabled = true;
   $('#datasetMeta').textContent = 'Loading dataset…';
   try {
-    const raw = id === 'live' ? LIVE_SOURCE[s] : await loadHistoryDataset(Number(id.slice('history:'.length)));
+    const raw = id === 'live' ? LIVE_SOURCE[s] : id === 'scope' ? state.scopedDataset[s]?.data : await loadHistoryDataset(Number(id.slice('history:'.length)));
     applySportData(s, raw);
     state.dataset[s] = id;
+    if (id === 'live') state.scopedDataset[s] = null;
     resetSportView(s);
     renderFooter();
     renderControls();
