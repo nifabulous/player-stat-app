@@ -112,4 +112,17 @@ test('P2 basketball discovery deduplicates P1 aliases, preserves unicode names, 
     {league: 'National Cup', country: 'Italy', providerCompetitionId: '10', provider: 'p2', games: []},
   ]);
   assert.equal(mixedScript.length, 4);
+
+  // Season-format merging is order-independent: verified rules beat unverified, conflicting verified -> unknown
+  const unverifiedCalendar = {league: 'Order Test League', country: 'Poland', provider: 'p1', seasonFormat: 'calendar', games: []};
+  const verifiedSplit = {league: 'Order Test League', country: 'Poland', provider: 'p2', seasonFormat: 'split', regulationMinutes: 40, periodCount: 4, periodMinutes: 10, foulLimit: 5, games: []};
+  const fmtA = discoverP2BasketballCompetitions([unverifiedCalendar, verifiedSplit])[0];
+  const fmtB = discoverP2BasketballCompetitions([verifiedSplit, unverifiedCalendar])[0];
+  assert.equal(fmtA.seasonFormat, 'split');
+  assert.equal(fmtB.seasonFormat, 'split');
+
+  const verifiedCalendar = {league: 'Format Conflict League', country: 'Finland', provider: 'p1', seasonFormat: 'calendar', regulationMinutes: 40, periodCount: 4, periodMinutes: 10, foulLimit: 5, games: []};
+  const verifiedSplitConflict = {league: 'Format Conflict League', country: 'Finland', provider: 'p2', seasonFormat: 'split', regulationMinutes: 40, periodCount: 4, periodMinutes: 10, foulLimit: 5, games: []};
+  assert.equal(discoverP2BasketballCompetitions([verifiedCalendar, verifiedSplitConflict])[0].seasonFormat, 'unknown');
+  assert.equal(discoverP2BasketballCompetitions([verifiedSplitConflict, verifiedCalendar])[0].seasonFormat, 'unknown');
 });

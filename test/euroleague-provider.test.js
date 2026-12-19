@@ -281,3 +281,12 @@ test('Flashscore basketball capture parser supports EuroLeague and provider regi
   assert.equal(listBasketballProviderCapabilities().length, 15);
   assert.equal(getBasketballProviderCapabilities('EuroLeague').primaryProvider, 'euroleague-api');
 });
+
+test('EuroLeague seasonLabel validates YYYY/NN suffix matches year + 1', () => {
+  assert.equal(euroleague.seasonLabel('2026/27'), '2026/27');
+  assert.equal(euroleague.seasonLabel('2099/00'), '2099/00');
+  assert.equal(euroleague.seasonLabel('E2026'), '2026/27');
+  assert.equal(euroleague.seasonLabel('2026'), '2026/27');
+  assert.throws(() => euroleague.seasonLabel('2026/28'), /Invalid EuroLeague season/);
+  assert.throws(() => euroleague.seasonLabel('2026/26'), /Invalid EuroLeague season/);
+});
