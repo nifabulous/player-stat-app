@@ -1,7 +1,7 @@
 (function exposeCompetitionManager(root){
   'use strict';
 
-  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null, catalogRequestToken: 0};
+  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null, catalogRequestToken: 0, scopeSyncToken: 0};
   const $ = selector => root.document.querySelector(selector);
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
@@ -42,6 +42,7 @@
   }
 
   async function syncUrl(){
+    const syncToken = ++state.scopeSyncToken;
     const url = new URL(root.location.href);
     if (state.competition) url.searchParams.set('competition', state.competition);
     else url.searchParams.delete('competition');
@@ -49,6 +50,7 @@
     else url.searchParams.delete('season');
     if (typeof root.PSLSetCompetitionScope === 'function') {
       const applied = await root.PSLSetCompetitionScope(state.competition, state.season);
+      if (syncToken !== state.scopeSyncToken) return;
       if (applied === false) {
         const restored = urlScope();
         state.competition = restored.competition;
