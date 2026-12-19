@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const {mock} = test;
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {buildDailyBriefing, getDailyBriefingReport, runDailyBriefingAgent} = require('../server/agents/daily-briefing');
@@ -45,6 +46,8 @@ test('buildDailyBriefing synthesizes readiness, pre-cutoff injuries, action item
 });
 
 test('runDailyBriefingAgent persists idempotent run, enforces cutoff, and serves report + chat', () => {
+  // The report and chat paths read the wall clock. Pin it to the fixture day so the test does not depend on today's date.
+  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-18T10:30:00.000Z')});
   const db = openDb(':memory:');
   try {
     seedBriefingContext(db);
@@ -79,6 +82,7 @@ test('runDailyBriefingAgent persists idempotent run, enforces cutoff, and serves
     assert.ok(chat.citations.some(c => c.label === 'Daily briefing'));
   } finally {
     db.close();
+    mock.timers.reset();
   }
 });
 
