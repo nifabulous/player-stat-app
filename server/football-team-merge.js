@@ -11,23 +11,44 @@
 
 const {recomputeMatch, mergeCanonicalMatches, moveDependentRows} = require('./football-match-linking');
 
-// keep is the surviving club. Name plus country must identify exactly one team.
+// keep is the surviving club. A name plus a country (null when the club has none) must identify exactly one team.
+// The first fifteen were found by name, the rest by a name-free scan of match twins. The survivor has more source
+// identities, then the fuller name; Leeds and Willem II keep the short name (equal identities, equal or more matches).
+// The choice only decides which name is displayed. A survivor with no country takes the duplicate's.
+// Held, not listed: Feyenoord and Feyenoord Rotterdam. They are one club (208 twinned matches), but the two copies of the
+// 2023/24 Europa League playoff second leg against Roma disagree on the score (1-1 and 5-3), so the pair fails the
+// evidence check until that score is reconciled.
+const club = (keep, drop, country, dropCountry = country) => ({keep, drop, country, dropCountry});
 const DUPLICATE_CLUB_MERGES = [
-  {keep: 'Mainz 05', drop: 'Mainz', country: 'Germany'},
-  {keep: 'Mönchengladbach', drop: 'B. Monchengladbach', country: 'Germany'},
-  {keep: 'Hertha BSC', drop: 'Hertha Berlin', country: 'Germany'},
-  {keep: 'Schalke 04', drop: 'Schalke', country: 'Germany'},
-  {keep: 'Ajax', drop: 'Ajax Amsterdam', country: 'Netherlands'},
-  {keep: 'Twente', drop: 'FC Twente Enschede', country: 'Netherlands'},
-  {keep: 'Vitesse', drop: 'Vitesse Arnhem', country: 'Netherlands'},
-  {keep: 'Heracles Almelo', drop: 'Heracles', country: 'Netherlands'},
-  {keep: 'RKC Waalwijk', drop: 'Waalwijk', country: 'Netherlands'},
-  {keep: 'PEC Zwolle', drop: 'Zwolle', country: 'Netherlands'},
-  {keep: 'Willem II', drop: 'Willem II Tilburg', country: 'Netherlands'},
-  {keep: 'Leeds', drop: 'Leeds United', country: 'England'},
-  {keep: 'Leicester City', drop: 'Leicester', country: 'England'},
-  {keep: 'Hellas Verona', drop: 'Verona', country: 'Italy'},
-  {keep: 'Saint-Étienne', drop: 'St Etienne', country: 'France'},
+  club('Mainz 05', 'Mainz', 'Germany'),
+  club('Mönchengladbach', 'B. Monchengladbach', 'Germany'),
+  club('Hertha BSC', 'Hertha Berlin', 'Germany'),
+  club('Schalke 04', 'Schalke', 'Germany'),
+  club('Arminia', 'Arminia Bielefeld', 'Germany'),
+  club('Ajax', 'Ajax Amsterdam', 'Netherlands'),
+  club('Twente', 'FC Twente Enschede', 'Netherlands'),
+  club('Vitesse', 'Vitesse Arnhem', 'Netherlands'),
+  club('Heracles Almelo', 'Heracles', 'Netherlands'),
+  club('RKC Waalwijk', 'Waalwijk', 'Netherlands'),
+  club('PEC Zwolle', 'Zwolle', 'Netherlands'),
+  club('Willem II', 'Willem II Tilburg', 'Netherlands'),
+  club('Fortuna Sittardia Combinatie', 'Sittard', 'Netherlands'),
+  club('PSV Eindhoven', 'PSV', null),
+  club('Leeds', 'Leeds United', 'England'),
+  club('Leicester City', 'Leicester', 'England'),
+  club('Hellas Verona', 'Verona', 'Italy'),
+  club('Roma', 'AS Roma', 'Italy', null),
+  club('Internazionale', 'Inter', 'Italy', null),
+  club('Saint-Étienne', 'St Etienne', 'France'),
+  club('Lyon', 'Lyon (Fra)', 'France', null),
+  club('Paris Saint-Germain', 'PSG', 'France', null),
+  club('Athletic Club', 'Ath Bilbao', 'Spain'),
+  club('Atlético Madrid', 'Atl. Madrid', 'Spain', null),
+  club('Real Betis', 'Betis', 'Spain', null),
+  club('Celtic', 'Celtic (Sco)', null),
+  club('Sturm Graz', 'Sturm Graz (Aut)', null),
+  club('Red Bull Salzburg', 'Salzburg', null, 'Austria'),
+  club('Rapid Wien', 'SK Rapid', null, 'Austria'),
 ];
 
 // Evidence thresholds. A season counts when both clubs have finished matches in it. The smaller club's finished
@@ -36,36 +57,62 @@ const MIN_TWIN_SHARE = 0.8;
 const MIN_TWINS = 30;
 
 function resolveTeam(db, name, country) {
-  const rows = db.prepare('SELECT id, name, country FROM football_teams WHERE name = ? AND country = ?').all(name, country);
+  const rows = db.prepare('SELECT id, name, country FROM football_teams WHERE name = ? AND country IS ?').all(name, country);
   if (rows.length > 1) throw new Error(`club "${name}" (${country}) is ambiguous: ${rows.length} teams`);
   return rows[0] || null;
 }
 
-// One-to-one pairing per season. A dropped-club match twins a surviving-club match only when each is the other's
-// single candidate (same side, same score, within a day). A match with several candidates, or a candidate claimed by
-// several matches, is ambiguous: it is never counted as evidence and blocks the pair.
+const DAY_MS = 864e5;
+
+function scoresCompatible(d, k) {
+  const bothScored = d.homeScore !== null && d.awayScore !== null && k.homeScore !== null && k.awayScore !== null;
+  return !bothScored || (d.homeScore === k.homeScore && d.awayScore === k.awayScore);
+}
+
+// Pairs each match of the duplicate club with its twin of the surviving club, one to one. A twin is a match in the
+// same season, on the same side, within a day, with a compatible score (equal when both are scored). A match with
+// several candidates, or a candidate claimed by several matches, is ambiguous: it is never paired and blocks the
+// merge. Only these validated cross-club pairs are ever merged, so two nearby matches of one club are never collapsed.
+function pairTwins(db, keepId, dropId) {
+  const load = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home,
+      home_score AS homeScore, away_score AS awayScore FROM football_matches WHERE home_team_id = ? OR away_team_id = ?`).all(teamId, teamId);
+  const keepRows = load(keepId);
+  const candidatesOf = new Map();
+  const claims = new Map();
+  const dropRows = load(dropId);
+  for (const d of dropRows) {
+    const candidates = keepRows.filter(k => k.seasonId === d.seasonId && (d.home === dropId) === (k.home === keepId)
+      && Math.abs(Date.parse(k.matchDate) - Date.parse(d.matchDate)) <= DAY_MS && scoresCompatible(d, k));
+    candidatesOf.set(d.id, candidates);
+    for (const k of candidates) claims.set(k.id, (claims.get(k.id) || 0) + 1);
+  }
+  const pairs = [];
+  const ambiguous = [];
+  for (const d of dropRows) {
+    const candidates = candidatesOf.get(d.id);
+    if (!candidates.length) continue;
+    if (candidates.length === 1 && claims.get(candidates[0].id) === 1) pairs.push({drop: d, keep: candidates[0]});
+    else ambiguous.push(d.id);
+  }
+  return {pairs, ambiguous, dropRows, keepRows};
+}
+
 function seasonTwinStats(db, keepId, dropId) {
-  const finished = (teamId) => db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home,
-      home_score AS homeScore, away_score AS awayScore FROM football_matches
-    WHERE (home_team_id = ? OR away_team_id = ?) AND home_score IS NOT NULL`).all(teamId, teamId);
-  const bySeason = (rows) => rows.reduce((map, row) => map.set(row.seasonId, [...(map.get(row.seasonId) || []), row]), new Map());
-  const keepBySeason = bySeason(finished(keepId));
+  const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId);
+  const finished = rows => rows.filter(row => row.homeScore !== null && row.awayScore !== null);
+  const countBySeason = rows => finished(rows).reduce((map, row) => map.set(row.seasonId, (map.get(row.seasonId) || 0) + 1), new Map());
+  const dropCounts = countBySeason(dropRows);
+  const keepCounts = countBySeason(keepRows);
+  const ambiguousBySeason = ambiguous.reduce((map, id) => {
+    const seasonId = dropRows.find(row => row.id === id).seasonId;
+    return map.set(seasonId, (map.get(seasonId) || 0) + 1);
+  }, new Map());
+  const scoredTwins = pairs.filter(pair => pair.drop.homeScore !== null && pair.keep.homeScore !== null);
   const seasons = [];
-  for (const [seasonId, dropRows] of bySeason(finished(dropId))) {
-    const keepRows = keepBySeason.get(seasonId);
-    if (!keepRows) continue;
-    const claims = new Map();
-    let ambiguous = 0;
-    const candidatesOf = dropRows.map(d => keepRows.filter(k => (d.home === dropId) === (k.home === keepId)
-      && k.homeScore === d.homeScore && k.awayScore === d.awayScore
-      && Math.abs(Date.parse(k.matchDate) - Date.parse(d.matchDate)) <= 864e5));
-    for (const candidates of candidatesOf) for (const k of candidates) claims.set(k.id, (claims.get(k.id) || 0) + 1);
-    let twins = 0;
-    for (const candidates of candidatesOf) {
-      if (candidates.length === 0) continue;
-      if (candidates.length === 1 && claims.get(candidates[0].id) === 1) twins += 1; else ambiguous += 1;
-    }
-    seasons.push({seasonId, dropMatches: dropRows.length, keepMatches: keepRows.length, twins, ambiguous});
+  for (const [seasonId, dropMatches] of dropCounts) {
+    if (!keepCounts.has(seasonId)) continue;
+    seasons.push({seasonId, dropMatches, keepMatches: keepCounts.get(seasonId),
+      twins: scoredTwins.filter(pair => pair.drop.seasonId === seasonId).length, ambiguous: ambiguousBySeason.get(seasonId) || 0});
   }
   return seasons;
 }
@@ -84,7 +131,7 @@ function countRows(db, teamId) {
 function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
   return merges.map(merge => {
     const keep = resolveTeam(db, merge.keep, merge.country);
-    const drop = resolveTeam(db, merge.drop, merge.country);
+    const drop = resolveTeam(db, merge.drop, merge.dropCountry);
     if (!keep && !drop) return {...merge, status: 'missing', problems: ['neither club exists']};
     if (!drop) return {...merge, status: 'already-merged', problems: []};
     if (!keep) return {...merge, status: 'blocked', problems: [`surviving club "${merge.keep}" does not exist`]};
@@ -92,7 +139,7 @@ function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
     const seasons = seasonTwinStats(db, keep.id, drop.id);
     const twins = seasons.reduce((sum, season) => sum + season.twins, 0);
     if (twins < MIN_TWINS) problems.push(`only ${twins} twinned matches, need ${MIN_TWINS}`);
-    const ambiguous = seasons.reduce((sum, season) => sum + season.ambiguous, 0);
+    const ambiguous = pairTwins(db, keep.id, drop.id).ambiguous.length;
     if (ambiguous) problems.push(`${ambiguous} matches have several possible twins`);
     for (const season of seasons) {
       const smaller = Math.min(season.dropMatches, season.keepMatches);
@@ -105,33 +152,9 @@ function planTeamMerges(db, merges = DUPLICATE_CLUB_MERGES) {
     const playEachOther = db.prepare(`SELECT COUNT(*) AS n FROM football_matches
       WHERE (home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?)`).get(keep.id, drop.id, drop.id, keep.id).n;
     if (playEachOther) problems.push('the two clubs have a match against each other');
-    return {...merge, status: problems.length ? 'blocked' : 'ready', keepId: keep.id, dropId: drop.id, twins, seasons: seasons.length,
+    return {...merge, status: problems.length ? 'blocked' : 'ready', keepId: keep.id, dropId: drop.id, dropCountryValue: drop.country, twins, seasons: seasons.length,
       keepRows: countRows(db, keep.id), dropRows: countRows(db, drop.id), problems};
   });
-}
-
-// Twin matches after the remap: same season and sides, dates within a day. A group must be exactly two matches. A
-// larger group (a chain of adjacent dates, or several candidates) is ambiguous and aborts the merge rather than
-// collapsing fixtures that may be distinct.
-function twinGroups(db, teamId) {
-  const rows = db.prepare(`SELECT id, season_id AS seasonId, match_date AS matchDate, home_team_id AS home, away_team_id AS away,
-      home_score AS homeScore, away_score AS awayScore, kickoff_time AS kickoffTime, status
-    FROM football_matches WHERE home_team_id = ? OR away_team_id = ? ORDER BY season_id, home_team_id, away_team_id, match_date, id`).all(teamId, teamId);
-  const groups = [];
-  let current = null;
-  for (const row of rows) {
-    const sameSides = current && current.seasonId === row.seasonId && current.home === row.home && current.away === row.away;
-    const adjacent = sameSides && Math.abs(Date.parse(row.matchDate) - Date.parse(current.last)) <= 864e5;
-    if (adjacent) { current.rows.push(row); current.last = row.matchDate; continue; }
-    current = {seasonId: row.seasonId, home: row.home, away: row.away, last: row.matchDate, rows: [row]};
-    groups.push(current);
-  }
-  const twins = groups.filter(group => group.rows.length > 1);
-  const ambiguous = twins.find(group => group.rows.length > 2);
-  if (ambiguous) {
-    throw new Error(`nothing was changed; ${ambiguous.rows.length} matches of one fixture group in season ${ambiguous.seasonId} within a day of each other: ${ambiguous.rows.map(row => row.id).join(', ')}`);
-  }
-  return twins;
 }
 
 function protectedRowCount(db, matchId) {
@@ -150,13 +173,6 @@ function pickKeeper(db, rows) {
   return scored;
 }
 
-function assertCompatible(keeper, duplicate) {
-  const bothScored = keeper.homeScore !== null && keeper.awayScore !== null && duplicate.homeScore !== null && duplicate.awayScore !== null;
-  if (bothScored && (keeper.homeScore !== duplicate.homeScore || keeper.awayScore !== duplicate.awayScore)) {
-    throw new Error(`matches ${keeper.id} and ${duplicate.id} disagree on the score`);
-  }
-}
-
 // Predictions, quotes and odds keep their original rows and timestamps. They are re-pointed, never copied, so a
 // collision on the unique key aborts the merge instead of silently dropping a stored price or prediction.
 function repointProtectedRows(db, fromId, intoId) {
@@ -165,26 +181,28 @@ function repointProtectedRows(db, fromId, intoId) {
   }
 }
 
-function mergeTwinMatches(db, teamId) {
-  let merged = 0;
-  for (const group of twinGroups(db, teamId)) {
-    const [keeper, ...duplicates] = pickKeeper(db, group.rows);
-    for (const duplicate of duplicates) {
-      assertCompatible(keeper, duplicate);
-      repointProtectedRows(db, duplicate.id, keeper.id);
-      moveDependentRows(db, 'football_match_team_stats', duplicate.id, keeper.id);
-      db.prepare('UPDATE football_source_matches SET previous_match_id = ? WHERE previous_match_id = ?').run(keeper.id, duplicate.id);
-      mergeCanonicalMatches(db, duplicate.id, keeper.id);
-      merged += 1;
-    }
+function matchRow(db, id) {
+  return db.prepare(`SELECT id, kickoff_time AS kickoffTime, status FROM football_matches WHERE id = ?`).get(id);
+}
+
+function mergeTwinPairs(db, pairs) {
+  for (const pair of pairs) {
+    const [keeper, duplicate] = pickKeeper(db, [matchRow(db, pair.keep.id), matchRow(db, pair.drop.id)]);
+    repointProtectedRows(db, duplicate.id, keeper.id);
+    moveDependentRows(db, 'football_match_team_stats', duplicate.id, keeper.id);
+    db.prepare('UPDATE football_source_matches SET previous_match_id = ? WHERE previous_match_id = ?').run(keeper.id, duplicate.id);
+    mergeCanonicalMatches(db, duplicate.id, keeper.id);
     recomputeMatch(db, keeper.id);
   }
-  return merged;
+  return pairs.length;
 }
 
 function mergeOne(db, plan) {
   const {keepId, dropId} = plan;
   const dropMatchesBefore = countRows(db, dropId).matches;
+  // Pair the twins before the remap, while the two clubs can still be told apart.
+  const {pairs, ambiguous} = pairTwins(db, keepId, dropId);
+  if (ambiguous.length) throw new Error(`nothing was changed; ${plan.drop}: ${ambiguous.length} matches have several possible twins`);
   db.prepare("UPDATE football_source_ids SET entity_id = ? WHERE kind = 'team' AND entity_id = ?").run(keepId, dropId);
   db.prepare('UPDATE football_team_aliases SET entity_team_id = ? WHERE entity_team_id = ?').run(keepId, dropId);
   db.prepare('UPDATE football_player_lines SET team_id = ? WHERE team_id = ?').run(keepId, dropId);
@@ -192,7 +210,8 @@ function mergeOne(db, plan) {
   db.prepare('UPDATE football_match_team_stats SET team_id = ? WHERE team_id = ?').run(keepId, dropId);
   db.prepare('UPDATE football_matches SET home_team_id = ? WHERE home_team_id = ?').run(keepId, dropId);
   db.prepare('UPDATE football_matches SET away_team_id = ? WHERE away_team_id = ?').run(keepId, dropId);
-  const mergedMatches = mergeTwinMatches(db, keepId);
+  const mergedMatches = mergeTwinPairs(db, pairs);
+  db.prepare('UPDATE football_teams SET country = COALESCE(country, ?) WHERE id = ?').run(plan.dropCountryValue, keepId);
   db.prepare('DELETE FROM football_teams WHERE id = ?').run(dropId);
   return {keep: plan.keep, drop: plan.drop, movedMatches: dropMatchesBefore, mergedMatches};
 }
@@ -227,4 +246,4 @@ function applyTeamMergesAtomically(db, merges = DUPLICATE_CLUB_MERGES) {
   }
 }
 
-module.exports = {DUPLICATE_CLUB_MERGES, planTeamMerges, applyTeamMergesAtomically, MIN_TWINS, MIN_TWIN_SHARE};
+module.exports = {DUPLICATE_CLUB_MERGES, pairTwins, planTeamMerges, applyTeamMergesAtomically, MIN_TWINS, MIN_TWIN_SHARE};

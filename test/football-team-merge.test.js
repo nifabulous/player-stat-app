@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {DUPLICATE_CLUB_MERGES, planTeamMerges, applyTeamMergesAtomically} = require('../server/football-team-merge');
 
-const MERGES = [{keep: 'Alpha Club', drop: 'Alpha', country: 'Testland'}];
+const MERGES = [{keep: 'Alpha Club', drop: 'Alpha', country: 'Testland', dropCountry: 'Testland'}];
 const ROUNDS = 16;
 
 function addDay(date, days) {
@@ -58,11 +58,11 @@ function seed(db, {drift = 0, scoreMismatch = false} = {}) {
 
 const count = (db, sql) => db.prepare(sql).get().n;
 
-test('every listed club pair names two different teams in the same country', () => {
+test('every listed club pair names two different teams and none is listed twice', () => {
   const names = new Set();
   for (const merge of DUPLICATE_CLUB_MERGES) {
     assert.notEqual(merge.keep, merge.drop);
-    assert.ok(merge.country);
+    assert.ok('country' in merge && 'dropCountry' in merge);
     for (const name of [merge.keep, merge.drop]) {
       assert.ok(!names.has(name), `${name} is listed twice`);
       names.add(name);
@@ -178,16 +178,39 @@ test('a match with two possible twins is ambiguous: it is not counted as evidenc
   db.close();
 });
 
-test('a chain of three matches of one fixture within a day of each other aborts the merge', () => {
+test('a nearby match of the same club is left alone, never collapsed into a twin', () => {
   const db = openDb(':memory:');
   seed(db);
-  // An unscored match on the same sides one day after a twin pair. It is no evidence, but after the remap it
-  // would join the pair into a group of three.
+  // A distinct finished fixture of the surviving club on the same sides, one day after a twin pair, with another score.
+  const twin = db.prepare("SELECT match_date AS d, home_team_id AS h, away_team_id AS a FROM football_matches WHERE id = 'fm_keep_0_0'").get();
+  db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status, home_score, away_score)
+    VALUES ('fm_keep_neighbour', 1000001, ?, ?, ?, 'finished', 9, 9)`).run(addDay(twin.d, 1), twin.h, twin.a);
+  const result = applyTeamMergesAtomically(db, MERGES);
+  assert.equal(result.merged[0].mergedMatches, ROUNDS * 2);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_matches WHERE id = 'fm_keep_neighbour'"), 1);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), ROUNDS * 2 + 1);
+  db.close();
+});
+
+test('an unscored neighbour that could be either twin blocks the pair', () => {
+  const db = openDb(':memory:');
+  seed(db);
   const twin = db.prepare("SELECT match_date AS d, home_team_id AS h, away_team_id AS a FROM football_matches WHERE id = 'fm_keep_0_0'").get();
   db.prepare(`INSERT INTO football_matches (id, season_id, match_date, home_team_id, away_team_id, status)
     VALUES ('fm_keep_chain', 1000001, ?, ?, ?, 'scheduled')`).run(addDay(twin.d, 1), twin.h, twin.a);
-  assert.throws(() => applyTeamMergesAtomically(db, MERGES), /nothing was changed; 3 matches/);
-  assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_teams WHERE id = 'ft_drop'"), 1);
+  assert.equal(planTeamMerges(db, MERGES)[0].status, 'blocked');
+  assert.throws(() => applyTeamMergesAtomically(db, MERGES), /nothing was changed/);
   assert.equal(count(db, 'SELECT COUNT(*) AS n FROM football_matches'), ROUNDS * 4 + 1);
+  db.close();
+});
+
+test('a surviving club with no country takes the duplicate club country', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  db.prepare("UPDATE football_teams SET country = NULL WHERE id = 'ft_keep'").run();
+  const merges = [{keep: 'Alpha Club', drop: 'Alpha', country: null, dropCountry: 'Testland'}];
+  assert.equal(planTeamMerges(db, merges)[0].status, 'ready');
+  applyTeamMergesAtomically(db, merges);
+  assert.equal(db.prepare("SELECT country FROM football_teams WHERE id = 'ft_keep'").get().country, 'Testland');
   db.close();
 });

@@ -37,7 +37,7 @@ The defects are on the read side and in a few provider assumptions.
 | 12 | The same person exists once per provider and the importers never merge them: 6,439 players have a twin with the same name and birth date (fbref and transfermarkt). Player history keyed by one id missed the other provider's matches. History now merges ids that share a name and birth date, using an alias only once its identity was linked (`football_source_ids.linked_at`) at or before the cutoff. Every line must also have its own source-player link at or before the cutoff. Each match is still read from its one selected lines source, so nothing is double counted. | 6,439 pairs, 5,702 share at least one match across sources, 0 share a match within one source | Fixed at read time. The stored identities are not merged; that needs a reviewed identity migration. |
 | 13 | 25,643 finished matches have no player lines (7,867 in the last two years). A coverage gap, not a defect. Prop projections for those matches have no history. | | Reported. Belongs in F03 coverage assessment. |
 | 14 | 1 of 58 Flashscore lineups was observed after kickoff. | | Reported. Negligible. |
-| 15 | 15 clubs are stored twice (one entity per source naming), with about 1,560 matches duplicated in the Bundesliga, Eredivisie, Premier League, Serie A, Ligue 1 and UEFA seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge built and tested on a copy of the live database. Not applied to live yet. |
+| 15 | 30 clubs are stored twice (one entity per source naming), with about 3,500 matches duplicated across the top European leagues and UEFA competitions, seasons 2020/21 to 2025/26. See Finding 15. | `football_teams`, `football_matches` | Merge of 29 built and tested on a copy of the live database. Not applied to live yet. Feyenoord held on a score disagreement. |
 
 Checked and clean: duplicate canonical matches on the same date, a player on both teams in one match, lines for a team that did not play, lines on unfinished matches, stat-less lines, match dates outside their season window, and market quotes captured after kickoff (none of 329,812).
 
@@ -221,36 +221,49 @@ player history is not doubled there; the other leagues were not checked for that
 
 #### The merge (built, tested on a copy, not applied to live)
 
-`server/football-team-merge.js` merges from an explicit list of 15 clubs (`DUPLICATE_CLUB_MERGES`, each a surviving
-club, a duplicate and a country). It is not the heuristic. The surviving club was chosen by hand per pair: the one with
-more source identities, then the fuller name, except Leeds and Willem II, where the short name has the same identity
-count and equal or more matches. The choice only decides which name is displayed. Before any write each pair must pass an evidence check: in every
-season where both clubs have finished matches, at least 80 percent of the smaller club's matches must have a twin
-(same season, same side, same score, within a day), with at least 30 twins overall. A pair also blocks when both clubs
-carry an id from the same source, or when the two clubs have a match against each other.
+The first scan above matched clubs by name, and its generic-word filter hid more splits (AS Roma and Roma, Inter and
+Internazionale, PSG, Lyon, Atletico, Betis, PSV, Celtic and others). A second scan ignored names entirely: for every pair
+of distinct clubs it counted matches in the same season, on the same side, with the same score, within a day.
+Coincidence tops out near 23 for unrelated clubs; 30 pairs scored 34 or more. All 30 are one club under two names. So
+Finding 15 covers 30 clubs, not 15. Scores below 30 were checked by name overlap and none was a split. A split club
+with fewer than 30 twinned matches would not be found by this scan.
 
-For each pair it moves source ids, aliases, player lines, lineups and team statistics onto the survivor, re-points the
-canonical matches, then merges the twin matches (a day apart is allowed; a score disagreement aborts). The keeper of a
-twin pair is the match that holds predictions, quotes or odds. Those rows are re-pointed, never copied, so their ids and
-timestamps stay, and a unique-key collision aborts instead of dropping one. All 15 pairs run in one transaction with
-postconditions (foreign key check, no duplicate canonical matches, no match left on a dropped club) and roll back
-together. `scripts/merge-football-duplicate-clubs.js` is a dry run by default; `--apply` takes a verified backup first,
-refuses the 07:30 to 08:30 WAT import window (checked again after the backup) and uses a plain connection so it cannot
-run migrations.
+`server/football-team-merge.js` merges 29 of them from an explicit list (`DUPLICATE_CLUB_MERGES`, each a surviving
+club and a duplicate). It is not the heuristic. The surviving club has more source identities, then the fuller name,
+except Leeds and Willem II, where the short name has equal identities and equal or more matches; the choice only
+decides which name is displayed, and a survivor with no country takes the duplicate's. Before any write each pair must
+pass an evidence check. Twins are paired one to one (same season, same side, within a day, scores equal when both are
+scored). In every season where both clubs have finished matches at least 80 percent of the smaller club's matches must
+be twinned, with at least 30 twins overall. A match with several possible twins, both clubs carrying an id from the
+same source, or a match between the two clubs blocks the pair.
 
-Run on a copy of the live database (2026-12-19), all 15 pairs ready, 128 seconds:
+For each pair it moves source ids, aliases, player lines, lineups and team statistics onto the survivor and merges
+exactly the validated twin pairs, never a group found by position, so two nearby matches of one club are never
+collapsed. The keeper of a twin pair is the match that holds predictions, quotes or odds. Those rows are re-pointed,
+never copied, so their ids and timestamps stay, and a unique-key collision aborts instead of dropping one. All pairs run
+in one transaction with postconditions (foreign key check, no new duplicate canonical matches, no match left on a
+dropped club) and roll back together. `scripts/merge-football-duplicate-clubs.js` is a dry run by default; `--apply`
+takes a verified backup first, refuses the 07:30 to 08:30 WAT import window (checked again after the backup) and uses a
+plain connection so it cannot run migrations.
+
+**Held: Feyenoord and Feyenoord Rotterdam.** One club (208 twinned matches), but the two copies of the 2023/24 Europa
+League playoff second leg against Roma disagree on the score (1-1 and 5-3; one source may have recorded a shootout
+inside the score). The pair fails the evidence check, so it is not in the list. It needs a decision on that score first.
+This is a separate data-quality finding: score fields that may include penalty shootouts.
+
+Run on a copy of the live database (2026-12-19), all 29 pairs ready, about 220 seconds:
 
 | Table | Before | After |
 |---|---:|---:|
-| `football_teams` | 979 | 964 |
-| `football_matches` | 50,634 | 49,075 (1,559 merged) |
+| `football_teams` | 979 | 950 |
+| `football_matches` | 50,634 | 47,079 (3,555 merged) |
 | `football_source_matches`, player lines, lineups, team stats, predictions, quotes, odds, source ids, aliases | unchanged | unchanged |
 
-`foreign_key_check` and `quick_check` clean; no duplicate canonical match groups; every match still has a source
-match. Only the Bundesliga, Eredivisie, Premier League, Serie A, Ligue 1, Champions League and Europa League counts
-change. Finished matches with no player lines fall from 25,643 to 24,144, because the FBref copy of a match with lines
-now merges with the Flashscore copy that had none. A rerun of the duplicate scan on the merged copy finds 24 pairs,
-all the K League 1 and J1 false positives above.
+`foreign_key_check` and `quick_check` clean; no duplicate canonical match groups; every match still has a source match.
+Premier League, La Liga and Serie A seasons 2021/22 to 2025/26 now hold 380 matches each (Serie A 2022/23 holds 381),
+the Bundesliga 308 (306 plus two playoff matches) and Ligue 1 310 for the 18-club seasons. The second scan on the merged
+copy finds Feyenoord only. Finished matches with no player lines fall because the FBref copy of a match with lines now
+merges with the Flashscore copy that had none.
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
