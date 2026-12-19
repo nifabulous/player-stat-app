@@ -102,7 +102,8 @@ async function runSportyBetFootballImport({db, env = process.env, args = {}, now
       if (quotes.length) {
         extraFixtures += 1;
         extraRows += args.dryRun ? quotes.length : importFootballMarketQuotes(db, {
-          matchId: game.matchId, source: 'sportybet', bookmaker: 'sportybet', snapshot, capturedAt: now, quotes,
+          matchId: game.matchId, source: 'sportybet', bookmaker: 'sportybet', snapshot,
+          captureWindow: args.captureWindow || null, capturedAt: now, quotes,
         });
       }
     }
