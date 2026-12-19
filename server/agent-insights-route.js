@@ -66,7 +66,7 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
       try { body = await readJsonBody(req); }
       catch (error) { return send(400, {error: error.message}); }
       const reqSport = body?.sport || url.searchParams.get('sport') || 'basketball';
-      if (reqSport !== 'basketball') return send(400, {error: 'daily briefing currently supports basketball only'});
+      if (!['basketball', 'football'].includes(reqSport)) return send(400, {error: 'sport must be football or basketball'});
       const reqSeason = body?.season || url.searchParams.get('season') || '2026/27';
       if (!/^\d{4}\/\d{2}$/.test(reqSeason)) return send(400, {error: 'season must be YYYY/YY'});
       if (body?.minSample !== undefined) {

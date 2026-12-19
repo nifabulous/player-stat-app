@@ -141,7 +141,7 @@ function buildDailyBriefing(db, {
   minEdge = DEFAULT_MIN_EDGE,
   enforceCutoff = true,
 } = {}) {
-  if (sport !== 'basketball') throw new Error('daily briefing currently supports basketball only');
+  if (!['basketball', 'football'].includes(sport)) throw new Error('daily briefing supports football or basketball');
   if (typeof season !== 'string' || !/^\d{4}\/\d{2}$/.test(season)) throw new Error('season must be YYYY/YY');
   const parsedNow = new Date(now);
   if (!Number.isFinite(parsedNow.getTime())) throw new Error('now must be a valid timestamp');
@@ -160,18 +160,18 @@ function buildDailyBriefing(db, {
 
   const insights = getAgentInsights(db, {sport, season, limit: 50});
   const effectiveness = getAgentEffectiveness(db, {sport, season});
-  const postgame = getPostGameIntelligence(db, {sport, season, limit: 100});
-  const strategy = getStrategyReport(db, {sport, season, minSample: safeMinSample});
-  const modelImprovement = getModelImprovementReport(db, {sport, season, minSample: safeMinSample});
-  const ticketReport = getTicketAnalysisReport(db, {sport, season, minEdge: safeMinEdge});
+  const postgame = sport === 'basketball' ? getPostGameIntelligence(db, {sport, season, limit: 100}) : {summary: {}};
+  const strategy = sport === 'basketball' ? getStrategyReport(db, {sport, season, minSample: safeMinSample}) : {opportunities: [], risks: [], calibrationAlerts: []};
+  const modelImprovement = sport === 'basketball' ? getModelImprovementReport(db, {sport, season, minSample: safeMinSample}) : {proposals: [], weightedCalibrationError: null, brierScore: null};
+  const ticketReport = sport === 'basketball' ? getTicketAnalysisReport(db, {sport, season, minEdge: safeMinEdge}) : {status: 'skipped', conflicts: [], summary: {}};
 
-  const edgeResult = listUnifiedEdges(db, {
-    sport: 'basketball',
+  const edgeResult = sport === 'basketball' ? listUnifiedEdges(db, {
+    sport,
     season,
     cutoffAt: asOf,
     minEdge: safeMinEdge,
     limit: 1000,
-  });
+  }) : {edges: [], counts: {}};
   const allEdges = Array.isArray(edgeResult) ? edgeResult : (edgeResult?.edges || []);
   const totalEdges = Number(edgeResult?.counts?.basketball ?? allEdges.length);
   const winningPathEdges = allEdges.filter(e => e.winningPath);

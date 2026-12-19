@@ -45,6 +45,15 @@ test('buildDailyBriefing synthesizes readiness, pre-cutoff injuries, action item
   }
 });
 
+test('buildDailyBriefing supports football shared health and availability sections', () => {
+  const db = openDb(':memory:');
+  const briefing = buildDailyBriefing(db, {sport: 'football', season: '2026/27', now: '2026-12-18T10:00:00.000Z'});
+  assert.equal(briefing.sport, 'football');
+  assert.ok(briefing.sections.readiness);
+  assert.ok(briefing.sections.injuries);
+  db.close();
+});
+
 test('runDailyBriefingAgent persists idempotent run, enforces cutoff, and serves report + chat', () => {
   // The report and chat paths read the wall clock. Pin it to the fixture day so the test does not depend on today's date.
   mock.timers.enable({apis: ['Date'], now: new Date('2026-12-18T10:30:00.000Z')});
