@@ -1,5 +1,4 @@
 "use strict";
-
 const INTERACTIONS = window.PSLInteractions;
 const MOTION = window.PSLMotion;
 const safeRate = window.PlayerViews?.safeRate || ((numerator, denominator, multiplier = 1) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? numerator / denominator * multiplier : null);
