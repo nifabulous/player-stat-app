@@ -85,9 +85,11 @@ test('exports and benchmarks in one step against the registered primary test', t
   const {io, errors} = quiet();
   assert.equal(main(['--db', dbPath, '--out', out, '--markdown', md, '--keep-export', kept], io), 0, errors.join(''));
   const report = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.equal(report.primary.registration.group.competition, 'Premier League');
-  assert.equal(report.primary.result.eligible, 1);
-  assert.equal(report.primary.status, 'insufficient');
+  // The registered primary pools competitions and counts only matches from its cutoff on; this December 5 match is
+  // before it, so it appears only as an exploratory group.
+  assert.deepEqual(report.primary.registration.pool, ['competition']);
+  assert.equal(report.primary.status, 'no-rows');
+  assert.deepEqual(report.exploratory.map(entry => [entry.group.competition, entry.eligible]), [['Premier League', 1]]);
   assert.match(fs.readFileSync(md, 'utf8'), /^# Football calibration benchmark/);
   assert.equal(fs.readFileSync(kept, 'utf8').trim().split('\n').length, 1);
   assert.equal(JSON.parse(errors[0]).export.rows, 1);

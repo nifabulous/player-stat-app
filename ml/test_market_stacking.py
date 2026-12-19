@@ -116,3 +116,22 @@ class MarketTest(unittest.TestCase):
         self.assertGreater(student_t_sf(1.67, 29), 0.05)
         self.assertAlmostEqual(student_t_sf(2.04523, 29), 0.025, places=4)
         self.assertAlmostEqual(student_t_sf(0.0, 29), 0.5, places=6)
+
+
+class PooledAuditTest(unittest.TestCase):
+    def test_a_registered_pool_spans_competitions_but_nothing_else(self):
+        rows = [example(), example(event="f2", competition="La Liga")]
+        self.assertEqual(audit(rows, "football", "raw")["evidence"], "pooled_diagnostic_only")
+        pooled = audit(rows, "football", "raw", pooled=("competition",))
+        self.assertFalse(pooled["mixedGroups"])
+        self.assertEqual(pooled["pooled"], ["competition"])
+        mixed_model = rows + [example(event="f3", modelVersion="v2")]
+        self.assertTrue(audit(mixed_model, "football", "raw", pooled=("competition",))["mixedGroups"])
+
+    def test_pooled_rows_must_still_name_their_competition(self):
+        rows = [example(), example(event="f2", competition=None)]
+        self.assertTrue(audit(rows, "football", "raw", pooled=("competition",))["missingGroupIdentity"])
+
+    def test_only_competition_can_be_pooled(self):
+        with self.assertRaises(ValueError):
+            audit([example()], "football", "raw", pooled=("market",))

@@ -513,12 +513,17 @@ opens the database read-only and writes only new files. `ml/football_calibration
 audit once per compatible group (market, source, product, competition, model version) and never pools groups.
 Proportional, power and Shin de-vig are all reported.
 
-- **Pre-registered primary test** (`ml/football_primary_test.json`, registered 2026-12-19): total goals,
-  SportyBet standalone, Premier League, model 2.0, power de-vig, raw probabilities. It is the only result that can
-  count toward the release gate. Change it only with a new date and a reason, never after seeing the new choice's
-  result.
-- **Every other group is exploratory**, with Holm-Bonferroni correction across them as one family. The primary
-  group is outside that family.
+- **Pre-registered primary test** (`ml/football_primary_test.json`, re-registered 2026-12-19): total goals,
+  SportyBet standalone, model 2.0, all competitions pooled (`"pool": ["competition"]`, the evaluator's `--pool`),
+  power de-vig, raw probabilities, standard errors clustered by match day. It is the only result that can count
+  toward the release gate. It replaced a Premier League only registration the same day for feasibility: one league
+  plays on only a few days a week and needed most of a season to reach 30 match days. Because pooled results had
+  already been read, the new registration looks forward only: `evaluateFrom` is 2026-12-20, and no quote, forecast or match from before it
+  counts toward it. Only rows with a recorded quote write time and probabilities from the stored forecast count;
+  assumed import times and pinned distributions stay exploratory. The old registration is kept under `supersedes`.
+  Change it only with a new date and a reason, never after seeing the new choice's result.
+- **Every per-competition group is exploratory**, with Holm-Bonferroni correction across them as one family. The
+  pooled primary is outside that family.
 - Each group records where its rows came from: frozen or pinned probabilities, recorded or assumed import time,
   and how settlement time was set.
 
@@ -527,6 +532,12 @@ insufficient. No group has more than 6 match days, so no p-value or lower bound 
 Of the 23 exploratory groups with at least 50 lines, 17 have a negative model coefficient under power de-vig.
 A single competition plays on only a few days a week, so the primary test needs most of a season to reach 30
 match days.
+
+Pooled diagnostic over the data before the cutoff (exploratory, not the gate): 20 competitions, 792 lines, 10 match
+days. Power de-vig gives a model coefficient of -0.32 (-0.32 with equal market weighting). Over 9 forward days, log
+loss is 0.4766 for the stack against 0.4643 for the market alone. The confirmatory primary starts empty on
+2026-12-20. Pooled total goals gained about 10 match days in two weeks, so it should reach 30 match days in roughly
+six weeks.
 
 ## Closing-line test (2026-12-19)
 

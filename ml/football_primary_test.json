@@ -4,10 +4,24 @@
     "market": "total_goals",
     "source": "sportybet",
     "product": "standalone",
-    "competition": "Premier League",
     "modelVersion": "2.0"
   },
+  "pool": [
+    "competition"
+  ],
+  "evaluateFrom": "2026-12-20T00:00:00Z",
   "devig": "power",
   "probability": "raw",
-  "rationale": "Total goals is the football model's core output (expected goals) and the two-sided market with the most quotes. The Premier League has the most stored forecasts with paired quotes. Model 2.0 is the current version. Power de-vig and raw probabilities follow the evaluator's pre-registered primary method. Every other group is exploratory and Holm-corrected. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice."
+  "rationale": "Total goals is the football model's core output (expected goals) and the two-sided market with the most quotes. All competitions are pooled for this one market, source, product and model version, with standard errors clustered by match day, because a single competition plays on only a few days a week and would need most of a season to reach the 30 match days the gate requires. Power de-vig and raw probabilities follow the evaluator's pre-registered primary method. Every per-competition group is exploratory and Holm-Bonferroni corrected. Change this file only with a new registeredAt date and a reason, never after reading a result for the new choice. Only matches starting on or after evaluateFrom count, so no result seen before this registration is part of the confirmatory test; earlier matches stay exploratory.",
+  "supersedes": {
+    "registeredAt": "2026-12-19",
+    "group": {
+      "market": "total_goals",
+      "source": "sportybet",
+      "product": "standalone",
+      "competition": "Premier League",
+      "modelVersion": "2.0"
+    },
+    "reason": "Replaced the same day for feasibility, not results: the Premier League alone had 2 match days and would take most of a season to reach 30. Pooled total goals results seen before this change were negative (model coefficient about -0.4), so pooling does not favour the model."
+  }
 }
