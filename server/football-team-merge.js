@@ -64,9 +64,19 @@ function resolveTeam(db, name, country) {
 
 const DAY_MS = 864e5;
 
+// A score is complete (both sides), absent (neither) or partial (one side). Partial data is never trusted as evidence
+// and never pairs with anything.
+function scoreState(row) {
+  const home = row.homeScore !== null;
+  const away = row.awayScore !== null;
+  if (home && away) return 'scored';
+  return home || away ? 'partial' : 'none';
+}
+
 function scoresCompatible(d, k) {
-  const bothScored = d.homeScore !== null && d.awayScore !== null && k.homeScore !== null && k.awayScore !== null;
-  return !bothScored || (d.homeScore === k.homeScore && d.awayScore === k.awayScore);
+  const states = [scoreState(d), scoreState(k)];
+  if (states.includes('partial')) return false;
+  return states.includes('none') || (d.homeScore === k.homeScore && d.awayScore === k.awayScore);
 }
 
 // Pairs each match of the duplicate club with its twin of the surviving club, one to one. A twin is a match in the
@@ -102,7 +112,7 @@ function pairTwins(db, keepId, dropId, canonical = (id) => id) {
 
 function seasonTwinStats(db, keepId, dropId, canonical) {
   const {pairs, ambiguous, dropRows, keepRows} = pairTwins(db, keepId, dropId, canonical);
-  const finished = rows => rows.filter(row => row.homeScore !== null && row.awayScore !== null);
+  const finished = rows => rows.filter(row => scoreState(row) === 'scored');
   const countBySeason = rows => finished(rows).reduce((map, row) => map.set(row.seasonId, (map.get(row.seasonId) || 0) + 1), new Map());
   const dropCounts = countBySeason(dropRows);
   const keepCounts = countBySeason(keepRows);
@@ -110,7 +120,7 @@ function seasonTwinStats(db, keepId, dropId, canonical) {
     const seasonId = dropRows.find(row => row.id === id).seasonId;
     return map.set(seasonId, (map.get(seasonId) || 0) + 1);
   }, new Map());
-  const scoredTwins = pairs.filter(pair => pair.drop.homeScore !== null && pair.keep.homeScore !== null);
+  const scoredTwins = pairs.filter(pair => scoreState(pair.drop) === 'scored' && scoreState(pair.keep) === 'scored');
   const seasons = [];
   for (const [seasonId, dropMatches] of dropCounts) {
     if (!keepCounts.has(seasonId)) continue;

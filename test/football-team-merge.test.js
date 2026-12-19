@@ -230,3 +230,17 @@ test('a match of the surviving club against a different opponent is never a twin
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM football_matches WHERE id = 'fm_other_opponent'"), 1);
   db.close();
 });
+
+test('a partially scored match is never evidence and never pairs', () => {
+  const db = openDb(':memory:');
+  seed(db);
+  // Break one score field on both copies of every fixture of one opponent: 2 twins lose their evidence.
+  db.prepare("UPDATE football_matches SET away_score = NULL WHERE id IN ('fm_keep_0_0', 'fm_drop_0_0')").run();
+  const plan = planTeamMerges(db, MERGES);
+  assert.equal(plan[0].twins, ROUNDS * 2 - 1);
+  assert.equal(plan[0].status, 'ready');
+  // With the first leg of the first 3 opponents broken, fewer than 30 scored twins remain.
+  db.prepare("UPDATE football_matches SET away_score = NULL WHERE id LIKE 'fm_keep_%' AND CAST(substr(id, 9, instr(substr(id, 9), '_') - 1) AS INTEGER) < 3").run();
+  assert.equal(planTeamMerges(db, MERGES)[0].status, 'blocked');
+  db.close();
+});
