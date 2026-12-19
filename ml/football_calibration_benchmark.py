@@ -141,7 +141,9 @@ def benchmark(rows, primary):
         primary_rows = [row for key in members for row in groups[key] if starts_from(row, evaluate_from)]
         if primary_rows:
             group = {k: ("*" if k in pooled else primary["group"][k]) for k in GROUP_KEYS}
-            tally = sum((provenance[key] for key in members), Counter())
+            # Provenance of the rows the primary actually counts, not of the members' earlier rows.
+            tally = split_groups(primary_rows)[2]
+            tally = sum(tally.values(), Counter())
             summary = summarize(audit(primary_rows, "football", "raw", market=primary["group"]["market"], pooled=pooled))
             primary_entry = dict(id=group_id(primary["group"], pooled), group=group, primary=True, pooled=list(pooled),
                                  members=len(members), provenance=dict(tally), evaluateFrom=evaluate_from,

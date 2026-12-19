@@ -88,6 +88,7 @@ class BenchmarkTest(unittest.TestCase):
         primary = benchmark(sample(), forward)["primary"]["result"]
         # Days 4 to 6 count; days 1 to 3 (36 of 72 lines) are before the cutoff.
         self.assertEqual((primary["eligible"], primary["beforeEvaluateFrom"], primary["days"]), (36, 36, 3))
+        self.assertEqual(primary["provenance"]["probability:frozen"], 36)
         later = dict(forward, evaluateFrom="2027-01-01T00:00:00Z")
         report = benchmark(sample(), later)
         self.assertEqual(report["primary"]["status"], "no-rows")
