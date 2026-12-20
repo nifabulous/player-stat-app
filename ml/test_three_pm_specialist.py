@@ -145,6 +145,24 @@ class ThreePmSpecialistTests(unittest.TestCase):
         self.assertEqual(report["observationCutoffMode"], "utc-day-midnight")
         self.assertEqual(report["evaluatedPlayerGames"], 0)
 
+    def test_tuned_defaults_match_js_specialist_parity(self) -> None:
+        from ml.three_pm_specialist import (
+            DEFAULT_MIN_HALF_LIFE_GAMES,
+            DEFAULT_OPPONENT_PRIOR_GAMES,
+            DEFAULT_PRIOR_ATTEMPTS,
+            DEFAULT_PRIOR_MINUTES,
+            DEFAULT_RATE_HALF_LIFE_GAMES,
+        )
+        self.assertEqual(DEFAULT_PRIOR_ATTEMPTS, 250.0)
+        self.assertEqual(DEFAULT_PRIOR_MINUTES, 15.0)
+        self.assertEqual(DEFAULT_RATE_HALF_LIFE_GAMES, 30.0)
+        self.assertEqual(DEFAULT_MIN_HALF_LIFE_GAMES, 4.0)
+        self.assertEqual(DEFAULT_OPPONENT_PRIOR_GAMES, 10.0)
+        hist = [{"minutes": 20.0, "tpa": 5.0, "tpm": 2.0}] * 6 + [{"minutes": 34.0, "tpa": 8.5, "tpm": 3.0}] * 4
+        pred = predict_three_pm(hist, league_tpp=0.355, league_tpa_per_min=0.14, opp_factor=1.04, line=2.5)
+        self.assertGreater(pred["expectedMinutes"], 26.0)
+        self.assertAlmostEqual(pred["projectedTpaPerMin"], 0.2434, places=4)
+
     def test_evaluate_three_pm_models_has_no_same_day_leakage(self) -> None:
         logs = []
         for day_i in range(1, 7):

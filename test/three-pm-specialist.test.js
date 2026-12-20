@@ -172,3 +172,13 @@ test('three-pm specialist is wired into runAgents, shadow workflow, and /api/age
     db.close();
   }
 });
+
+test('three-pm specialist tuned defaults match Python parity check', () => {
+  const hist = [
+    ...Array.from({length: 6}, () => ({minutes: 20, tpa: 5, tpm: 2})),
+    ...Array.from({length: 4}, () => ({minutes: 34, tpa: 8.5, tpm: 3})),
+  ];
+  const pred = scoreThreePmPlayer(hist, {leagueTpp: 0.355, leagueTpaPerMin: 0.14, oppFactor: 1.04, line: 2.5});
+  assert.ok(pred.expectedMinutes > 26);
+  assert.ok(Math.abs(pred.projectedTpaPerMin - 0.2434) < 0.0005);
+});
