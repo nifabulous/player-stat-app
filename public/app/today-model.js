@@ -22,7 +22,12 @@
   const lagosHour = ms => new Date(ms + OFFSET).getUTCHours();
   const midnight = date => Date.parse(`${date}T00:00:00.000Z`) - OFFSET;
   const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00.000Z`) + days * DAY).toISOString().slice(0, 10);
-  const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+  const validDate = value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+    const time = Date.parse(`${value}T00:00:00.000Z`);
+    // Month 13 or day 40 parse to NaN, and toISOString() would throw on that.
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+  };
   const pad = value => String(value).padStart(2, '0');
 
   function dayWindow(kind, date) {

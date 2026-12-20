@@ -36,6 +36,7 @@ test('a custom window uses the given date and falls back to today when it is inv
   assert.deepEqual(Today.windowFor('custom', NOW, '2026-12-25').dates, ['2026-12-25']);
   assert.deepEqual(Today.windowFor('custom', NOW, 'nope').dates, ['2026-12-20']);
   assert.deepEqual(Today.windowFor('custom', NOW, '2026-02-31').dates, ['2026-12-20']);
+  for (const bad of ['2026-13-01', '2026-00-10', '2026-12-40', '0000-00-00']) assert.deepEqual(Today.windowFor('custom', NOW, bad).dates, ['2026-12-20'], bad);
   assert.deepEqual(Today.windowFor('weird', NOW).dates, ['2026-12-20']);
 });
 
