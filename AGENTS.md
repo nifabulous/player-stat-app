@@ -70,6 +70,11 @@ before pushing to `origin` or opening a pull request:
   prints a local checkout error because `main` is checked out in a sibling
   worktree, ignore that local git warning after confirming the PR merged on
   GitHub.
+- After a feature PR has zero open P1 or P2 Loopkeeper findings and both CI
+  jobs are green, create or update the PR and squash-merge it without waiting
+  for another user confirmation. Record the final Loopkeeper run ID in the PR
+  body. Use `--no-verify` only when the known resolved-P2 counting quirk blocks
+  the push despite zero open P1 or P2 findings.
 
 ## Live server deployment
 
