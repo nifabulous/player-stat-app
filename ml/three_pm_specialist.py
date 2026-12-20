@@ -457,7 +457,7 @@ def evaluate_three_pm_models(
         "evaluatedDays": evaluated_days,
         "evaluatedPlayerGames": evaluated_player_games,
         "warmupDays": warmup_days,
-        "observationCutoffMode": "observation-timestamp-bounded",
+        "observationCutoffMode": "utc-day-midnight",
         "evalLines": list(eval_lines),
         "params": {
             "priorAttempts": prior_attempts,
@@ -603,6 +603,8 @@ def evaluate_market_benchmark(
     return {
         "count": n,
         "days": len(scored_days),
+        "cutoffMode": "quote-captured-at",
+        "comparableToStandaloneEvaluation": False,
         "marketLogLoss": round(sum(mkt_losses) / n, 6),
         "specialistLogLoss": round(sum(spec_losses) / n, 6),
         "deltaLogLoss": round((sum(spec_losses) - sum(mkt_losses)) / n, 6),

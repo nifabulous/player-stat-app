@@ -142,7 +142,7 @@ class ThreePmSpecialistTests(unittest.TestCase):
             },
         ]
         report = evaluate_three_pm_models(logs, warmup_days=1)
-        self.assertEqual(report["observationCutoffMode"], "observation-timestamp-bounded")
+        self.assertEqual(report["observationCutoffMode"], "utc-day-midnight")
         self.assertEqual(report["evaluatedPlayerGames"], 0)
 
     def test_evaluate_three_pm_models_has_no_same_day_leakage(self) -> None:
