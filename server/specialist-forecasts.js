@@ -121,35 +121,63 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
 }
 
 function specialistPerformance(db, options = {}) {
-  const pageSize = 1000;
-  const rows = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const page = listSpecialistForecasts(db, {...options, latestOnly: true, limit: pageSize, offset});
-    rows.push(...page);
-    if (page.length < pageSize) break;
+  const clauses = ['f.agent_name = ?', 'f.sport = ?', 'f.season = ?', 'julianday(f.forecast_at) < julianday(g.scheduled_at)', 'julianday(f.data_cutoff) < julianday(g.scheduled_at)'];
+  const args = [options.agentName || 'pf-specialist', options.sport || 'basketball', options.season || '2026/27'];
+  if (options.modelVersion) { clauses.push('f.model_version = ?'); args.push(options.modelVersion); }
+  const rows = db.prepare(`
+    WITH ranked_settlements AS (
+      SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.forecast_id ORDER BY s.revision DESC) AS settlementRank
+      FROM specialist_forecast_settlements s
+    ), ranked_forecasts AS (
+      SELECT f.id, f.model_version AS modelVersion, f.expected_personal_fouls AS expectedPersonalFouls,
+             f.probabilities_json AS probabilitiesJson, f.reason_codes_json AS reasonCodesJson, f.status,
+             rs.actual_personal_fouls AS actualPersonalFouls, rs.actual_played AS actualPlayed,
+             rs.settlement_status AS settlementStatus,
+             ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank
+      FROM specialist_forecasts f
+      JOIN games g ON g.id = f.game_id
+      LEFT JOIN ranked_settlements rs ON rs.forecast_id = f.id AND rs.settlementRank = 1
+      WHERE ${clauses.join(' AND ')}
+    )
+    SELECT modelVersion, COUNT(*) AS forecasts,
+      SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') > 0 THEN 1 ELSE 0 END) AS injuryExcluded,
+      SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'void' THEN 1 ELSE 0 END) AS dnp,
+      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL THEN 1 ELSE 0 END) AS settled,
+      SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL THEN ABS(expectedPersonalFouls - actualPersonalFouls) ELSE 0 END) AS maeSum,
+      ${[1, 2, 3, 4, 5, 6].map(threshold => `
+        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN 1 ELSE 0 END) AS p${threshold}Count,
+        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) * (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) ELSE 0 END) AS p${threshold}BrierSum`).join(',')}
+    FROM ranked_forecasts WHERE forecastRank = 1 GROUP BY modelVersion ORDER BY modelVersion
+  `).all(...args);
+  const byModelVersion = {};
+  for (const row of rows) {
+    const settled = Number(row.settled || 0);
+    const thresholds = {};
+    for (let threshold = 1; threshold <= 6; threshold += 1) {
+      const count = Number(row[`p${threshold}Count`] || 0);
+      thresholds[`p${threshold}Plus`] = {count, brier: count ? Number(row[`p${threshold}BrierSum`] || 0) / count : null};
+    }
+    byModelVersion[row.modelVersion] = {
+      forecasts: Number(row.forecasts || 0), settled, injuryExcluded: Number(row.injuryExcluded || 0), dnp: Number(row.dnp || 0),
+      pending: Number(row.pending || 0), mae: settled ? Number(row.maeSum || 0) / settled : null, thresholds,
+    };
   }
-  const finiteProbability = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
-  const activeRows = rows.filter(row => !row.reasonCodes.includes('INJURY_OUT'));
-  const injuryExcluded = rows.length - activeRows.length;
-  const dnp = activeRows.filter(row => row.settlementStatus === 'void').length;
-  const played = activeRows.filter(row => row.settlementStatus === 'settled' && row.actualPlayed === 1 && Number.isFinite(row.actualPersonalFouls));
-  const mae = played.length ? played.reduce((sum, row) => sum + Math.abs(Number(row.expectedPersonalFouls) - row.actualPersonalFouls), 0) / played.length : null;
+  const versions = Object.values(byModelVersion);
+  const forecasts = versions.reduce((sum, row) => sum + row.forecasts, 0);
+  const settled = versions.reduce((sum, row) => sum + row.settled, 0);
   const thresholds = {};
   for (let threshold = 1; threshold <= 6; threshold += 1) {
     const key = `p${threshold}Plus`;
-    const sample = played.map(row => ({row, probability: finiteProbability(row.probabilities[key])})).filter(item => item.probability !== null);
-    thresholds[key] = sample.length ? {
-      count: sample.length,
-      brier: sample.reduce((sum, item) => sum + ((item.probability - (item.row.actualPersonalFouls >= threshold ? 1 : 0)) ** 2), 0) / sample.length,
-    } : {count: 0, brier: null};
+    const count = versions.reduce((sum, row) => sum + row.thresholds[key].count, 0);
+    const brierSum = versions.reduce((sum, row) => sum + (row.thresholds[key].brier === null ? 0 : row.thresholds[key].brier * row.thresholds[key].count), 0);
+    thresholds[key] = {count, brier: count ? brierSum / count : null};
   }
-  const byModelVersion = {};
-  for (const row of rows) {
-    if (!byModelVersion[row.modelVersion]) byModelVersion[row.modelVersion] = {forecasts: 0, settled: 0};
-    byModelVersion[row.modelVersion].forecasts += 1;
-    if (row.settlementStatus === 'settled' && row.actualPlayed === 1) byModelVersion[row.modelVersion].settled += 1;
-  }
-  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts: rows.length, settled: played.length, injuryExcluded, dnp, pending: rows.filter(row => row.status === 'pending').length, mae, thresholds, byModelVersion};
+  const injuryExcluded = versions.reduce((sum, row) => sum + row.injuryExcluded, 0);
+  const dnp = versions.reduce((sum, row) => sum + row.dnp, 0);
+  const pending = versions.reduce((sum, row) => sum + row.pending, 0);
+  const maeSum = versions.reduce((sum, row) => sum + (row.mae === null ? 0 : row.mae * row.settled), 0);
+  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts, settled, injuryExcluded, dnp, pending, mae: settled ? maeSum / settled : null, thresholds, byModelVersion};
 }
 
 module.exports = {listSpecialistForecasts, persistSpecialistForecasts, settleSpecialistForecasts, specialistPerformance};
