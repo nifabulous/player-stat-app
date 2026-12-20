@@ -155,8 +155,14 @@ def score_pf_player(history: list[dict[str, float]], *, league_foul_rate: float 
     adjusted_rate = rate * opponent
     raw_expected = minutes * adjusted_rate
     expected = bounded_mean(raw_expected, phi=overdispersion_phi, max_fouls=max_fouls) if model == "bounded-negative-binomial" else raw_expected
+    if model == "poisson":
+        tail = lambda threshold: poisson_prob_at_least(raw_expected, threshold)
+    elif model == "negative-binomial":
+        tail = lambda threshold: negbin_prob_at_least(raw_expected, threshold, overdispersion_phi)
+    else:
+        tail = lambda threshold: bounded_prob_at_least(raw_expected, threshold, phi=overdispersion_phi, max_fouls=max_fouls)
     probability = {
-        f"p{threshold}Plus": _clamp(bounded_prob_at_least(raw_expected, threshold, phi=overdispersion_phi, max_fouls=max_fouls), 0.0, 1.0)
+        f"p{threshold}Plus": _clamp(tail(threshold), 0.0, 1.0)
         for threshold in range(1, max_fouls + 1)
     }
     recent = rows[-DEFAULT_RECENT_FORM_WINDOW:]

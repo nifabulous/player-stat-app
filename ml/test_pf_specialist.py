@@ -23,6 +23,11 @@ class PfSpecialistTests(unittest.TestCase):
         self.assertLessEqual(probabilities[-1], 1.0)
         self.assertLessEqual(bounded_mean(8.0), 6.0)
 
+    def test_poisson_ablation_uses_poisson_tails(self) -> None:
+        result = score_pf_player([{"minutes": 30.0, "pf": 3.0}] * 10, model="poisson", overdispersion_phi=0.8)
+        raw_mean = result["rawExpectedPersonalFouls"]
+        self.assertAlmostEqual(result["p2Plus"], poisson_prob_at_least(raw_mean, 2), places=6)
+
     def test_missing_fouls_are_not_zero(self) -> None:
         result = score_pf_player([{"minutes": 30.0, "pf": 0.0}, {"minutes": 30.0}], missing_games=1)
         self.assertEqual(result["lastFiveFouls"], [0.0])
