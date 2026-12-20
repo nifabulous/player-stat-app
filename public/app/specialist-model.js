@@ -39,7 +39,7 @@
       filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'Top shooters'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}, {id: 'hot', label: 'Hot streaks'}]),
     }),
     pf: Object.freeze({
-      key: 'pf', label: 'Personal Fouls', thresholds: Object.freeze([2, 3, 4, 5, 6]), defaultThreshold: 4, expectedLabel: 'Exp PF', volumeLabel: 'PF per 36', hidden: ['time', 'all-thresholds'],
+      key: 'pf', label: 'Personal Fouls', thresholds: Object.freeze([1, 2, 3, 4, 5, 6]), defaultThreshold: 4, expectedLabel: 'Exp PF', volumeLabel: 'PF per 36', hidden: ['time', 'all-thresholds', 'last5'],
       filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'High foul signals'}, {id: 'low', label: 'Low foul signals'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}]),
     }),
   });
@@ -117,7 +117,7 @@
         report: report ? {status: report.reportedStatus || null, comment: report.shortComment || null, source: report.source || null, observedAt: report.observedAt || null} : null,
         reasonCodes: codes,
         reasons: codes.map(code => ({code, text: reasonText(code)})),
-        last5: Array.isArray(item.l5TpmGames) ? item.l5TpmGames : [],
+        last5: Array.isArray(item.l5TpmGames) ? item.l5TpmGames : (Array.isArray(item.lastFiveFouls) ? item.lastFiveFouls : []),
         l5: {attempts: number(item.l5Tpa), made: number(item.l5Tpm), rate: number(item.l5Tpp)},
         beneficiaryOf: Array.isArray(item.beneficiaryOf) ? item.beneficiaryOf : [],
         diagnostics: {games: number(item.games), conditionalMinutes: number(item.conditionalMinutes), recentAppearanceRate: number(item.recentAppearanceRate), participationProb: number(item.participationProb), rotationRole: item.rotationRole || null, opponentFactor: number(item.opponentFactor)},
@@ -190,14 +190,14 @@
     if (show('expected')) columns.push({id: 'expected', label: agent.expectedLabel, sortKey: 'expected', numeric: true});
     if (show('all-thresholds')) for (const threshold of agent.thresholds) columns.push({id: `p${threshold}`, label: `${threshold}+`, sortKey: `p${threshold}`, numeric: true, probability: threshold});
     else if (show('threshold')) columns.push({id: 'threshold', label: `${prefs.threshold}+`, sortKey: `p${prefs.threshold}`, numeric: true, probability: prefs.threshold});
-    if (show('last5') && agentKey !== 'pf') columns.push({id: 'last5', label: 'Last 5 games', sortKey: null, numeric: false});
+    if (show('last5')) columns.push({id: 'last5', label: 'Last 5 games', sortKey: null, numeric: false});
     return columns;
   }
 
   const OPTIONAL_COLUMNS = Object.freeze([
     {id: 'opponent', label: 'Opponent'}, {id: 'time', label: 'Tip-off'}, {id: 'minutes', label: 'Minutes'}, {id: 'volume', label: 'Volume'},
     {id: 'rate', label: 'Shrunk 3P%', agents: ['three-pm']}, {id: 'l5rate', label: 'Last 5 3P%', agents: ['three-pm']}, {id: 'expected', label: 'Expected'}, {id: 'threshold', label: 'Selected threshold'},
-    {id: 'all-thresholds', label: 'All thresholds'}, {id: 'last5', label: 'Last 5 games', agents: ['three-pm']},
+    {id: 'all-thresholds', label: 'All thresholds'}, {id: 'last5', label: 'Last 5 games'},
   ]);
   const optionalColumns = agentKey => OPTIONAL_COLUMNS.filter(column => !column.agents || column.agents.includes(agentKey));
 

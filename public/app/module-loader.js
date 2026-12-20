@@ -12,7 +12,7 @@
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
     match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
     today: Object.freeze(['/app/today-model.js', '/app/today.js']),
-    insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-three-pm.js', '/app/ai-analyst.js']),
+    insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-three-pm.js', '/app/specialist-model.js', '/app/specialist-table.js', '/app/specialist-workspace.js', '/app/ai-analyst.js']),
     // On-demand basketball expansion components (served via APP_MODULES; loaded via loadAppModule('basketball')).
     basketball: Object.freeze(['/app/basketball/workload-card.js', '/app/basketball/competition-profile.js', '/app/basketball/rotation-predictions.js', '/app/basketball/index.js']),
   });

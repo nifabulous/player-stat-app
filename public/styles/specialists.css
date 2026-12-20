@@ -1,0 +1,77 @@
+/* Specialist workspace (3PM and Personal Fouls). Layout only; colours come from the tokens in theme.css. */
+.spec-tabs{display:flex;gap:4px;margin-bottom:16px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.spec-tabs button{flex:0 0 auto;min-height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
+.spec-tabs button:hover{color:var(--text)}
+.spec-tabs button[aria-current="page"]{color:var(--text);border-bottom-color:var(--primary)}
+.spec-workspace .tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+
+/* Toolbar */
+.spec-toolbar{display:flex;flex-direction:column;gap:12px;margin-bottom:8px}
+.spec-filters{display:flex;flex-wrap:wrap;gap:4px 20px}
+.spec-filters button{padding:6px 0;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;cursor:pointer}
+.spec-filters button[aria-pressed="true"]{color:var(--text);border-bottom-color:var(--primary)}
+.spec-count{margin-left:4px;color:var(--text-2);font-weight:500}
+.spec-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.spec-tools .search{flex:1 1 260px;min-width:200px}
+.spec-columns{position:relative}
+.spec-columns summary{list-style:none;cursor:pointer}
+.spec-columns summary::-webkit-details-marker{display:none}
+.spec-columns-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:15;display:grid;gap:8px;min-width:220px;padding:12px 14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card)}
+.spec-columns-panel label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+
+/* Table: sticky header, pinned player column, scrolls inside its own frame */
+.spec-table-wrap{overflow:auto;max-height:min(72vh,780px);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card)}
+.spec-table{width:100%;border-collapse:separate;border-spacing:0}
+.spec-table th,.spec-table td{padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface);text-align:right;white-space:nowrap}
+.spec-table th.l,.spec-table td.l{text-align:left}
+.spec-table thead th{position:sticky;top:0;z-index:2;color:var(--text-2);font-size:12px;font-weight:600}
+.spec-table .spec-pin{position:sticky;left:0;z-index:1;text-align:left;border-right:1px solid var(--line)}
+.spec-table thead .spec-pin{z-index:3}
+.spec-compact th,.spec-compact td{padding:5px 10px}
+.spec-player{display:flex;align-items:center;gap:10px;min-width:220px}
+.spec-player-text{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
+.spec-player-text small{flex:1 1 100%;color:var(--text-2);font-size:12px}
+.spec-name{padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.spec-name:hover{color:var(--primary-text)}
+.spec-opp{display:inline-flex;align-items:center;gap:8px}
+.spec-row.is-out td{opacity:.65}
+.spec-chip{display:inline-block;min-width:22px;margin-right:4px;padding:1px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:12px;text-align:center}
+
+/* Neutral probability heat. Colour never means good or bad here. */
+.heat-0{background:color-mix(in srgb,var(--text) 2%,var(--surface))!important}
+.heat-1{background:color-mix(in srgb,var(--text) 4%,var(--surface))!important}
+.heat-2{background:color-mix(in srgb,var(--text) 7%,var(--surface))!important}
+.heat-3{background:color-mix(in srgb,var(--text) 11%,var(--surface))!important}
+.heat-4{background:color-mix(in srgb,var(--text) 15%,var(--surface))!important}
+.heat-5{background:color-mix(in srgb,var(--text) 19%,var(--surface))!important}
+
+/* Row details */
+.spec-table .spec-detail td{padding:16px;background:var(--surface-2);text-align:left;white-space:normal}
+.spec-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px 28px;max-width:960px}
+.spec-detail h4{margin:0 0 6px;color:var(--text-2);font-size:13px;font-weight:600}
+.spec-detail p,.spec-detail ul{margin:0}
+.spec-detail ul{padding-left:18px}
+.spec-ladder{display:flex;flex-wrap:wrap;gap:14px;padding:0!important;list-style:none}
+.spec-ladder li{display:flex;flex-direction:column}
+.spec-diag summary{margin-top:8px;color:var(--text-2);font-size:12px;cursor:pointer}
+.spec-diag code{font-family:var(--diag);font-size:11px}
+
+/* Changes, facts and lists */
+.delta-up{color:var(--tertiary-text)}
+.delta-down{color:var(--accent-text)}
+.spec-table td.is-moved{font-weight:600}
+.spec-table td small{display:block;color:var(--text-2);font-size:12px}
+.spec-facts{display:grid;margin:0}
+.spec-facts>div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.spec-facts dt{color:var(--text-2)}
+.spec-facts dd{margin:0;font-weight:600;text-align:right}
+.spec-list summary{cursor:pointer;font-weight:600}
+.spec-list p{margin:10px 0 0;color:var(--text-2)}
+
+@media (max-width:639px){
+  .spec-player{min-width:170px}
+  /* The table scrolls sideways on a phone, so the details panel stays pinned to the visible width. */
+  .spec-detail-grid{position:sticky;left:16px;grid-template-columns:1fr;width:calc(100vw - 88px);max-width:none}
+  .spec-facts>div{flex-direction:column;gap:2px}
+  .spec-facts dd{text-align:left}
+}
