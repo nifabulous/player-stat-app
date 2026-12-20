@@ -347,4 +347,10 @@ test('parses the current EuroLeague API team and stats shapes', () => {
   }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
   assert.equal(stringSecondsLines[0].minutes, 1);
   assert.equal(stringSecondsLines[0].played, true);
+
+  const fallbackMinuteLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007557', name: 'FALLBACK MINUTES'}}, stats: {timePlayed: null, minutes: 16, points: 2}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(fallbackMinuteLines[0].minutes, 16);
 });

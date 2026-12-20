@@ -176,8 +176,9 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
   const name = String(playerRaw.person?.name || playerRaw.name || playerRaw.playerName || '').trim();
   if (!rawId || !name) throw new HistoryImportError('EuroLeague player boxscore row is missing identity');
 
-  const rawMin = stats.timePlayed ?? stats.minutes ?? stats.min;
-  const minutes = parseMinutes(rawMin, stats.timePlayed !== undefined ? 'seconds' : 'minutes');
+  const hasTimePlayed = stats.timePlayed !== null && stats.timePlayed !== undefined && stats.timePlayed !== '';
+  const rawMin = hasTimePlayed ? stats.timePlayed : (stats.minutes ?? stats.min);
+  const minutes = parseMinutes(rawMin, hasTimePlayed ? 'seconds' : 'minutes');
   const timeUnit = stats.timePlayed !== undefined ? 'seconds' : 'minutes';
   const played = row.played === false || stats.played === false || String(rawMin || '').toUpperCase() === 'DNP'
     ? false
