@@ -8,6 +8,7 @@ const {handleAgentInsightsRequest} = require('../server/agent-insights-route');
 const {runAgentShadowWorkflow} = require('../server/agent-operationalisation');
 const {
   getLatestThreePmReport,
+  getThreePmReportByRunId,
   negbinProbAtLeast,
   poissonProbAtLeast,
   powerDevigOver,
@@ -205,6 +206,86 @@ test('runThreePmSpecialist excludes out shooters and tags healthy teammates with
     assert.equal(out.result.overCandidates[0].playerId, 'p_ok');
     assert.ok(out.result.overCandidates[0].reasonCodes.includes('TEAMMATE_OUT_CONTEXT'));
     assert.deepEqual(out.result.overCandidates[0].beneficiaryOf, ['Out Shooter']);
+  } finally {
+    db.close();
+  }
+});
+
+test('runThreePmSpecialist scopes player_availability_evidence to each gameId', () => {
+  const db = openDb(':memory:');
+  try {
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t1', 'Team A');
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t2', 'Team B');
+    db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES (?, 'basketball', ?, '2026-12-01T00:00:00.000Z')`).run('p1', 'Game Scoped Player');
+    db.prepare(`INSERT INTO games (id, sport, league, season, home_team_id, away_team_id, scheduled_at, status, selected_source, updated_at) VALUES (?, 'basketball', 'NBA', '2026/27', 't1', 't2', '2026-12-19T00:00:00.000Z', 'final', 'nba-stats', '2026-12-19T03:00:00.000Z')`).run('g_yday');
+    db.prepare(`INSERT INTO games (id, sport, league, season, home_team_id, away_team_id, scheduled_at, status, selected_source, updated_at) VALUES (?, 'basketball', 'NBA', '2026/27', 't1', 't2', '2026-12-20T02:00:00.000Z', 'scheduled', 'nba-stats', '2026-12-19T12:00:00.000Z')`).run('g_today');
+    db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at) VALUES ('g_yday', 'p1', 't1', 'nba-stats', 1, 30, 15, ?, '2026-12-19T03:00:00.000Z')`).run(JSON.stringify({tpa: 6, tpm: 2}));
+    db.prepare(`INSERT INTO player_availability_evidence (game_id, player_id, status, source, observed_at, payload_json) VALUES ('g_yday', 'p1', 'out', 'nba-team-report', '2026-12-19T22:00:00.000Z', '{}')`).run();
+
+    const todayOnly = runThreePmSpecialist(db, {season: '2026/27', gameId: 'g_today', now: '2026-12-20T00:00:00.000Z'});
+    assert.equal(todayOnly.status, 'completed');
+    assert.equal(todayOnly.result.injuryExcludedCount, 0);
+    assert.equal(todayOnly.result.overCandidates.length, 1);
+
+    db.prepare(`INSERT INTO player_availability_evidence (game_id, player_id, status, source, observed_at, payload_json) VALUES ('g_today', 'p1', 'out', 'nba-team-report', '2026-12-19T23:00:00.000Z', '{}')`).run();
+    const withTodayOut = runThreePmSpecialist(db, {season: '2026/27', gameId: 'g_today', now: '2026-12-20T00:05:00.000Z'});
+    assert.equal(withTodayOut.result.injuryExcludedCount, 1);
+    assert.equal(withTodayOut.result.injuryExcluded[0].playerId, 'p1');
+  } finally {
+    db.close();
+  }
+});
+
+test('three-pm API returns exact runId on POST and supports GET ?runId=', async () => {
+  const db = openDb(':memory:');
+  try {
+    const first = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-19T10:00:00.000Z'});
+    const latest = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-19T20:00:00.000Z'});
+    assert.notEqual(first.id, latest.id);
+
+    const byId = getThreePmReportByRunId(db, {runId: first.id, season: '2026/27'});
+    assert.equal(byId.runId, first.id);
+
+    const responses = [];
+    const send = (status, body) => responses.push({status, body});
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm'),
+      req: {method: 'POST'},
+      readJsonBody: async () => ({sport: 'basketball', season: '2026/27', now: '2026-12-19T12:00:00.000Z'}),
+      send,
+    });
+    assert.equal(responses[0].status, 200);
+    assert.notEqual(responses[0].body.runId, latest.id);
+    assert.equal(responses[0].body.scope.asOf, '2026-12-19T12:00:00.000Z');
+
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL(`http://localhost/api/agents/three-pm?sport=basketball&season=2026%2F27&runId=${encodeURIComponent(first.id)}`),
+      req: {method: 'GET'},
+      readJsonBody: async () => ({}),
+      send,
+    });
+    assert.equal(responses[1].status, 200);
+    assert.equal(responses[1].body.runId, first.id);
+
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm?sport=basketball&season=2026%2F27&runId=missing-run-id'),
+      req: {method: 'GET'},
+      readJsonBody: async () => ({}),
+      send,
+    });
+    assert.equal(responses[2].status, 404);
+
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm?sport=basketball&season=2026%2F27&runId=bad%20id!'),
+      req: {method: 'GET'},
+      readJsonBody: async () => ({}),
+      send,
+    });
+    assert.equal(responses[3].status, 400);
   } finally {
     db.close();
   }
