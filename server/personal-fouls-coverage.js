@@ -103,7 +103,8 @@ function applyPersonalFoulRows(db, rows, {
   const insertObservation = db.prepare(`INSERT OR IGNORE INTO personal_foul_observations
     (id, game_id, player_id, provider, source_record_id, personal_fouls, observed_at, imported_at, source_url, payload_hash, payload_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const updateLine = db.prepare('UPDATE player_game_lines SET counts_json = ? WHERE game_id = ? AND player_id = ?');
+  const updateLine = db.prepare(`UPDATE player_game_lines SET counts_json = ?, personal_fouls_observed_at = ?,
+    personal_fouls_imported_at = ?, personal_fouls_source = ? WHERE game_id = ? AND player_id = ?`);
   const findLine = db.prepare('SELECT counts_json AS countsJson FROM player_game_lines WHERE game_id = ? AND player_id = ?');
   const reason = key => { result.reasons[key] = (result.reasons[key] || 0) + 1; };
   const work = () => {
@@ -129,7 +130,7 @@ function applyPersonalFoulRows(db, rows, {
     }
     for (const item of updates) {
       if (item.next.changed) {
-        updateLine.run(JSON.stringify(item.next.counts), item.gameId, item.playerId);
+        updateLine.run(JSON.stringify(item.next.counts), observedAt, importedAt, provider, item.gameId, item.playerId);
         result.updated++;
       } else result.unchanged++;
       insertObservation.run(`pf-observation-${item.payloadHash}`, item.gameId, item.playerId, provider,

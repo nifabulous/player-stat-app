@@ -51,13 +51,14 @@ test('historical PF context ignores a backfill imported after the requested cuto
     db.prepare("UPDATE player_game_lines SET counts_json = '{\"reb\":8}' WHERE game_id = 'pf-prev-1' AND player_id = 'pf-p1'").run();
     const before = loadPfContext(db, {season: '2026/27', asOf: '2026-12-20T00:00:00Z'});
     assert.equal(before.playerHistory.get('pf-p1').length, 1);
-    db.prepare(`UPDATE player_game_lines SET counts_json = '{"pf":4,"reb":8}' WHERE game_id = 'pf-prev-1' AND player_id = 'pf-p1'`).run();
+    db.prepare(`UPDATE player_game_lines SET counts_json = '{"pf":4,"reb":8}', personal_fouls_imported_at = '2026-12-20T01:00:00Z', personal_fouls_observed_at = '2026-12-18T03:00:00Z' WHERE game_id = 'pf-prev-1' AND player_id = 'pf-p1'`).run();
     db.prepare(`INSERT INTO personal_foul_observations
       (id, game_id, player_id, provider, source_record_id, personal_fouls, observed_at, imported_at, payload_hash, payload_json)
       VALUES ('late-pf', 'pf-prev-1', 'pf-p1', 'backfill', 'late-pf', 4, '2026-12-18T03:00:00Z', '2026-12-20T01:00:00Z', 'late-pf-hash', '{}')`).run();
     const afterLate = loadPfContext(db, {season: '2026/27', asOf: '2026-12-20T00:00:00Z'});
     assert.equal(afterLate.playerHistory.get('pf-p1').length, 1);
     db.prepare("UPDATE personal_foul_observations SET imported_at = '2026-12-19T04:00:00Z' WHERE id = 'late-pf'").run();
+    db.prepare("UPDATE player_game_lines SET personal_fouls_imported_at = '2026-12-19T04:00:00Z' WHERE game_id = 'pf-prev-1' AND player_id = 'pf-p1'").run();
     const afterEligible = loadPfContext(db, {season: '2026/27', asOf: '2026-12-20T00:00:00Z'});
     assert.equal(afterEligible.playerHistory.get('pf-p1').length, 2);
     assert.equal(afterEligible.playerHistory.get('pf-p1')[0].pf, 4);
