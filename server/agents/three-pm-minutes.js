@@ -26,8 +26,8 @@ function computeParticipationProb(recentPlayedCount, teamRecentCount) {
 }
 
 function weightForRole(role, participationProb) {
-  if (role === 'starter') return Math.max(0.92, participationProb);
-  if (role === 'rotation') return clamp(0.35 + 0.65 * participationProb, 0.35, 1.0);
+  if (role === 'starter') return clamp(participationProb, 0.05, 1.0);
+  if (role === 'rotation') return clamp(0.25 + 0.75 * participationProb, 0.05, 1.0);
   return clamp(participationProb * 0.6, 0.05, 0.65);
 }
 
@@ -81,8 +81,17 @@ function reconcileTeamMinutes(teamItems, {
   }
 
   active.sort((a, b) => b.sortScore - a.sortScore || (b.rawMin - a.rawMin));
-  const working = active.map((entry, idx) => {
-    const role = idx < 5 ? 'starter' : idx < 10 ? 'rotation' : 'bench';
+  let startersAssigned = 0;
+  let rotationAssigned = 0;
+  const working = active.map(entry => {
+    let role = 'bench';
+    if (startersAssigned < 5 && entry.participationProb >= 0.5) {
+      role = 'starter';
+      startersAssigned += 1;
+    } else if (rotationAssigned < 5 && entry.participationProb >= 0.25) {
+      role = 'rotation';
+      rotationAssigned += 1;
+    }
     const weighted = entry.rawMin * weightForRole(role, entry.participationProb);
     const cap = Math.min(maxPlayerMinutes, Math.max(weighted * 1.25, entry.rawMin * 1.15, weighted + 4));
     return {

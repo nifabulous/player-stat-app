@@ -355,3 +355,37 @@ test('reconcileTeamMinutes does not inflate small test rosters to 240 minutes', 
     assert.ok(p.expectedMinutes <= 42);
   }
 });
+
+test('reconcileTeamMinutes discounts high-minute players with zero recent appearances', () => {
+  const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
+  const playerPlayedGameIds = new Map();
+  const makePlayer = (id, rawMin, gamesPlayed) => {
+    playerPlayedGameIds.set(id, new Set(recentGames.slice(0, gamesPlayed)));
+    return {
+      playerId: id,
+      expectedMinutes: rawMin,
+      projectedTpaPerMin: 0.2,
+      opponentFactor: 1.0,
+      expectedTpp: 0.36,
+      reasonCodes: [],
+    };
+  };
+
+  const teamItems = [
+    makePlayer('absent_star', 36, 0),
+    ...Array.from({length: 5}, (_, i) => makePlayer(`s${i}`, 32, 10)),
+    ...Array.from({length: 5}, (_, i) => makePlayer(`r${i}`, 20, 8)),
+  ];
+
+  reconcileTeamMinutes(teamItems, {
+    teamRecentGameIds: recentGames,
+    playerPlayedGameIds,
+    phi: 0.12,
+    negbinProbAtLeast,
+  });
+
+  const absent = teamItems.find(p => p.playerId === 'absent_star');
+  assert.notEqual(absent.rotationRole, 'starter');
+  assert.ok(absent.participationProb <= 0.05);
+  assert.ok(absent.expectedMinutes < 10, `expected absent star < 10 min, got ${absent.expectedMinutes}`);
+});
