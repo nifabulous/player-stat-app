@@ -35,7 +35,7 @@ def _day_clustered_ci95(diffs_by_day: dict[str, list[float]]) -> tuple[float | N
     if n == 0:
         return None, None
     mean_d = sum(all_diffs) / n
-    if len(diffs_by_day) < 2:
+    if len(diffs_by_day) < 5:
         return None, None
     k = len(diffs_by_day)
     # Ratio-estimator cluster variance for day-level mean log-loss delta
@@ -116,7 +116,7 @@ def evaluate_all_providers_benchmark(
     finally:
         con.close()
 
-    exclusions = {"postTipoffCaptured": 0, "postTipoffImported": 0, "pushes": 0, "noPriorHistory": 0}
+    exclusions = {"postTipoffCaptured": 0, "missingImportedAt": 0, "postTipoffImported": 0, "pushes": 0, "noPriorHistory": 0}
     latest_by_key: dict[tuple[str, str, str, str, float], dict[str, Any]] = {}
     for row in raw_rows:
         d = dict(row)
@@ -124,7 +124,10 @@ def evaluate_all_providers_benchmark(
         if str(d["captured_at"] or "") >= sched:
             exclusions["postTipoffCaptured"] += 1
             continue
-        if d["imported_at"] is not None and str(d["imported_at"]) >= sched:
+        if not d["imported_at"]:
+            exclusions["missingImportedAt"] += 1
+            continue
+        if str(d["imported_at"]) >= sched:
             exclusions["postTipoffImported"] += 1
             continue
         if float(d["actual"]) == float(d["line"]):

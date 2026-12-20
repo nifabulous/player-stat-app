@@ -169,7 +169,9 @@ class ThreePmSpecialistTests(unittest.TestCase):
         self.assertEqual(_classify_product("standalone", "https://example.com/sgm/1"), "standalone")
         self.assertEqual(_classify_product(None, "https://example.com/sgm/match"), "sgm")
         self.assertEqual(_classify_product(None, "https://example.com/match"), "unspecified")
-        lo, hi = _day_clustered_ci95({"2026-12-10": [0.01, 0.02], "2026-12-11": [-0.01, 0.0]})
+        # Suppress CI below 5 day clusters
+        self.assertEqual(_day_clustered_ci95({"2026-12-10": [0.01, 0.02], "2026-12-11": [-0.01, 0.0]}), (None, None))
+        lo, hi = _day_clustered_ci95({f"2026-12-1{i}": [0.01 * (i - 2), 0.005] for i in range(5)})
         self.assertIsNotNone(lo)
         self.assertIsNotNone(hi)
         self.assertLess(lo, hi)
