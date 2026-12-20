@@ -58,11 +58,21 @@ function measureTeammateAbsenceImpact({
   const tpaWithout = gamesWithout > 0 ? tpaWithoutSum / gamesWithout : null;
   const minutesWith = gamesWith > 0 ? minWithSum / gamesWith : null;
   const minutesWithout = gamesWithout > 0 ? minWithoutSum / gamesWithout : null;
+  const tpaPerMinWith = minWithSum > 0 ? tpaWithSum / minWithSum : null;
+  const tpaPerMinWithout = minWithoutSum > 0 ? tpaWithoutSum / minWithoutSum : null;
+  const deltaMinutes = minutesWith !== null && minutesWithout !== null ? round(minutesWithout - minutesWith, 2) : null;
 
+  // Measure the shooting-rate multiplier on 3PA per minute (NOT 3PA per game)
+  // so extra playing time already modeled by minutes reconciliation is not double-counted.
   let appliedMultiplier = 1;
   let measured = false;
-  if (gamesWith >= MIN_GAMES_WITH && gamesWithout >= MIN_GAMES_WITHOUT && tpaWith > 0 && tpaWithout !== null) {
-    const rawRelLift = (tpaWithout - tpaWith) / tpaWith;
+  if (
+    gamesWith >= MIN_GAMES_WITH
+    && gamesWithout >= MIN_GAMES_WITHOUT
+    && tpaPerMinWith !== null && tpaPerMinWith > 0
+    && tpaPerMinWithout !== null
+  ) {
+    const rawRelLift = (tpaPerMinWithout - tpaPerMinWith) / tpaPerMinWith;
     const shrinkWeight = gamesWithout / (gamesWithout + SHRINK_PRIOR_GAMES);
     appliedMultiplier = round(clamp(1 + rawRelLift * shrinkWeight, MIN_MULTIPLIER, MAX_MULTIPLIER), 4);
     measured = Math.abs(appliedMultiplier - 1) >= 0.005;
@@ -77,14 +87,18 @@ function measureTeammateAbsenceImpact({
     tpaWithout: tpaWithout === null ? null : round(tpaWithout, 2),
     minutesWith: minutesWith === null ? null : round(minutesWith, 1),
     minutesWithout: minutesWithout === null ? null : round(minutesWithout, 1),
+    deltaMinutes,
+    tpaPerMinWith: tpaPerMinWith === null ? null : round(tpaPerMinWith, 4),
+    tpaPerMinWithout: tpaPerMinWithout === null ? null : round(tpaPerMinWithout, 4),
     appliedMultiplier: measured ? appliedMultiplier : 1,
     measured,
   };
 }
 
+// Choose by strongest sample evidence (gamesWithout, then gamesWith) rather than
+// largest absolute effect size to avoid selection bias.
 function selectBestTeammateImpact(playerId, outShooterEntries, teamId, teamGameStats) {
   let best = null;
-  let bestMagnitude = 0;
   for (const out of outShooterEntries) {
     const impact = measureTeammateAbsenceImpact({
       playerId,
@@ -94,14 +108,19 @@ function selectBestTeammateImpact(playerId, outShooterEntries, teamId, teamGameS
       teamGameStats,
     });
     if (!impact) continue;
-    if (impact.measured) {
-      const mag = Math.abs(impact.appliedMultiplier - 1);
-      if (mag > bestMagnitude) {
-        bestMagnitude = mag;
+    if (!best) {
+      best = impact;
+      continue;
+    }
+    if (impact.measured && !best.measured) {
+      best = impact;
+      continue;
+    }
+    if (impact.measured === best.measured) {
+      if (impact.gamesWithout > best.gamesWithout
+        || (impact.gamesWithout === best.gamesWithout && impact.gamesWith > best.gamesWith)) {
         best = impact;
       }
-    } else if (!best) {
-      best = impact;
     }
   }
   return best;

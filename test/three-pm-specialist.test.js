@@ -516,3 +516,36 @@ test('measureTeammateAbsenceImpact shrinks small samples and caps adjustments', 
   assert.equal(measured.tpaWithout, 10);
   assert.ok(measured.appliedMultiplier > 1 && measured.appliedMultiplier <= 1.15);
 });
+
+test('measureTeammateAbsenceImpact separates minutes lift from per-minute 3PA rate (Corey Kispert case)', () => {
+  const {measureTeammateAbsenceImpact, selectBestTeammateImpact} = require('../server/agents/three-pm-teammate');
+  const teamGameStats = new Map();
+  // With teammate A: 7 games, 10.6 min, 3.43 3PA (0.324 3PA/min)
+  for (let i = 0; i < 7; i += 1) {
+    teamGameStats.set(`t1:gw${i}`, new Map([
+      ['p_ck', {minutes: 10.6, tpa: 3.43}],
+      ['p_a', {minutes: 30, tpa: 6}],
+      ['p_b', {minutes: 28, tpa: 5}],
+    ]));
+  }
+  // Without teammate A (and without B on fewer games): 13 games, 19.2 min, 5.54 3PA (0.289 3PA/min)
+  for (let i = 0; i < 13; i += 1) {
+    const row = new Map([['p_ck', {minutes: 19.2, tpa: 5.54}]]);
+    if (i < 10) row.set('p_b', {minutes: 28, tpa: 5});
+    teamGameStats.set(`t1:gwo${i}`, row);
+  }
+  const split = measureTeammateAbsenceImpact({
+    playerId: 'p_ck', absentPlayerId: 'p_a', absentPlayerName: 'Teammate A', teamId: 't1', teamGameStats,
+  });
+  assert.equal(split.measured, true);
+  assert.ok(split.deltaMinutes > 8, `expected positive deltaMinutes, got ${split.deltaMinutes}`);
+  assert.ok(split.tpaPerMinWithout < split.tpaPerMinWith, 'per-minute 3PA rate actually dropped');
+  assert.ok(split.appliedMultiplier < 1, `multiplier must follow per-minute rate, got ${split.appliedMultiplier}`);
+
+  // selectBestTeammateImpact prefers p_a (13 without games) over p_b (3 without games)
+  const picked = selectBestTeammateImpact('p_ck', [
+    {playerId: 'p_b', playerName: 'Teammate B'},
+    {playerId: 'p_a', playerName: 'Teammate A'},
+  ], 't1', teamGameStats);
+  assert.equal(picked.absentPlayerId, 'p_a');
+});
