@@ -472,6 +472,7 @@ def evaluate_market_benchmark(
     db_path: str | Path,
     logs: list[dict[str, Any]],
     *,
+    provider: str = "stake",
     prior_attempts: float = DEFAULT_PRIOR_ATTEMPTS,
     prior_minutes: float = DEFAULT_PRIOR_MINUTES,
     phi: float = DEFAULT_OVERDISPERSION_PHI,
@@ -505,6 +506,7 @@ def evaluate_market_benchmark(
                 WHERE g.sport = 'basketball'
                   AND g.league = 'NBA'
                   AND g.status = 'final'
+                  AND ml.provider = ?
                   AND ml.market = 'threes'
                   AND ml.scope = 'player'
                   AND ml.over_odds IS NOT NULL
@@ -519,7 +521,8 @@ def evaluate_market_benchmark(
             FROM ranked
             WHERE rn = 1
             ORDER BY captured_at ASC, game_id ASC, player_id ASC, line ASC
-            """
+            """,
+            (provider,),
         ).fetchall()
     finally:
         con.close()
@@ -603,6 +606,7 @@ def evaluate_market_benchmark(
     return {
         "count": n,
         "days": len(scored_days),
+        "provider": provider,
         "cutoffMode": "quote-captured-at",
         "comparableToStandaloneEvaluation": False,
         "marketLogLoss": round(sum(mkt_losses) / n, 6),
