@@ -16,7 +16,7 @@
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const QUESTIONABLE = new Set(['questionable', 'doubtful']);
-  const COVERAGE_TEXT = {'no-eligible-player-history': 'Limited playing history'};
+  const COVERAGE_TEXT = {'no-eligible-player-history': 'No player forecasts, limited history'};
 
   const lagosDate = ms => new Date(ms + OFFSET).toISOString().slice(0, 10);
   const lagosHour = ms => new Date(ms + OFFSET).getUTCHours();

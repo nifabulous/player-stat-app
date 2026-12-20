@@ -63,7 +63,7 @@ Nine destinations in three groups. A destination or section appears only when it
 
 | Group | Destination | Sections (UI-01/02 mapping to existing state) |
 |---|---|---|
-| Workspace | Today | Slate: `view=predictions`, `psec=today` (basketball, NBA). Overview and Changes arrive in UI-03/04. |
+| Workspace | Today | Overview: `view=today` (UI-03, basketball). Slate: `view=predictions`, `psec=today`. Changes arrive in UI-04. |
 | Workspace | Matches | Match Center: `view=match` |
 | Workspace | Players | Players `view=players`; Leaders `leaders`; Compare `compare`; Historical comparison `history`. Profile (`view=player`) stays under Players. |
 | Workspace | Teams | `view=teams` |
@@ -78,7 +78,7 @@ Notes:
 - The duplicate "Predictions" label disappears. The AI Insights Predictions section (supported, unsupported, downgraded and pending selections with explanations) is preserved as Predictions, Agent Decisions.
 - Existing legacy section strips inside Predictions and AI Insights stay in the DOM, hidden, so their handlers and ids are untouched. The shell section navigation drives the same state.
 - Upcoming, Live and Results under Matches, Team analysis under Teams, and Market performance and Calibration under Performance are added when their screens exist, not before.
-- Today is basketball-only in UI-01/02 and the default landing view is unchanged. UI-03 makes Today the default and adds football.
+- Today is basketball-only. UI-03 makes Today the landing view for a basketball link with no `view` (for example `?sport=basketball`); a bare link still lands on football Players. Football Today is deferred: `/api/football/predictions` covers one competition and `/api/football/matches` is dataset scoped, so there is no per-day fixtures source yet.
 
 ### 4.1 Capabilities
 
@@ -142,7 +142,9 @@ The 3PM specialist covers a rolling horizon, so its counts cannot stand for "tod
 | Tomorrow | next Lagos calendar day |
 | Custom | any date |
 
-Every count, shortlist and exclusion is computed from the rows whose `scheduledAt` falls in the selected window. The window is displayed beside the heading. Fixtures show times in WAT with a countdown.
+Every count, shortlist and exclusion is computed from the rows whose `scheduledAt` falls in the selected window. The window is displayed beside the heading. Fixtures show times in WAT with a countdown. Before 09:00 Lagos time, Tonight is the window that began at 17:00 the previous day, so overnight games in progress are included. The window is in the URL as `twin` (and `tdate` for a custom date); Today is the default and is omitted.
+
+Per-day forecast accuracy is not available: past dates in `/api/slate` carry no forecasts, because only the latest run is kept per target date. UI-03 therefore shows final scores for past games and the 3PM specialist's season to date frozen results, labelled as such. Per-day performance arrives with UI-06 and a read-only endpoint.
 
 ## 9. Projection changes (UI-04, basic)
 

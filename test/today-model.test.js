@@ -110,6 +110,6 @@ test('time and coverage text use plain copy', () => {
   assert.equal(Today.timeWat('2026-12-20T23:00:00.000Z'), '00:00');
   assert.equal(Today.coverageText({forecastCount: 33, coverageReason: 'forecasted'}), '33 player forecasts');
   assert.equal(Today.coverageText({forecastCount: 1, coverageReason: 'forecasted'}), '1 player forecast');
-  assert.equal(Today.coverageText({forecastCount: 0, coverageReason: 'no-eligible-player-history'}), 'Limited playing history');
+  assert.equal(Today.coverageText({forecastCount: 0, coverageReason: 'no-eligible-player-history'}), 'No player forecasts, limited history');
   assert.equal(Today.coverageText({forecastCount: 0, coverageReason: 'whatever'}), 'No forecasts yet');
 });

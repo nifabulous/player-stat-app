@@ -1,6 +1,8 @@
 /* Today overview. Layout only, colours come from the tokens in theme.css. */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .today-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.today-controls .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.today-controls .seg button{flex:0 0 auto}
 .today-window{margin:10px 0 0;color:var(--text-2);font-size:14px}
 .today-window strong{color:var(--text)}
 .today-summary{margin-top:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card)}
