@@ -465,3 +465,14 @@ test('reconcileTeamMinutes excludes pre-acquisition team games from participatio
   reconcileTeamMinutes(items, {teamId: 't1', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
   assert.equal(items[0].participationProb, 1);
 });
+
+test('JS scoreThreePmPlayer matches Python predict_three_pm on shared parity fixture', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'three-pm-parity.json'), 'utf8'));
+  const js = scoreThreePmPlayer(fixture.history, fixture.params);
+  for (const field of ['expectedMinutes', 'projectedTpaPerMin', 'opponentFactor', 'expectedTpa', 'expectedTpp', 'expectedTpm', 'overProbability', 'underProbability', 'pushProbability']) {
+    assert.ok(Math.abs(js[field] - fixture.expected[field]) < 1e-4, `mismatch on ${field}: js=${js[field]} expected=${fixture.expected[field]}`);
+  }
+  assert.deepEqual(js.reasonCodes, fixture.expected.reasonCodes);
+});
