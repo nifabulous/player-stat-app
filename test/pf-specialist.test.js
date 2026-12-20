@@ -148,10 +148,11 @@ test('PF settlement prefers personal_foul_observations over box-score counts and
       VALUES ('obs-1', 'pf-next', 'pf-p1', 'espn-schedule', 's1', 5, '2026-12-20T05:30:00Z', '2026-12-20T05:31:00Z', 'h1', '{}');`);
     const settled = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T06:00:00Z'});
     assert.equal(settled.settled, 1);
-    const row = db.prepare(`SELECT actual_personal_fouls AS pf, source FROM specialist_forecast_settlements
+    const row = db.prepare(`SELECT actual_personal_fouls AS pf, source, observed_at AS observedAt FROM specialist_forecast_settlements
       WHERE forecast_id = (SELECT id FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = 'pf-p1') ORDER BY revision DESC LIMIT 1`).get(run.id);
     assert.equal(row.pf, 5);
     assert.equal(row.source, 'personal_foul_observations');
+    assert.equal(row.observedAt, '2026-12-20T05:31:00Z');
   } finally { db.close(); }
 });
 

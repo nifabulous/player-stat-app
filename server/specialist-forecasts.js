@@ -61,7 +61,7 @@ function settleSpecialistForecasts(db, {
   const latestSettlement = db.prepare('SELECT * FROM specialist_forecast_settlements WHERE forecast_id = ? ORDER BY revision DESC LIMIT 1');
   // Settlement must read the same actual foul count the model trains on: the
   // latest observation imported by `now` wins over the box-score counts.
-  const latestObservation = db.prepare(`SELECT personal_fouls AS personalFouls FROM personal_foul_observations
+  const latestObservation = db.prepare(`SELECT personal_fouls AS personalFouls, observed_at AS observedAt, imported_at AS importedAt FROM personal_foul_observations
     WHERE game_id = ? AND player_id = ? AND imported_at <= ? AND observed_at <= ?
     ORDER BY imported_at DESC, observed_at DESC, id DESC LIMIT 1`);
   const insertSettlement = db.prepare(`INSERT INTO specialist_forecast_settlements
@@ -82,6 +82,9 @@ function settleSpecialistForecasts(db, {
       const observation = latestObservation.get(row.gameId, row.playerId, now, now);
       const pf = observation ? personalFoulsFromCounts({pf: observation.personalFouls}) : personalFoulsFromCounts(row.countsJson);
       const source = observation ? 'personal_foul_observations' : 'player_game_lines';
+      const observedAt = observation
+        ? (Date.parse(observation.importedAt || '') > Date.parse(observation.observedAt || '') ? observation.importedAt : (observation.observedAt || observation.importedAt || now))
+        : (row.lineUpdatedAt || now);
       if (!played) {
         const existing = latestSettlement.get(row.id);
         if (!existing || existing.settlement_status !== 'void') {
@@ -94,10 +97,15 @@ function settleSpecialistForecasts(db, {
       }
       if (pf === null) { result.pending += 1; continue; }
       const existing = latestSettlement.get(row.id);
-      const changed = !existing || existing.actual_personal_fouls !== pf || existing.actual_played !== 1 || existing.settlement_status !== 'settled';
+      const changed = !existing
+        || existing.actual_personal_fouls !== pf
+        || existing.actual_played !== 1
+        || existing.settlement_status !== 'settled'
+        || existing.source !== source
+        || existing.observed_at !== observedAt;
       if (changed) {
         const revision = Number(existing?.revision || 0) + 1;
-        insertSettlement.run(`settlement-${idFor(`${row.id}:${revision}:${pf}`)}`, row.id, pf, 1, 'settled', source, row.lineUpdatedAt || now, revision, now);
+        insertSettlement.run(`settlement-${idFor(`${row.id}:${revision}:${pf}:${source}:${observedAt}`)}`, row.id, pf, 1, 'settled', source, observedAt, revision, now);
         if (existing) result.revised += 1; else result.settled += 1;
       }
       updateForecast.run(existing && changed ? 'corrected' : row.status === 'corrected' ? 'corrected' : 'settled', now, row.id);
