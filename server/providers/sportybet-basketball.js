@@ -41,9 +41,12 @@ function periodForMarket(market) {
   return 'ft';
 }
 
-function includesOvertime(market) {
+function includesOvertime(market, period = null) {
   const text = `${market?.name || ''} ${market?.desc || ''} ${market?.marketName || ''}`.toLowerCase();
-  return /incl(?:uding)?\.?\s*(?:overtime|ot)|overtime\s*included/.test(text);
+  if (/incl(?:uding)?\.?\s*(?:overtime|ot)|overtime\s*included/.test(text)) return true;
+  if (/regular\s*time|regulation/.test(text) || period === 'ft_regulation') return false;
+  if (period === 'h1' || /^q[1-4]$/.test(String(period || ''))) return false;
+  return null;
 }
 
 function teamSide(market, event) {
@@ -57,7 +60,7 @@ function teamSide(market, event) {
 
 function marketKey(period, overtime, side) {
   const base = side ? 'team_points' : 'points';
-  if (period === 'ft' && overtime) return base;
+  if (period === 'ft') return overtime === false ? `${base}_regulation` : base;
   if (period === 'ft_regulation') return `${base}_regulation`;
   return `${base}_${period}${overtime ? '_ot' : ''}`;
 }
@@ -82,7 +85,7 @@ function normalizeSportyBetBasketballMarketQuotes(event) {
     const looksLikeTotal = String(market?.id || '') === '18' || /over\s*\/\s*under|over.?under|total\s*points/.test(text);
     if (!looksLikeTotal) continue;
     const period = periodForMarket(market);
-    const overtime = includesOvertime(market);
+    const overtime = includesOvertime(market, period);
     const side = teamSide(market, event);
     const entityType = side ? 'team' : 'match';
     const entityKey = side || '';

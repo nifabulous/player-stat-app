@@ -105,3 +105,15 @@ test('skips inactive outcomes represented by boolean false', () => {
   });
   assert.deepEqual(quotes.map(quote => quote.selection), ['under']);
 });
+
+test('keeps overtime scope unknown for an unqualified full-game market', () => {
+  const quotes = normalizeSportyBetBasketballMarketQuotes({
+    ...event,
+    markets: [{id: '18', name: 'Over/Under', specifier: 'total=165.5', outcomes: [
+      {id: '12', desc: 'Over 165.5', odds: '1.9'},
+      {id: '13', desc: 'Under 165.5', odds: '1.9'},
+    ]}],
+  });
+  assert.equal(quotes[0].market, 'points');
+  assert.equal(quotes[0].includesOvertime, null);
+});

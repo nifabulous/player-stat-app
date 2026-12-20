@@ -90,8 +90,9 @@ function pairQuotes(game, quotes, capturedAt) {
       ? quote.entityKey === 'home' ? game.homeTeamId : quote.entityKey === 'away' ? game.awayTeamId : null
       : null;
     if (quote.entityType === 'team' && !teamId) continue;
+    const overtimeScope = quote.includesOvertime === true ? 'ot' : quote.includesOvertime === false ? 'regulation' : 'unknown';
     const key = [quote.market, quote.line, teamId || 'match', quote.sourceMarketId || '', quote.specifier || '',
-      quote.period || '', quote.includesOvertime ? 'ot' : 'regulation'].join('|');
+      quote.period || '', overtimeScope].join('|');
     const current = grouped.get(key) || {
       gameId: game.gameId,
       scope: teamId ? 'team' : 'game',
