@@ -29,16 +29,23 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
   return db.prepare(`
     SELECT g.id AS gameId, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId,
            g.away_team_id AS awayTeamId, pgl.player_id AS playerId, pgl.team_id AS teamId,
-           pgl.minutes, pgl.started, pgl.counts_json AS countsJson
+           pgl.minutes, pgl.started, pgl.counts_json AS countsJson,
+           pfo.player_id AS observedPlayerId, pfo.personalFouls AS observedPersonalFouls
     FROM player_game_lines pgl JOIN games g ON g.id = pgl.game_id
     LEFT JOIN (
-      SELECT game_id, player_id, MAX(imported_at) AS eligibleImportedAt
-      FROM personal_foul_observations
-      WHERE imported_at <= ? AND observed_at <= ?
-      GROUP BY game_id, player_id
+      SELECT game_id, player_id, personal_fouls AS personalFouls
+      FROM (
+        SELECT game_id, player_id, personal_fouls, observed_at, imported_at,
+               ROW_NUMBER() OVER (PARTITION BY game_id, player_id ORDER BY imported_at DESC, observed_at DESC, id DESC) AS rn
+        FROM personal_foul_observations
+        WHERE imported_at <= ? AND observed_at <= ?
+      ) ranked WHERE rn = 1
     ) pfo ON pfo.game_id = pgl.game_id AND pfo.player_id = pgl.player_id
+    LEFT JOIN (SELECT game_id, player_id FROM personal_foul_observations GROUP BY game_id, player_id) pfa
+      ON pfa.game_id = pgl.game_id AND pfa.player_id = pgl.player_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
+      AND (pfa.game_id IS NULL OR pfo.player_id IS NOT NULL)
       AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
     ORDER BY g.scheduled_at ASC, g.id ASC
   `).all(asOf, asOf, season, asOf, asOf, asOf);
@@ -71,7 +78,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
     if (!teamGames.has(row.teamId)) teamGames.set(row.teamId, []);
     if (!teamGames.get(row.teamId).includes(row.gameId)) teamGames.get(row.teamId).push(row.gameId);
     const counts = parseCounts(row.countsJson);
-    const pf = finite(counts.pf ?? counts.personalFouls);
+    const pf = row.observedPlayerId ? finite(row.observedPersonalFouls) : finite(counts.pf ?? counts.personalFouls);
     const playerKey = `${row.teamId}:${row.playerId}`;
     if (!playerPlayedGameIds.has(playerKey)) playerPlayedGameIds.set(playerKey, new Set());
     playerPlayedGameIds.get(playerKey).add(row.gameId);
