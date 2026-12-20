@@ -7,27 +7,16 @@ const {openDb} = require('./db');
 
 const DEFAULT_BATCH_SIZE = 2000;
 
+const STRIP_KEYS = new Set(['links', 'logos', 'headshot']);
+
 function compactPayloadObject(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const out = {...raw};
-  if (out.athlete && typeof out.athlete === 'object' && !Array.isArray(out.athlete)) {
-    const a = {...out.athlete};
-    delete a.links;
-    delete a.logos;
-    delete a.headshot;
-    out.athlete = a;
-  }
-  if (out.team && typeof out.team === 'object' && !Array.isArray(out.team)) {
-    const t = {...out.team};
-    delete t.links;
-    delete t.logos;
-    delete t.headshot;
-    out.team = t;
-  }
-  delete out.links;
-  delete out.logos;
-  delete out.headshot;
-  return out;
+  if (Array.isArray(raw)) return raw.map(compactPayloadObject);
+  if (!raw || typeof raw !== 'object') return raw;
+  return Object.fromEntries(
+    Object.entries(raw)
+      .filter(([key]) => !STRIP_KEYS.has(key))
+      .map(([key, value]) => [key, compactPayloadObject(value)]),
+  );
 }
 
 function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BATCH_SIZE} = {}) {
