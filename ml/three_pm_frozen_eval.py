@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,21 @@ THRESHOLDS: tuple[tuple[int, str], ...] = (
     (3, "p3Plus"),
     (4, "p4Plus"),
 )
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
 def _metrics(pairs: list[tuple[float, float]]) -> dict[str, Any]:
@@ -109,11 +125,20 @@ def evaluate_frozen_three_pm_runs(
     finally:
         con.close()
 
+    # Sort runs by normalized UTC instant, not lexical string order.
+    parsed_runs = []
+    for run in run_rows:
+        completed_dt = _parse_utc(run["completed_at"])
+        if completed_dt is None:
+            continue
+        parsed_runs.append((completed_dt, str(run["id"]), run))
+    parsed_runs.sort(key=lambda entry: (entry[0], entry[1]))
+
     # Keep the latest strictly pre-tipoff projection per (game_id, player_id).
     frozen: dict[tuple[str, str], dict[str, Any]] = {}
     excluded_post_tipoff = 0
-    for run in run_rows:
-        completed_at = str(run["completed_at"])
+    for completed_dt, _, run in parsed_runs:
+        completed_at = completed_dt.isoformat()
         try:
             payload = json.loads(run["result_json"] or "{}")
         except json.JSONDecodeError:
@@ -124,9 +149,10 @@ def evaluate_frozen_three_pm_runs(
             if not game_id or not player_id:
                 continue
             game = games.get(game_id)
-            if not game or not game["scheduledAt"]:
+            scheduled_dt = _parse_utc(game["scheduledAt"]) if game else None
+            if not game or scheduled_dt is None:
                 continue
-            if completed_at >= str(game["scheduledAt"]):
+            if completed_dt >= scheduled_dt:
                 excluded_post_tipoff += 1
                 continue
             frozen[(game_id, player_id)] = {
