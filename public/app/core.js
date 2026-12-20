@@ -482,6 +482,7 @@ const state = {
   aiPostGameRequestToken:0,
   aiPostGameAbortController:null,
   aiStrategyRequestToken:0, aiStrategyAbortController:null, aiPfAbortController:null,
+  aiPfRequestToken:0,
   aiAnalystRequestToken:0,
   aiAnalystAbortController:null,
   scopeRequestToken:0,
