@@ -17,8 +17,9 @@ test('Predictions exposes a Streaks tab and evidence panel contract', () => {
   assert.match(html, /data-prediction-section="streaks"/);
   assert.match(html, /data-prediction-panel="streaks"/);
   assert.match(html, /id="predictionStreaks"/);
-  assert.match(html, /Players/);
-  assert.match(html, /Teams/);
+  const nav = read('public/shell-nav.js');
+  assert.match(nav, /'Players'/);
+  assert.match(nav, /'Streaks'/);
   assert.match(panels, /loadPredictionStreaks/);
   assert.match(panels, /renderPredictionStreaks/);
   assert.match(panels, /\/api\/predictions\/streaks/);

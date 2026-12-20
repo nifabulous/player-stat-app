@@ -22,8 +22,10 @@ test('every path into a sport waits for that sport to load', () => {
   assert.match(fnBody(runtime, 'setSport'), /if \(!sportLoaded\(s\)\)/, 'sport toggle before the background load finishes');
 });
 
-test('the Predictions tab waits for basketball before switching from football', () => {
-  assert.match(runtime, /d\.tab === 'predictions'[\s\S]{0,200}ensureSportLoaded\('basketball'\)\.then/);
+test('opening Predictions from football waits for basketball before switching dataset', () => {
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'public', 'shell.js'), 'utf8');
+  assert.match(shell, /target\.view === 'predictions'[\s\S]{0,200}await ensureSportLoaded\('basketball'\)/);
+  assert.match(shell, /setDataset\('live'/);
 });
 
 test('the first-paint sport guess follows the same view rules as the app', () => {

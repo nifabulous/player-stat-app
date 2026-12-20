@@ -227,23 +227,6 @@ function renderHighlights(){
   ).join('');
 }
 
-/* ---- More menu ---- */
-function setMoreOpen(open){
-  const menu = document.getElementById('moreMenu');
-  const btn = document.querySelector('[data-more-toggle]');
-  if (!menu || !btn) return;
-  menu.hidden = !open;
-  btn.setAttribute('aria-expanded', String(open));
-}
-document.querySelector('[data-more-toggle]')?.addEventListener('click', () => {
-  setMoreOpen(document.getElementById('moreMenu')?.hidden !== false);
-});
-document.addEventListener('click', e => {
-  if (e.target.closest('#moreMenu [data-tab]')) { setMoreOpen(false); return; }
-  if (!e.target.closest('.more')) setMoreOpen(false);
-});
-document.addEventListener('keydown', e => { if (e.key === 'Escape') setMoreOpen(false); });
-
 /* ---- Search shortcut ---- */
 function focusPlayerSearch(){
   if (!DATA) return;

@@ -457,7 +457,7 @@ test('fingerprinted static assets receive long immutable caching', () => withSer
 }));
 
 test('serves the design stylesheets as CSS and rejects other names', () => withServer(seeded, async base => {
-  for (const name of ['theme.css', 'app.css', 'components.css']) {
+  for (const name of ['theme.css', 'app.css', 'components.css', 'shell.css']) {
     const res = await fetch(`${base}/styles/${name}`);
     assert.equal(res.status, 200, name);
     assert.match(res.headers.get('content-type'), /^text\/css/);
@@ -521,7 +521,7 @@ test('the page derives season labels from the loaded dataset', () => withServer(
 
 test('the page exposes a historical comparison view', () => withServer(seeded, async base => {
   const text = await pageSource(base);
-  assert.match(text, /data-tab="history"/);
+  assert.match(text, /view: 'history'/);
   assert.match(text, /id="view-history"/);
   assert.match(text, /loadHistoryComparison/);
 }));
@@ -531,7 +531,7 @@ test('the page exposes the basketball game-log and Match Center hooks', () => wi
   assert.match(text, /id="player-recent-form"/);
   assert.match(text, /id="player-game-log"/);
   assert.match(text, /id="player-team-schedule"/);
-  assert.match(text, /data-tab="match"/);
+  assert.match(text, /view: 'match'/);
   assert.match(text, /id="view-match"/);
   assert.match(text, /loadPlayerGameLog/);
   assert.match(text, /loadGameCenter/);
@@ -601,7 +601,7 @@ test('the page exposes safe source links and complete game-log pagination hooks'
 
 test('the page exposes the Data Health view hooks', () => withServer(seeded, async base => {
   const text = await pageSource(base);
-  assert.match(text, /data-tab="health"/);
+  assert.match(text, /view: 'health'/);
   assert.match(text, /id="view-health"/);
   assert.match(text, /loadDataHealth/);
   assert.match(text, /renderDataHealth/);
@@ -612,13 +612,12 @@ test('the page exposes the Data Health view hooks', () => withServer(seeded, asy
 
 test('the page exposes the predictions view hooks', () => withServer(seeded, async base => {
   const text = await pageSource(base);
-  assert.match(text, /data-tab="predictions"/);
+  assert.match(text, /view: 'predictions'/);
   assert.match(text, /id="view-predictions"/);
   assert.match(text, /loadPredictions/);
   assert.match(text, /renderPredictions/);
   assert.match(text, /\/api\/predictions/);
-  assert.match(text, /d\.tab === 'predictions'/, 'predictions should be reachable from the Football view');
-  assert.match(text, /predictionTab\.hidden = false/, 'the Predictions entry point should stay visible');
+  assert.match(text, /section\('football-forecasts'[^\n]*\['football'\]/, 'predictions should be reachable from the Football view');
 }));
 
 test('the page exposes refresh-safe URL view state hooks', () => withServer(seeded, async base => {
@@ -702,16 +701,13 @@ test('the app bar has the search shortcut and keeps the sport, dataset and advan
   assert.match(text, /id="adv"/);
 }));
 
-test('the navigation shows every destination on wide screens and keeps four under More on small screens', () => withServer(seeded, async base => {
+test('the shell has a sidebar, a phone bar and a More sheet, and its destinations reach every view', () => withServer(seeded, async base => {
   const text = await pageSource(base);
-  assert.match(text, /data-more-toggle/);
-  assert.match(text, /id="moreMenu"/);
-  const menu = text.slice(text.indexOf('id="moreMenu"'), text.indexOf('</nav>'));
-  for (const tab of ['leaders', 'history', 'match', 'health']) assert.match(menu, new RegExp(`data-tab="${tab}"`));
-  const top = text.slice(text.indexOf('class="tabs"'), text.indexOf('id="moreMenu"'));
-  for (const tab of ['players', 'teams', 'compare', 'predictions']) assert.match(top, new RegExp(`data-tab="${tab}"`));
-  // Wide screens also get the four extra destinations as tabs (hidden by CSS on tablets and phones).
-  for (const tab of ['leaders', 'history', 'match', 'health']) assert.match(top, new RegExp(`class="tab-extra" data-tab="${tab}"`));
+  for (const id of ['shellNav', 'sidebarToggle', 'phoneBar', 'moreSheet', 'pageTitle', 'sectionNav', 'settingsPanel', 'shellNotice']) assert.match(text, new RegExp(`id="${id}"`), id);
+  assert.match(text, /class="skip-link" href="#main"/);
+  for (const view of ['players', 'teams', 'leaders', 'compare', 'history', 'match', 'predictions', 'health', 'insights']) assert.match(text, new RegExp(`view: '${view}'`), view);
+  assert.doesNotMatch(text, /class="tabs"/);
+  assert.doesNotMatch(text, /id="moreMenu"/);
 }));
 
 test('the opponent table shades cells with the heat helper', () => withServer(seeded, async base => {

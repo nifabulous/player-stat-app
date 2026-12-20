@@ -1,0 +1,115 @@
+/* App shell: sidebar, top bar, page header, phone bar, and the shared primitives built with it.
+   Spec: docs/superpowers/specs/2026-12-20-ui-redesign-v2-design.md, sections 5 to 7. Loaded last, so it also carries the v2 radius and type changes to existing controls. */
+
+/* Foundation */
+body{font-variant-numeric:tabular-nums}
+.field,.btn,.chip,.seg{border-radius:var(--radius-control)}
+.seg button{border-radius:6px}
+.card,.tableWrap{border-radius:var(--radius-card)}
+.skip-link{position:absolute;left:12px;top:-60px;z-index:100;background:var(--surface);color:var(--text);border:2px solid var(--primary);border-radius:var(--radius-control);padding:8px 14px;font-weight:600}
+.skip-link:focus{top:12px}
+.legacy-hidden,.prediction-sections.legacy-hidden{display:none}
+main .phead>div:first-child{display:none}
+main .phead{justify-content:flex-end;margin-bottom:12px}
+
+/* Layout. The sidebar is fixed, the page keeps its own scroll. */
+.app{padding-left:var(--sidebar-w);min-height:100vh}
+.app[data-sidebar="collapsed"]{padding-left:var(--sidebar-w-collapsed)}
+.app-main{min-width:0}
+.sidebar{position:fixed;inset:0 auto 0 0;width:var(--sidebar-w);z-index:30;display:flex;flex-direction:column;background:var(--surface);border-right:1px solid var(--line)}
+.app[data-sidebar="collapsed"] .sidebar{width:var(--sidebar-w-collapsed)}
+.sidebar-head{height:var(--header-h);display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.sidebar-nav{flex:1;overflow-y:auto;padding:12px 8px}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px/1 var(--display)}
+.brand-name{white-space:nowrap}
+.nav-group+.nav-group{margin-top:16px}
+.nav-group-label{padding:0 12px 6px;font-size:12px;font-weight:600;color:var(--text-2)}
+.nav-item{display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:0 12px;border:0;border-radius:var(--radius-control);background:none;color:var(--text-2);font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.nav-item svg{flex:0 0 20px}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item[aria-current="page"]{background:var(--surface-2);color:var(--text);box-shadow:inset 3px 0 0 var(--primary)}
+.nav-badge{margin-left:auto;font-size:12px;color:var(--text-2)}
+.sidebar-toggle{display:flex;align-items:center;gap:12px;flex:0 0 auto;min-height:48px;padding:0 20px;border:0;border-top:1px solid var(--line);background:none;color:var(--text-2);font-size:14px;font-weight:600;cursor:pointer}
+.sidebar-toggle:hover{color:var(--text);background:var(--surface-2)}
+.app[data-sidebar="collapsed"] .sidebar-toggle svg{transform:rotate(180deg)}
+.app[data-sidebar="collapsed"] .brand-name,.app[data-sidebar="collapsed"] .nav-label,.app[data-sidebar="collapsed"] .nav-group-label,.app[data-sidebar="collapsed"] .nav-badge,.app[data-sidebar="collapsed"] .sidebar-toggle-label{display:none}
+.app[data-sidebar="collapsed"] .nav-item{justify-content:center;padding:0}
+.app[data-sidebar="collapsed"] .nav-group+.nav-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.app[data-sidebar="collapsed"] .sidebar-head,.app[data-sidebar="collapsed"] .sidebar-toggle{justify-content:center;padding:0}
+
+/* Top bar */
+.topbar{position:sticky;top:0;z-index:20;min-height:var(--header-h);display:flex;align-items:center;gap:12px;padding:8px 24px;background:var(--surface);border-bottom:1px solid var(--line)}
+.topbar-brand{display:none}
+.topbar .field{min-height:36px;padding:0 12px;max-width:200px}
+.topbar select.field{padding-right:36px}
+.topbar .btn{min-height:36px;padding:0 14px}
+.topbar .cmdk{flex:0 1 260px;min-width:0;height:36px;border-radius:var(--radius-control)}
+.topbar-end{margin-left:auto;display:flex;align-items:center;gap:8px}
+.popover-host{position:relative}
+.popover{position:absolute;right:0;top:calc(100% + 8px);z-index:50;min-width:300px;display:grid;gap:14px;padding:16px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card)}
+.popover .dataset-picker{display:grid;gap:6px}
+.popover .dataset-picker .field{min-width:0;width:100%;max-width:none}
+.status-line{margin:0;padding:8px 24px 0;min-height:0}
+.status-line:empty{display:none}
+.status-line.notice{color:var(--primary-text);font-weight:600}
+.status-line.notice::before{content:none}
+
+/* Page header */
+main{padding-top:20px}
+.wrap{max-width:1360px;padding:0 24px}
+.page-head{display:flex;flex-direction:column;gap:4px;margin-bottom:20px}
+.page-head h1{margin:0;font:700 26px/1.2 var(--display);letter-spacing:-0.01em}
+.page-head h1:focus{outline:none}
+.page-head h1:focus-visible{outline:2px solid var(--primary);outline-offset:4px}
+.page-summary{margin:0;color:var(--text-2);font-size:14px}
+.section-nav{display:flex;gap:4px;margin-top:12px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.section-nav button{flex:0 0 auto;min-height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
+.section-nav button:hover{color:var(--text)}
+.section-nav button[aria-current="page"]{color:var(--text);border-bottom-color:var(--primary)}
+main[aria-busy="true"]{opacity:.55;pointer-events:none}
+
+/* Phone bar and More sheet */
+.phone-bar,.more-sheet{display:none}
+.phone-bar button,.more-sheet .nav-item{font:inherit}
+.more-sheet{position:fixed;left:12px;right:12px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:45;padding:6px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card);max-height:60vh;overflow-y:auto}
+
+/* Shared primitives (loading, empty and status states) */
+.skeleton{display:block;height:14px;border-radius:6px;background:var(--surface-2)}
+.skeleton+.skeleton{margin-top:10px}
+.badge{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:6px;background:var(--surface-2);color:var(--text);font-size:12px;font-weight:600;white-space:nowrap}
+.badge--caution{color:var(--primary-text)}
+.badge--good{color:var(--tertiary-text)}
+.badge--bad{color:var(--accent-text)}
+.empty-state{padding:28px 20px;text-align:center;color:var(--text-2)}
+.empty-state strong{display:block;color:var(--text);margin-bottom:4px}
+
+/* Tablet: the sidebar is a rail, and expands over the page. */
+@media (max-width:1023px){
+  .app,.app[data-sidebar]{padding-left:var(--sidebar-w-collapsed)}
+  .app[data-sidebar="expanded"] .sidebar{width:var(--sidebar-w)}
+  .sidebar-scrim{position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.4)}
+  .topbar{padding:8px 16px;flex-wrap:wrap}
+  .status-line{padding-left:16px;padding-right:16px}
+  .wrap{padding:0 16px}
+}
+
+/* Phone: no sidebar. Bottom bar and More sheet instead. */
+@media (max-width:639px){
+  .app,.app[data-sidebar]{padding-left:0;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .sidebar,.sidebar-scrim{display:none}
+  .topbar-brand{display:flex}
+  .topbar{gap:8px;padding:8px 12px}
+  .topbar .field{flex:1 1 120px;max-width:none}
+  .topbar .cmdk{order:10;flex:1 1 100%;min-width:0}
+  .topbar-end{order:3;margin-left:auto}
+  .popover{position:fixed;left:12px;right:12px;top:auto;bottom:calc(76px + env(safe-area-inset-bottom));min-width:0}
+  .status-line{padding-left:12px;padding-right:12px}
+  .wrap{padding:0 12px}
+  .page-head h1{font-size:22px}
+  .phone-bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:40;padding-bottom:env(safe-area-inset-bottom);background:var(--surface);border-top:1px solid var(--line)}
+  .phone-bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;padding:6px 2px;border:0;background:none;color:var(--text-2);font-size:11px;font-weight:600;cursor:pointer}
+  .phone-bar button[aria-current="page"],.phone-bar button[aria-expanded="true"]{color:var(--text)}
+  .phone-bar button[aria-current="page"] svg{color:var(--primary-text)}
+  .more-sheet:not([hidden]){display:block}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}

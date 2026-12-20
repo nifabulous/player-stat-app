@@ -14,6 +14,19 @@
     return {competition: params.get('competition'), season: params.get('season'), dataset: params.get('dataset')};
   }
 
+  // The catalog endpoint is slow, so the last answer per sport is kept and shown at once, then replaced.
+  // Entries are only trusted when they have the same sport prefix, so one sport's list never shows under another.
+  const CACHE_PREFIX = 'psl-competitions:';
+  function readCachedCatalog(sport){
+    try {
+      const parsed = JSON.parse(root.localStorage.getItem(`${CACHE_PREFIX}${sport}`) || '[]');
+      return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.id === 'string' && typeof item.label === 'string' && item.id.startsWith(`${sport}:`)) : [];
+    } catch (error) { return []; }
+  }
+  function writeCachedCatalog(sport, catalog){
+    try { root.localStorage.setItem(`${CACHE_PREFIX}${sport}`, JSON.stringify(catalog)); } catch (error) { /* storage is optional */ }
+  }
+
   function seasonsFor(item){
     return Array.isArray(item?.seasons) ? item.seasons : [];
   }
@@ -28,13 +41,15 @@
     if (!competition || !season) return;
     competition.innerHTML = state.catalog.length
       ? state.catalog.map(item => `<option value="${esc(item.id)}">${esc(item.label)}${item.health ? ` (${esc(item.health.status)})` : ''}</option>`).join('')
-      : '<option value="">No competitions available</option>';
+      : `<option value="">${state.loading ? 'Loading competitions…' : 'No competitions available'}</option>`;
     const selected = selectedCompetition();
     state.competition = selected?.id || null;
     competition.value = state.competition || '';
     const seasons = seasonsFor(selected);
     if (!seasons.includes(state.season)) state.season = seasons[0] || null;
-    season.innerHTML = seasons.map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join('');
+    season.innerHTML = seasons.length
+      ? seasons.map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join('')
+      : `<option value="">${state.loading ? 'Loading seasons…' : 'No seasons available'}</option>`;
     season.value = state.season || '';
     competition.disabled = state.loading || !state.catalog.length;
     season.disabled = state.loading || !seasons.length;
@@ -49,7 +64,10 @@
     if (state.season) url.searchParams.set('season', state.season);
     else url.searchParams.delete('season');
     if (typeof root.PSLSetCompetitionScope === 'function') {
-      const applied = await root.PSLSetCompetitionScope(state.competition, state.season);
+      // Rows from the previous scope stay on screen until the new dataset arrives, so dim them meanwhile.
+      root.PSLShell?.setBusy(true);
+      let applied;
+      try { applied = await root.PSLSetCompetitionScope(state.competition, state.season); } finally { root.PSLShell?.setBusy(false); }
       if (syncToken !== state.scopeSyncToken) return;
       if (applied === false) {
         const restored = urlScope();
@@ -69,6 +87,8 @@
     state.sport = sport;
     state.loading = true;
     state.error = null;
+    // Never show one sport's competitions under another sport's header while the new list loads.
+    state.catalog = previousSport === sport ? state.catalog : readCachedCatalog(sport);
     render();
     try {
       const response = await root.fetch(`/api/competitions?sport=${encodeURIComponent(sport)}`);
@@ -76,6 +96,7 @@
       if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = body.competitions || [];
+      writeCachedCatalog(sport, state.catalog);
       state.competition = !preserveDataset && requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
       state.season = preserveDataset ? null : requested.season || null;
     } catch (error) {
