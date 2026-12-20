@@ -162,7 +162,7 @@ function specialistPerformance(db, options = {}) {
              rs.settlement_status AS settlementStatus, fs.totalUnique
       FROM scoped_forecasts fs LEFT JOIN ranked_settlements rs ON rs.forecast_id = fs.id AND rs.settlementRank = 1
     )
-    SELECT modelVersion, COUNT(*) AS forecasts,
+    SELECT modelVersion, MAX(totalUnique) AS totalUnique, COUNT(*) AS forecasts,
       SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') > 0 THEN 1 ELSE 0 END) AS injuryExcluded,
       SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'void' THEN 1 ELSE 0 END) AS dnp,
       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,

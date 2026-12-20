@@ -130,5 +130,8 @@ test('PF performance keeps model-version metrics independent for the same player
     const performance = getPfPerformance(db, {season: '2026/27', maxForecasts: 100});
     assert.equal(performance.byModelVersion['1'].forecasts, 2);
     assert.equal(performance.byModelVersion['2'].forecasts, 1);
+    const limited = getPfPerformance(db, {season: '2026/27', maxForecasts: 1});
+    assert.equal(limited.totalUnique, 3);
+    assert.equal(limited.truncated, true);
   } finally { db.close(); }
 });
