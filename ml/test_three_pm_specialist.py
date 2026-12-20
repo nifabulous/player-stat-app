@@ -163,6 +163,19 @@ class ThreePmSpecialistTests(unittest.TestCase):
         self.assertGreater(pred["expectedMinutes"], 26.0)
         self.assertAlmostEqual(pred["projectedTpaPerMin"], 0.2434, places=4)
 
+    def test_benchmark_product_classification_and_day_ci(self) -> None:
+        from ml.three_pm_benchmark import _classify_product, _day_clustered_ci95
+        self.assertEqual(_classify_product("sgm", None), "sgm")
+        self.assertEqual(_classify_product("standalone", "https://example.com/sgm/1"), "standalone")
+        self.assertEqual(_classify_product(None, "https://example.com/sgm/match"), "sgm")
+        self.assertEqual(_classify_product(None, "https://example.com/match"), "unspecified")
+        # Suppress CI below 5 day clusters
+        self.assertEqual(_day_clustered_ci95({"2026-12-10": [0.01, 0.02], "2026-12-11": [-0.01, 0.0]}), (None, None))
+        lo, hi = _day_clustered_ci95({f"2026-12-1{i}": [0.01 * (i - 2), 0.005] for i in range(5)})
+        self.assertIsNotNone(lo)
+        self.assertIsNotNone(hi)
+        self.assertLess(lo, hi)
+
     def test_evaluate_three_pm_models_has_no_same_day_leakage(self) -> None:
         logs = []
         for day_i in range(1, 7):

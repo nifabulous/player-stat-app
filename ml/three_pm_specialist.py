@@ -19,6 +19,7 @@ import sqlite3
 from typing import Any
 
 from ml.market_stacking import devig
+from ml.three_pm_benchmark import evaluate_all_providers_benchmark
 
 
 DEFAULT_PRIOR_ATTEMPTS = 250.0
@@ -326,7 +327,8 @@ def _advance_history(day, pending_logs, pending_idx, ready_buffer, player_hist, 
         if lr["game_day"] >= day:
             still_waiting.append(lr)
             continue
-        player_hist[lr["player_id"]].append({"minutes": lr["minutes"], "tpa": lr["tpa"], "tpm": lr["tpm"]})
+        player_hist[lr["player_id"]].append({"minutes": lr["minutes"], "tpa": lr["tpa"], "tpm": lr["tpm"], "scheduled_at": str(lr.get("scheduled_at") or lr["game_day"]), "game_id": str(lr["game_id"])})
+        player_hist[lr["player_id"]].sort(key=lambda h: (h["scheduled_at"], h["game_id"]))
         add_tpa += lr["tpa"]
         add_tpm += lr["tpm"]
         add_min += lr["minutes"]
@@ -475,147 +477,25 @@ def evaluate_market_benchmark(
     db_path: str | Path,
     logs: list[dict[str, Any]],
     *,
-    provider: str = "stake",
+    provider: str | None = None,
     prior_attempts: float = DEFAULT_PRIOR_ATTEMPTS,
     prior_minutes: float = DEFAULT_PRIOR_MINUTES,
     phi: float = DEFAULT_OVERDISPERSION_PHI,
 ) -> dict[str, Any]:
-    """Compare two-stage 3PM predictions vs power de-vigged historical Stake lines."""
-    con = sqlite3.connect(f"file:{Path(db_path).resolve()}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    try:
-        rows = con.execute(
-            """
-            WITH ranked AS (
-                SELECT ml.game_id,
-                       substr(g.scheduled_at, 1, 10) AS day,
-                       g.home_team_id,
-                       g.away_team_id,
-                       ml.player_id,
-                       ml.line,
-                       ml.over_odds,
-                       ml.under_odds,
-                       ml.captured_at,
-                       pgl.team_id,
-                       CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS actual,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY ml.game_id, ml.player_id, ml.line
-                           ORDER BY ml.captured_at DESC, ml.id DESC
-                       ) AS rn
-                FROM market_lines ml
-                JOIN games g ON g.id = ml.game_id
-                JOIN player_game_lines pgl
-                  ON pgl.game_id = ml.game_id AND pgl.player_id = ml.player_id
-                WHERE g.sport = 'basketball'
-                  AND g.league = 'NBA'
-                  AND g.status = 'final'
-                  AND ml.provider = ?
-                  AND ml.market = 'threes'
-                  AND ml.scope = 'player'
-                  AND ml.over_odds IS NOT NULL
-                  AND ml.under_odds IS NOT NULL
-                  AND ml.captured_at < g.scheduled_at
-                  AND pgl.played = 1
-                  AND pgl.minutes > 0
-                  AND json_extract(pgl.counts_json, '$.tpm') IS NOT NULL
-            )
-            SELECT game_id, day, home_team_id, away_team_id, player_id, team_id,
-                   line, over_odds, under_odds, captured_at, actual
-            FROM ranked
-            WHERE rn = 1
-            ORDER BY captured_at ASC, game_id ASC, player_id ASC, line ASC
-            """,
-            (provider,),
-        ).fetchall()
-    finally:
-        con.close()
-
-    threes_rows = [dict(r) for r in rows if float(r["actual"]) != float(r["line"])]
-    if not threes_rows:
-        return {"count": 0, "days": 0, "marketLogLoss": None, "specialistLogLoss": None, "deltaLogLoss": None}
-
-    by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in logs:
-        by_day[r["game_day"]].append(r)
-
-    player_hist: dict[str, list[dict[str, float]]] = defaultdict(list)
-    team_allowed_tpa: dict[str, float] = defaultdict(float)
-    team_allowed_games: dict[str, int] = defaultdict(int)
-    league_tpa = 0.0
-    league_tpm = 0.0
-    league_min = 0.0
-    league_games = 0
-
-    rows_by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in threes_rows:
-        rows_by_day[str(r["day"])].append(r)
-
-    pending_logs = sorted(logs, key=_row_available_at)
-    pending_idx = 0
-    ready_buffer: list[dict[str, Any]] = []
-    seen_team_games: set[tuple[str, str]] = set()
-    mkt_losses: list[float] = []
-    spec_losses: list[float] = []
-    scored_days: set[str] = set()
-
-    for r in threes_rows:
-        day = str(r["day"])
-        pending_idx, ready_buffer, d_tpa, d_tpm, d_min, d_games = _advance_history(
-            day, pending_logs, pending_idx, ready_buffer, player_hist,
-            team_allowed_tpa, team_allowed_games, seen_team_games,
-            cutoff_ts=str(r["captured_at"]),
-        )
-        league_tpa += d_tpa
-        league_tpm += d_tpm
-        league_min += d_min
-        league_games += d_games
-
-        if league_tpa > 0 and league_min > 0 and league_games > 0:
-            lg_tpp = league_tpm / league_tpa
-            lg_tpa_per_min = league_tpa / league_min
-            lg_team_tpa_pg = league_tpa / league_games
-            lg_min_pg = league_min / max(1, sum(len(v) for v in player_hist.values()))
-            hist = player_hist.get(r["player_id"], [])
-            if not hist:
-                continue
-            opp_team_id = r["away_team_id"] if r["team_id"] == r["home_team_id"] else r["home_team_id"]
-            opp_factor = opponent_tpa_factor(
-                team_allowed_tpa.get(opp_team_id, 0.0),
-                team_allowed_games.get(opp_team_id, 0),
-                lg_team_tpa_pg,
-            )
-            pred = predict_three_pm(
-                hist,
-                league_tpp=lg_tpp,
-                league_tpa_per_min=lg_tpa_per_min,
-                league_minutes=lg_min_pg,
-                opp_factor=opp_factor,
-                line=float(r["line"]),
-                prior_attempts=prior_attempts,
-                prior_minutes=prior_minutes,
-                phi=phi,
-            )
-            p_mkt_over = devig(float(r["over_odds"]), float(r["under_odds"]), "power")
-            y_over = 1.0 if float(r["actual"]) > float(r["line"]) else 0.0
-            non_push = pred["overProbability"] + pred["underProbability"]
-            p_spec_cond = (pred["overProbability"] / non_push) if non_push > 0.0 else 0.0
-            mkt_losses.append(_log_loss_binary(y_over, p_mkt_over))
-            spec_losses.append(_log_loss_binary(y_over, p_spec_cond))
-            scored_days.add(day)
-
-    n = len(mkt_losses)
-    if n == 0:
-        return {"count": 0, "days": 0, "marketLogLoss": None, "specialistLogLoss": None, "deltaLogLoss": None}
-    return {
-        "count": n,
-        "days": len(scored_days),
-        "provider": provider,
-        "cutoffMode": "quote-captured-at",
-        "comparableToStandaloneEvaluation": False,
-        "marketLogLoss": round(sum(mkt_losses) / n, 6),
-        "specialistLogLoss": round(sum(spec_losses) / n, 6),
-        "deltaLogLoss": round((sum(spec_losses) - sum(mkt_losses)) / n, 6),
-    }
+    """Compare two-stage 3PM predictions vs power de-vigged historical lines across all providers."""
+    return evaluate_all_providers_benchmark(
+        db_path,
+        logs,
+        advance_history_fn=_advance_history,
+        row_available_at_fn=_row_available_at,
+        predict_fn=predict_three_pm,
+        opponent_factor_fn=opponent_tpa_factor,
+        log_loss_fn=_log_loss_binary,
+        provider=provider,
+        prior_attempts=prior_attempts,
+        prior_minutes=prior_minutes,
+        phi=phi,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
