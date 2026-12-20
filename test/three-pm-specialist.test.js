@@ -416,3 +416,19 @@ test('reconcileTeamMinutes isolates appearances by teamId and distinguishes miss
   reconcileTeamMinutes(noHistory, {teamId: 't_new', teamRecentGameIds: [], playerPlayedGameIds: new Map(), negbinProbAtLeast});
   assert.equal(noHistory[0].participationProb, null);
 });
+
+test('reconcileTeamMinutes allows a five-player rotation to reach 240 regulation minutes', () => {
+  const five = Array.from({length: 5}, (_, i) => ({
+    playerId: `p${i}`,
+    expectedMinutes: 36,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }));
+  const summary = reconcileTeamMinutes(five, {teamId: 't_short', negbinProbAtLeast});
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `expected 240, got ${summary.reconciledTotal}`);
+  for (const p of five) {
+    assert.ok(p.expectedMinutes <= 48 && p.expectedMinutes >= 47.9);
+  }
+});

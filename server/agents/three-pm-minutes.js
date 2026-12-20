@@ -2,6 +2,7 @@
 
 const REGULATION_TEAM_MINUTES = 240;
 const MAX_PLAYER_MINUTES = 42;
+const MAX_REGULATION_PLAYER_MINUTES = 48;
 const RECENT_TEAM_GAME_WINDOW = 10;
 
 const ROLE_ELASTICITY = {
@@ -89,6 +90,9 @@ function reconcileTeamMinutes(teamItems, {
   }
 
   active.sort((a, b) => b.rawMin - a.rawMin || b.sortScore - a.sortScore);
+  const feasibleCap = active.length >= 5 && active.length * maxPlayerMinutes < targetMinutes
+    ? Math.min(MAX_REGULATION_PLAYER_MINUTES, targetMinutes / active.length)
+    : maxPlayerMinutes;
   let startersAssigned = 0;
   let rotationAssigned = 0;
   const working = active.map(entry => {
@@ -101,13 +105,15 @@ function reconcileTeamMinutes(teamItems, {
       rotationAssigned += 1;
     }
     const weighted = entry.rawMin * weightForRole(role, entry.participationProb);
-    const cap = Math.min(maxPlayerMinutes, Math.max(weighted * 1.25, entry.rawMin * 1.15, weighted + 4));
+    const cap = feasibleCap > maxPlayerMinutes
+      ? feasibleCap
+      : Math.min(feasibleCap, Math.max(weighted * 1.25, entry.rawMin * 1.15, weighted + 4));
     return {
       ...entry,
       role,
       weighted,
-      minutes: clamp(weighted, 0, maxPlayerMinutes),
-      cap: Math.min(maxPlayerMinutes, cap),
+      minutes: clamp(weighted, 0, feasibleCap),
+      cap: Math.min(feasibleCap, cap),
       elasticity: ROLE_ELASTICITY[role],
     };
   });
