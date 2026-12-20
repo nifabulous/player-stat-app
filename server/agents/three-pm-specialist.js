@@ -16,6 +16,7 @@ const DEFAULT_RATE_HALF_LIFE = 30;
 const DEFAULT_MIN_HALF_LIFE = 4;
 const DEFAULT_OPPONENT_PRIOR_GAMES = 10;
 const DEFAULT_OVERDISPERSION_PHI = 0.12;
+const DEFAULT_INJURY_MAX_AGE_HOURS = 36;
 const DEFAULT_MIN_EV = 0;
 
 function parseJson(value, fallback = {}) {
@@ -310,6 +311,60 @@ function loadLatestRosterByTeam(db, {season, asOf}) {
   return byTeam;
 }
 
+function loadLatestInjuryMap(db, {season, asOf, maxAgeHours = DEFAULT_INJURY_MAX_AGE_HOURS}) {
+  const minObserved = new Date(Date.parse(asOf) - maxAgeHours * 60 * 60 * 1000).toISOString();
+  const byPlayer = new Map();
+  const reportRows = db.prepare(`
+    WITH ranked AS (
+      SELECT canonical_player_id AS playerId, availability_status AS status,
+             reported_status AS reportedStatus, short_comment AS shortComment,
+             provider AS source, observed_at AS observedAt,
+             ROW_NUMBER() OVER (PARTITION BY canonical_player_id ORDER BY observed_at DESC, id DESC) AS rn
+      FROM player_injury_reports
+      WHERE sport = 'basketball' AND league = 'NBA' AND season = ?
+        AND canonical_player_id IS NOT NULL
+        AND observed_at <= ? AND observed_at >= ?
+    )
+    SELECT playerId, status, reportedStatus, shortComment, source, observedAt
+    FROM ranked WHERE rn = 1
+  `).all(season, asOf, minObserved);
+  for (const row of reportRows) {
+    const status = String(row.status || '').trim().toLowerCase();
+    if (!status) continue;
+    byPlayer.set(row.playerId, {
+      status,
+      reportedStatus: row.reportedStatus || row.status,
+      shortComment: row.shortComment || null,
+      source: row.source || 'injury-report',
+      observedAt: row.observedAt,
+    });
+  }
+  const evRows = db.prepare(`
+    WITH ranked AS (
+      SELECT player_id AS playerId, status, source, observed_at AS observedAt,
+             ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY observed_at DESC, id DESC) AS rn
+      FROM player_availability_evidence
+      WHERE player_id IS NOT NULL AND observed_at <= ? AND observed_at >= ?
+    )
+    SELECT playerId, status, source, observedAt FROM ranked WHERE rn = 1
+  `).all(asOf, minObserved);
+  for (const row of evRows) {
+    const status = String(row.status || '').trim().toLowerCase();
+    if (!status || status === 'unknown') continue;
+    const prev = byPlayer.get(row.playerId);
+    if (!prev || Date.parse(row.observedAt) > Date.parse(prev.observedAt)) {
+      byPlayer.set(row.playerId, {
+        status,
+        reportedStatus: status,
+        shortComment: prev?.shortComment || null,
+        source: row.source || 'availability-evidence',
+        observedAt: row.observedAt,
+      });
+    }
+  }
+  return byPlayer;
+}
+
 function runThreePmSpecialist(db, {
   sport = 'basketball', competition = 'global', season = '2026/27', gameId = null,
   now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS,
@@ -319,7 +374,7 @@ function runThreePmSpecialist(db, {
   const scope = {gameId, asOf, horizonHours: hours(horizonHours), mode: 'odds-free'};
   return runAgent(db, {
     agentName: 'three-pm-specialist',
-    agentVersion: '2',
+    agentVersion: '3',
     sport,
     competition,
     season,
@@ -333,18 +388,22 @@ function runThreePmSpecialist(db, {
           reason: 'no-upcoming-games',
           shadowOnly: true,
           oddsFree: true,
+          injuryAware: true,
           asOf,
           gamesCount: 0,
           analyzed: 0,
           overCandidatesCount: 0,
           avoidHotStreaksCount: 0,
+          injuryExcludedCount: 0,
           projections: [],
           overCandidates: [],
           avoidHotStreaks: [],
+          injuryExcluded: [],
         };
       }
       const ctx = loadPriorContext(db, {season, asOf});
       const rosterByTeam = loadLatestRosterByTeam(db, {season, asOf});
+      const injuryByPlayer = loadLatestInjuryMap(db, {season, asOf});
       const projections = [];
       const evidenceItems = [];
       const findings = [];
@@ -367,6 +426,8 @@ function runThreePmSpecialist(db, {
         for (const side of teamPairs) {
           const players = rosterByTeam.get(side.teamId) || [];
           const oppFactor = oppFactorFor(side.oppTeamId);
+          const teamItems = [];
+          const outShooters = [];
           for (const player of players) {
             const hist = ctx.playerHistory.get(player.playerId) || [];
             if (!hist.length) continue;
@@ -377,6 +438,13 @@ function runThreePmSpecialist(db, {
               oppFactor,
               line: 1.5,
             });
+            const injury = injuryByPlayer.get(player.playerId) || null;
+            const injuryStatus = injury?.status || null;
+            const isOut = injuryStatus === 'out' || injuryStatus === 'doubtful';
+            const isQuestionable = injuryStatus === 'questionable';
+            const reasonCodes = [...scored.reasonCodes];
+            if (isOut) reasonCodes.push('INJURY_OUT');
+            else if (isQuestionable) reasonCodes.push('INJURY_QUESTIONABLE');
             const item = {
               gameId: game.gameId,
               scheduledAt: game.scheduledAt,
@@ -400,33 +468,59 @@ function runThreePmSpecialist(db, {
               l5Tpa: scored.l5Tpa,
               l5Tpm: scored.l5Tpm,
               l5Tpp: scored.l5Tpp,
-              reasonCodes: scored.reasonCodes,
+              injuryStatus,
+              injuryReport: injury ? {
+                reportedStatus: injury.reportedStatus,
+                shortComment: injury.shortComment,
+                source: injury.source,
+                observedAt: injury.observedAt,
+              } : null,
+              beneficiaryOf: [],
+              reasonCodes,
             };
+            teamItems.push(item);
+            if (isOut && item.expectedTpa >= 3.0) outShooters.push(item.playerName);
+          }
+
+          for (const item of teamItems) {
+            if (outShooters.length && !item.reasonCodes.includes('INJURY_OUT') && item.expectedTpa >= 2.0) {
+              item.beneficiaryOf = [...outShooters];
+              item.reasonCodes.push('TEAMMATE_OUT_CONTEXT');
+            }
             projections.push(item);
             evidenceItems.push({
               gameId: game.gameId,
-              playerId: player.playerId,
+              playerId: item.playerId,
               sourceType: 'model',
-              sourceName: 'three-pm-specialist-v2',
+              sourceName: 'three-pm-specialist-v3',
               observedAt: asOf,
               payload: item,
             });
-            if (item.reasonCodes.includes('BUY_LOW_COLD_STREAK')) {
+            if (item.reasonCodes.includes('INJURY_OUT') && item.expectedTpa >= 3.0) {
               findings.push({
                 gameId: game.gameId,
-                playerId: player.playerId,
+                playerId: item.playerId,
+                findingType: 'three-pm-injury-excluded',
+                severity: 'low',
+                summary: `${item.playerName} (${side.teamName}): excluded from Over 3PM candidates (${item.injuryReport?.reportedStatus || item.injuryStatus})`,
+                recommendation: 'Skip until availability clears.',
+              });
+            } else if (item.reasonCodes.includes('BUY_LOW_COLD_STREAK') && !item.reasonCodes.includes('INJURY_OUT')) {
+              findings.push({
+                gameId: game.gameId,
+                playerId: item.playerId,
                 findingType: 'three-pm-buy-low',
                 severity: 'informational',
-                summary: `${player.playerName} (${side.teamName}): cold L5 shooting (${round(item.l5Tpp * 100, 1)}%) vs shrunk ${round(item.expectedTpp * 100, 1)}% on ${item.expectedTpa} proj 3PA`,
+                summary: `${item.playerName} (${side.teamName}): cold L5 shooting (${round(item.l5Tpp * 100, 1)}%) vs shrunk ${round(item.expectedTpp * 100, 1)}% on ${item.expectedTpa} proj 3PA`,
                 recommendation: 'Strong pure-projection buy-low Over 3PM candidate (no odds used).',
               });
-            } else if (item.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK')) {
+            } else if (item.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK') && !item.reasonCodes.includes('INJURY_OUT')) {
               findings.push({
                 gameId: game.gameId,
-                playerId: player.playerId,
+                playerId: item.playerId,
                 findingType: 'three-pm-regression-risk',
                 severity: 'low',
-                summary: `${player.playerName} (${side.teamName}): hot L5 shooting (${round(item.l5Tpp * 100, 1)}%) above shrunk ${round(item.expectedTpp * 100, 1)}%`,
+                summary: `${item.playerName} (${side.teamName}): hot L5 shooting (${round(item.l5Tpp * 100, 1)}%) above shrunk ${round(item.expectedTpp * 100, 1)}%`,
                 recommendation: 'Avoid chasing recent hot-streak shooting variance.',
               });
             }
@@ -438,17 +532,19 @@ function runThreePmSpecialist(db, {
       if (findings.length) recordAgentFindings(db, {agentRunId: id, findings, now: asOf});
 
       projections.sort((a, b) => (b.expectedTpm ?? 0) - (a.expectedTpm ?? 0));
+      const injuryExcluded = projections.filter(a => a.reasonCodes.includes('INJURY_OUT'));
       const overCandidates = projections
-        .filter(a => a.expectedTpa >= 3.0 && !a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
+        .filter(a => a.expectedTpa >= 3.0 && !a.reasonCodes.includes('INJURY_OUT') && !a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
         .slice(0, 50);
       const avoidHotStreaks = projections
-        .filter(a => a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
+        .filter(a => !a.reasonCodes.includes('INJURY_OUT') && a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
         .sort((a, b) => (b.l5Tpp ?? 0) - (a.l5Tpp ?? 0));
 
       return {
         status: 'completed',
         shadowOnly: true,
         oddsFree: true,
+        injuryAware: true,
         rosterSource: 'latest-pre-cutoff-game',
         asOf,
         horizonHours: hours(horizonHours),
@@ -456,8 +552,10 @@ function runThreePmSpecialist(db, {
         analyzed: projections.length,
         overCandidatesCount: overCandidates.length,
         avoidHotStreaksCount: avoidHotStreaks.length,
+        injuryExcludedCount: injuryExcluded.length,
         overCandidates,
         avoidHotStreaks,
+        injuryExcluded,
         projections,
       };
     },

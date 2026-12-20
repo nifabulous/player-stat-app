@@ -11,8 +11,23 @@ function renderThreePmSection(){
   }
   const report = req.data;
   const result = report?.result || {};
-  const overCandidates = Array.isArray(result.overCandidates) ? result.overCandidates : [];
-  const hotWarnings = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
+  const allOver = Array.isArray(result.overCandidates) ? result.overCandidates : [];
+  const allHot = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
+  const allExcluded = Array.isArray(result.injuryExcluded) ? result.injuryExcluded : [];
+  const query = String(state.insightsThreePmQuery || '').trim().toLowerCase();
+  const matches = (item, extra = '') => {
+    if (!query) return true;
+    const hay = [
+      item.playerName, item.playerId, item.matchup, item.teamName, item.opponentName,
+      ...(Array.isArray(item.reasonCodes) ? item.reasonCodes.map(c => c.replaceAll('_', ' ')) : []),
+      ...(Array.isArray(item.beneficiaryOf) ? item.beneficiaryOf : []),
+      extra,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(query);
+  };
+  const overCandidates = allOver.filter(item => matches(item));
+  const hotWarnings = allHot.filter(item => matches(item));
+  const injuryExcluded = allExcluded.filter(item => matches(item, `${item.injuryReport?.reportedStatus || item.injuryStatus || ''} ${item.injuryReport?.shortComment || ''}`));
   const busy = Boolean(req.running);
 
   const signalTags = codes => (Array.isArray(codes) && codes.length)
@@ -47,11 +62,25 @@ function renderThreePmSection(){
       </tr>`).join('')
     : '<tr><td colspan="7" class="empty">No hot-streak regression warnings in the latest run.</td></tr>';
 
+  const injuryRows = injuryExcluded.length
+    ? injuryExcluded.map(item => `<tr>
+        <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
+        <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
+        <td><span class="health-status bad">${esc(item.injuryReport?.reportedStatus || item.injuryStatus || 'out')}</span></td>
+        <td>${insightNum(item.expectedTpa, 2)}</td>
+        <td>${insightNum(item.expectedTpm, 2)}</td>
+        <td class="l">${esc(item.injuryReport?.shortComment || 'n/a')}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="6" class="empty">No players excluded by the injury report in the latest run.</td></tr>';
+
   return `
     <section class="card">
       <div class="cardhead">
         <h3>Over 3PM Specialist (odds-free, shadow only)</h3>
-        <button class="btn" type="button" data-insights-three-pm-run ${busy ? 'disabled' : ''}>${busy ? 'Running…' : 'Run 3PM Specialist'}</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input class="search" type="search" placeholder="Search player, team, or tag…" value="${esc(state.insightsThreePmQuery || '')}" data-insights-three-pm-search aria-label="Search 3PM projections">
+          <button class="btn" type="button" data-insights-three-pm-run ${busy ? 'disabled' : ''}>${busy ? 'Running…' : 'Run 3PM Specialist'}</button>
+        </div>
       </div>
       <div class="tiles">
         <div class="tile"><div class="l">Status</div><div class="v">${esc(report?.status || 'never-run')}</div></div>
@@ -59,6 +88,7 @@ function renderThreePmSection(){
         <div class="tile"><div class="l">Players projected</div><div class="v">${insightInt(result.analyzed ?? 0)}</div></div>
         <div class="tile"><div class="l">Top shooters</div><div class="v">${insightInt(result.overCandidatesCount ?? overCandidates.length)}</div></div>
         <div class="tile"><div class="l">Hot-streak warnings</div><div class="v">${insightInt(result.avoidHotStreaksCount ?? hotWarnings.length)}</div></div>
+        <div class="tile"><div class="l">Injury excluded</div><div class="v">${insightInt(result.injuryExcludedCount ?? injuryExcluded.length)}</div></div>
         <div class="tile"><div class="l">Last run</div><div class="v">${esc(report?.completedAt ? insightTime(report.completedAt) : 'n/a')}</div></div>
       </div>
       <p class="note">Pure odds-free forecast using two-stage Beta-Binomial and Negative Binomial math. Separates 3-point attempt volume from short-term shooting luck. Player team assignments use each player's most recent finalized NBA game before the run cutoff.</p>
@@ -77,6 +107,13 @@ function renderThreePmSection(){
       <div class="tableWrap"><table class="grid-table">
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>L5 3P%</th><th>Shrunk 3P%</th><th>Proj 3PA</th><th>Proj 3PM</th><th>2+</th></tr></thead>
         <tbody>${hotRows}</tbody>
+      </table></div>
+    </section>
+    <section class="card gap">
+      <div class="cardhead"><h3>Excluded by injury report</h3><span class="dataset-meta">${fmtInt(injuryExcluded.length)} players</span></div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Proj 3PA</th><th>Proj 3PM</th><th class="l">Report note</th></tr></thead>
+        <tbody>${injuryRows}</tbody>
       </table></div>
     </section>`;
 }
@@ -131,4 +168,20 @@ function handleAiThreePmAction(d){
     return true;
   }
   return false;
+}
+
+if (typeof document !== 'undefined' && !window.__pslThreePmSearchBound) {
+  window.__pslThreePmSearchBound = true;
+  document.addEventListener('input', event => {
+    const target = event.target;
+    if (!(target && target.matches && target.matches('[data-insights-three-pm-search]'))) return;
+    const pos = target.selectionStart;
+    state.insightsThreePmQuery = target.value;
+    renderAiInsights();
+    const next = document.querySelector('[data-insights-three-pm-search]');
+    if (next) {
+      next.focus();
+      try { if (pos !== null) next.setSelectionRange(pos, pos); } catch {}
+    }
+  });
 }
