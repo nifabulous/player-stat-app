@@ -229,6 +229,7 @@ function loadPriorContext(db, {season, asOf}) {
 
   const playerHistory = new Map();
   const playerPlayedGameIds = new Map();
+  const teamGameStats = new Map();
   const teamGameChrono = new Map();
   const teamAllowedTpa = new Map();
   const teamAllowedGames = new Map();
@@ -247,6 +248,9 @@ function loadPriorContext(db, {season, asOf}) {
     const playerTeamKey = `${row.teamId}:${row.playerId}`;
     if (!playerPlayedGameIds.has(playerTeamKey)) playerPlayedGameIds.set(playerTeamKey, new Set());
     playerPlayedGameIds.get(playerTeamKey).add(row.gameId);
+    const tgStatsKey = `${row.teamId}:${row.gameId}`;
+    if (!teamGameStats.has(tgStatsKey)) teamGameStats.set(tgStatsKey, new Map());
+    teamGameStats.get(tgStatsKey).set(row.playerId, {minutes, tpa});
     if (!teamGameChrono.has(row.teamId)) teamGameChrono.set(row.teamId, []);
     const teamGames = teamGameChrono.get(row.teamId);
     if (teamGames[teamGames.length - 1] !== row.gameId && !teamGames.includes(row.gameId)) {
@@ -274,6 +278,7 @@ function loadPriorContext(db, {season, asOf}) {
   return {
     playerHistory,
     playerPlayedGameIds,
+    teamGameStats,
     teamRecentGameIds,
     teamAllowedTpa,
     teamAllowedGames,
@@ -306,6 +311,7 @@ function loadUpcomingGames(db, {season, gameId, asOf, horizonHours}) {
 
 const {loadGameInjuryResolver} = require('./three-pm-injury');
 const {RECENT_TEAM_GAME_WINDOW, reconcileTeamMinutes} = require('./three-pm-minutes');
+const {applyTeammateAbsenceContext} = require('./three-pm-teammate');
 
 function loadLatestRosterByTeam(db, {season, asOf}) {
   const rows = db.prepare(`
@@ -394,7 +400,6 @@ function runThreePmSpecialist(db, {
           const players = rosterByTeam.get(side.teamId) || [];
           const oppFactor = oppFactorFor(side.oppTeamId);
           const teamItems = [];
-          const outShooters = [];
           for (const player of players) {
             const hist = ctx.playerHistory.get(player.playerId) || [];
             if (!hist.length) continue;
@@ -458,18 +463,9 @@ function runThreePmSpecialist(db, {
           });
           teamMinutesSummary.push({gameId: game.gameId, matchup, teamName: side.teamName, ...teamSummary});
 
-          for (const item of teamItems) {
-            const rawTpa = item.rawExpectedMinutes * (item.projectedTpaPerMin || 0) * (item.opponentFactor || 1);
-            if (item.reasonCodes.includes('INJURY_OUT') && rawTpa >= 3.0) {
-              outShooters.push(item.playerName);
-            }
-          }
+          applyTeammateAbsenceContext(teamItems, side.teamId, ctx.teamGameStats);
 
           for (const item of teamItems) {
-            if (outShooters.length && !item.reasonCodes.includes('INJURY_OUT') && item.expectedTpa >= 2.0) {
-              item.beneficiaryOf = [...outShooters];
-              item.reasonCodes.push('TEAMMATE_OUT_CONTEXT');
-            }
             projections.push(item);
             evidenceItems.push({
               gameId: game.gameId,
