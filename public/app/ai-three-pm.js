@@ -34,9 +34,17 @@ function renderThreePmSection(){
     ? codes.map(code => `<span class="tag">${esc(code.replaceAll('_', ' '))}</span>`).join(' ')
     : '<span class="muted">none</span>';
 
+  const playerCell = item => {
+    const pic = typeof playerPic === 'function' ? playerPic(item.playerId, item.playerName, item.position, 'sm') : '';
+    const last5 = Array.isArray(item.l5TpmGames) && item.l5TpmGames.length
+      ? item.l5TpmGames.map(v => `<span class="tag" style="padding:1px 5px;font-size:11px;min-width:18px;text-align:center">${esc(String(v))}</span>`).join(' ')
+      : '<span class="muted" style="font-size:11px">n/a</span>';
+    return `<div style="display:flex;align-items:center;gap:8px">${pic}<div style="min-width:0"><div><strong>${esc(item.playerName || item.playerId)}</strong></div><div style="display:flex;gap:3px;align-items:center;margin-top:2px;flex-wrap:wrap"><span class="muted" style="font-size:11px">L5 3PM:</span> ${last5}</div></div></div>`;
+  };
+
   const overRows = overCandidates.length
     ? overCandidates.map(item => `<tr>
-        <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
+        <td class="l">${playerCell(item)}</td>
         <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
         <td>${insightNum(item.expectedMinutes, 1)}</td>
         <td>${insightNum(item.expectedTpa, 2)}</td>
@@ -52,7 +60,7 @@ function renderThreePmSection(){
 
   const hotRows = hotWarnings.length
     ? hotWarnings.map(item => `<tr>
-        <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
+        <td class="l">${playerCell(item)}</td>
         <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
         <td>${insightPct(item.l5Tpp)}</td>
         <td>${insightPct(item.expectedTpp)}</td>
@@ -64,7 +72,7 @@ function renderThreePmSection(){
 
   const injuryRows = injuryExcluded.length
     ? injuryExcluded.map(item => `<tr>
-        <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
+        <td class="l">${playerCell(item)}</td>
         <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
         <td><span class="health-status bad">${esc(item.injuryReport?.reportedStatus || item.injuryStatus || 'out')}</span></td>
         <td>${insightNum(item.expectedTpa, 2)}</td>
@@ -128,6 +136,9 @@ async function loadAiThreePm({force = false} = {}){
   state.aiThreePm = {...prev, season, loading: true, error: null};
   renderAiInsights();
   try {
+    if (typeof loadPlayerPhotos === 'function' && typeof PLAYER_PHOTOS === 'object' && !Object.keys(PLAYER_PHOTOS).length) {
+      void loadPlayerPhotos();
+    }
     const response = await fetch(`/api/agents/three-pm?sport=basketball&season=${encodeURIComponent(season)}`, {signal: state.aiThreePmAbortController.signal});
     const body = await response.json();
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
