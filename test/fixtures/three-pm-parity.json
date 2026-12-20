@@ -1,0 +1,62 @@
+{
+  "history": [
+    {
+      "minutes": 22,
+      "tpa": 4,
+      "tpm": 1
+    },
+    {
+      "minutes": 26,
+      "tpa": 6,
+      "tpm": 2
+    },
+    {
+      "minutes": 30,
+      "tpa": 7,
+      "tpm": 3
+    },
+    {
+      "minutes": 34,
+      "tpa": 9,
+      "tpm": 4
+    },
+    {
+      "minutes": 32,
+      "tpa": 8,
+      "tpm": 2
+    },
+    {
+      "minutes": 28,
+      "tpa": 6,
+      "tpm": 1
+    }
+  ],
+  "params": {
+    "leagueTpp": 0.355,
+    "leagueTpaPerMin": 0.14,
+    "leagueMinutes": 24.0,
+    "oppFactor": 1.06,
+    "line": 2.5
+  },
+  "expected": {
+    "games": 6,
+    "expectedMinutes": 29.3,
+    "projectedTpaPerMin": 0.2251,
+    "opponentFactor": 1.06,
+    "expectedTpa": 6.991,
+    "expectedTpp": 0.3509,
+    "expectedTpm": 2.453,
+    "line": 2.5,
+    "threshold": 3,
+    "overProbability": 0.428521,
+    "underProbability": 0.571479,
+    "pushProbability": 0.0,
+    "l5Tpa": 36,
+    "l5Tpm": 12,
+    "l5Tpp": 0.3333,
+    "reasonCodes": [
+      "LOW_SAMPLE_SIZE",
+      "OPPONENT_3PA_ALLOWANCE"
+    ]
+  }
+}

@@ -232,6 +232,23 @@ class ThreePmSpecialistTests(unittest.TestCase):
         grid = evaluate_prior_attempts_grid(logs, warmup_days=2, priors=(100.0, 250.0))
         self.assertEqual([g["priorAttempts"] for g in grid], [100.0, 250.0])
 
+    def test_python_matches_shared_parity_fixture(self) -> None:
+        import json
+        from pathlib import Path
+        fixture = json.loads((Path(__file__).resolve().parent.parent / "test" / "fixtures" / "three-pm-parity.json").read_text())
+        p = fixture["params"]
+        pred = predict_three_pm(
+            fixture["history"],
+            league_tpp=p["leagueTpp"],
+            league_tpa_per_min=p["leagueTpaPerMin"],
+            league_minutes=p["leagueMinutes"],
+            opp_factor=p["oppFactor"],
+            line=p["line"],
+        )
+        for field in ("expectedMinutes", "projectedTpaPerMin", "opponentFactor", "expectedTpa", "expectedTpp", "expectedTpm", "overProbability", "underProbability", "pushProbability"):
+            self.assertAlmostEqual(pred[field], fixture["expected"][field], places=6)
+        self.assertEqual(pred["reasonCodes"], fixture["expected"]["reasonCodes"])
+
 
 if __name__ == "__main__":
     unittest.main()
