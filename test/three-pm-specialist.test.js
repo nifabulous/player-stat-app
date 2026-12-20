@@ -3,7 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
+const {runAgents} = require('../server/run-agents');
+const {handleAgentInsightsRequest} = require('../server/agent-insights-route');
+const {runAgentShadowWorkflow} = require('../server/agent-operationalisation');
 const {
+  getLatestThreePmReport,
   negbinProbAtLeast,
   poissonProbAtLeast,
   powerDevigOver,
@@ -98,6 +102,57 @@ test('runThreePmSpecialist accepts global competition and skips cleanly when no 
       () => runThreePmSpecialist(db, {competition: 'basketball:nba', season: '2026/27', now: '2026-12-20T00:00:00.000Z'}),
       /three-pm-specialist is not competition-scoped/,
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('three-pm specialist is wired into runAgents, shadow workflow, and /api/agents/three-pm', async () => {
+  const db = openDb(':memory:');
+  try {
+    const emptyReport = getLatestThreePmReport(db, {season: '2026/27'});
+    assert.equal(emptyReport.hasRun, false);
+    assert.equal(emptyReport.status, 'never-run');
+
+    const [agentRun] = runAgents(db, {agent: 'three-pm', sport: 'basketball', season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
+    assert.equal(agentRun.agent, 'three-pm');
+    assert.equal(agentRun.status, 'succeeded');
+
+    const shadow = runAgentShadowWorkflow(db, {sport: 'basketball', season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
+    assert.ok(shadow.threePm);
+    assert.equal(shadow.threePm.agentName, 'three-pm-specialist');
+
+    const responses = [];
+    const send = (status, body) => responses.push({status, body});
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm?sport=basketball&season=2026%2F27'),
+      req: {method: 'GET'},
+      readJsonBody: async () => ({}),
+      send,
+    });
+    assert.equal(responses[0].status, 200);
+    assert.equal(responses[0].body.hasRun, true);
+    assert.equal(responses[0].body.shadowOnly, true);
+
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm'),
+      req: {method: 'POST'},
+      readJsonBody: async () => ({sport: 'basketball', season: '2026/27', horizonHours: 24}),
+      send,
+    });
+    assert.equal(responses[1].status, 200);
+    assert.equal(responses[1].body.hasRun, true);
+
+    await handleAgentInsightsRequest({
+      db,
+      url: new URL('http://localhost/api/agents/three-pm'),
+      req: {method: 'POST'},
+      readJsonBody: async () => ({sport: 'football', season: '2026/27'}),
+      send,
+    });
+    assert.equal(responses[2].status, 400);
   } finally {
     db.close();
   }

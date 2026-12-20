@@ -8,9 +8,48 @@ const {getStrategyReport} = require('./agents/strategy-research');
 const {getModelImprovementReport} = require('./agents/model-improvement');
 const {analyzeTicket, getTicketAnalysisReport} = require('./agents/ticket-analysis');
 const {getDailyBriefingReport, runDailyBriefingAgent} = require('./agents/daily-briefing');
+const {getLatestThreePmReport, runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
+  if (url.pathname === '/api/agents/three-pm') {
+    if (req?.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (error) { return send(400, {error: error.message}); }
+      const reqSport = body?.sport || url.searchParams.get('sport') || 'basketball';
+      if (reqSport !== 'basketball') return send(400, {error: '3PM specialist currently supports basketball only'});
+      const reqSeason = body?.season || url.searchParams.get('season') || '2026/27';
+      if (!/^\d{4}\/\d{2}$/.test(reqSeason)) return send(400, {error: 'season must be YYYY/YY'});
+      const horizonHours = body?.horizonHours === undefined ? 24 : Number(body.horizonHours);
+      if (!Number.isFinite(horizonHours) || horizonHours <= 0 || horizonHours > 72) {
+        return send(400, {error: 'horizonHours must be between 1 and 72'});
+      }
+      if (body?.now !== undefined && body?.now !== null) {
+        const parsedNowMs = Date.parse(body.now);
+        if (!Number.isFinite(parsedNowMs)) return send(400, {error: 'now must be a valid timestamp'});
+        if (parsedNowMs > Date.now()) return send(400, {error: 'now cannot be in the future'});
+      }
+      try {
+        runThreePmSpecialist(db, {
+          sport: reqSport,
+          season: reqSeason,
+          horizonHours,
+          ...(body?.gameId ? {gameId: String(body.gameId)} : {}),
+          ...(body?.now ? {now: body.now} : {}),
+        });
+        return send(200, getLatestThreePmReport(db, {sport: reqSport, season: reqSeason}));
+      } catch (error) {
+        return send(400, {error: error.message});
+      }
+    }
+    if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET or POST for /api/agents/three-pm'});
+    const reqSport = url.searchParams.get('sport') || 'basketball';
+    if (reqSport !== 'basketball') return send(400, {error: '3PM specialist currently supports basketball only'});
+    const seasonText = url.searchParams.get('season');
+    if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
+    return send(200, getLatestThreePmReport(db, {sport: reqSport, season: seasonText || '2026/27'}));
+  }
   if (url.pathname === '/api/agents/chat') {
     if (req?.method !== 'POST') return send(405, {error: 'use POST for /api/agents/chat'});
     let body;

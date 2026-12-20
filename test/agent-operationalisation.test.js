@@ -12,7 +12,8 @@ test('agent shadow workflow records head and skips postgame when no prediction r
   assert.equal(result.status, 'blocked');
   assert.equal(result.head.status, 'blocked');
   assert.equal(result.postgame.status, 'skipped');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM agent_runs').get().n, 2);
+  assert.equal(result.threePm.status, 'skipped');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM agent_runs').get().n, 3);
   db.close();
 });
 
