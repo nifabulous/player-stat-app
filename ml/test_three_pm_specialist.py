@@ -249,6 +249,115 @@ class ThreePmSpecialistTests(unittest.TestCase):
             self.assertAlmostEqual(pred[field], fixture["expected"][field], places=6)
         self.assertEqual(pred["reasonCodes"], fixture["expected"]["reasonCodes"])
 
+    def test_evaluate_frozen_three_pm_runs_enforces_pre_tipoff_and_dnp_exclusions(self) -> None:
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from ml.three_pm_frozen_eval import evaluate_frozen_three_pm_runs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.db"
+            con = sqlite3.connect(db_path)
+            con.executescript(
+                """
+                CREATE TABLE games (id TEXT PRIMARY KEY, sport TEXT, league TEXT, season TEXT, scheduled_at TEXT, status TEXT);
+                CREATE TABLE player_game_lines (game_id TEXT, player_id TEXT, played INTEGER, minutes REAL, counts_json TEXT);
+                CREATE TABLE agent_runs (id TEXT PRIMARY KEY, agent_name TEXT, agent_version TEXT, sport TEXT, season TEXT, status TEXT, completed_at TEXT, result_json TEXT);
+                """
+            )
+            con.execute("INSERT INTO games VALUES ('g1', 'basketball', 'NBA', '2026/27', '2026-12-19T00:00:00Z', 'final')")
+            con.execute("INSERT INTO games VALUES ('g2', 'basketball', 'NBA', '2026/27', '2026-12-21T00:00:00Z', 'scheduled')")
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p1', 1, 30.0, ?)", (json.dumps({"tpm": 3}),))
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_dnp', 0, 0.0, ?)", (json.dumps({"tpm": 0}),))
+
+            early_result = {"projections": [
+                {"gameId": "g1", "playerId": "p1", "p1Plus": 0.8, "p2Plus": 0.5, "p3Plus": 0.2, "p4Plus": 0.1},
+                {"gameId": "g1", "playerId": "p_dnp", "p1Plus": 0.6, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+                {"gameId": "g2", "playerId": "p1", "p1Plus": 0.7, "p2Plus": 0.4, "p3Plus": 0.2, "p4Plus": 0.1},
+            ]}
+            late_result = {"projections": [
+                {"gameId": "g1", "playerId": "p1", "p1Plus": 0.99, "p2Plus": 0.99, "p3Plus": 0.99, "p4Plus": 0.01},
+            ]}
+            con.execute("INSERT INTO agent_runs VALUES ('r1', 'three-pm-specialist', '5', 'basketball', '2026/27', 'completed', '2026-12-18T22:00:00Z', ?)", (json.dumps(early_result),))
+            con.execute("INSERT INTO agent_runs VALUES ('r2', 'three-pm-specialist', '5', 'basketball', '2026/27', 'completed', '2026-12-19T01:00:00Z', ?)", (json.dumps(late_result),))
+            con.commit()
+            con.close()
+
+            report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
+            self.assertEqual(report["settledPlayerGames"], 1)
+            self.assertEqual(report["pendingPlayerGames"], 1)
+            self.assertEqual(report["exclusions"]["postTipoff"], 1)
+            self.assertEqual(report["exclusions"]["dnpOrMissingStat"], 1)
+            self.assertEqual(report["overall"]["count"], 4)
+            self.assertEqual(report["byThreshold"]["3+"]["hitRate"], 1.0)
+            self.assertEqual(report["byThreshold"]["3+"]["meanPredicted"], 0.2)
+            self.assertEqual(report["byThreshold"]["4+"]["hitRate"], 0.0)
+
+    def test_evaluate_frozen_three_pm_runs_normalizes_timezone_offsets(self) -> None:
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from ml.three_pm_frozen_eval import evaluate_frozen_three_pm_runs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "tz.db"
+            con = sqlite3.connect(db_path)
+            con.executescript(
+                """
+                CREATE TABLE games (id TEXT PRIMARY KEY, sport TEXT, league TEXT, season TEXT, scheduled_at TEXT, status TEXT);
+                CREATE TABLE player_game_lines (game_id TEXT, player_id TEXT, played INTEGER, minutes REAL, counts_json TEXT);
+                CREATE TABLE agent_runs (id TEXT PRIMARY KEY, agent_name TEXT, agent_version TEXT, sport TEXT, season TEXT, status TEXT, completed_at TEXT, result_json TEXT);
+                """
+            )
+            # 2026-12-20T00:00:00+02:00 is 2026-12-19T22:00:00Z
+            con.execute("INSERT INTO games VALUES ('g_tz', 'basketball', 'NBA', '2026/27', '2026-12-20T00:00:00+02:00', 'final')")
+            con.execute("INSERT INTO player_game_lines VALUES ('g_tz', 'p1', 1, 30.0, ?)", (json.dumps({"tpm": 2}),))
+            # 23:00Z is AFTER 22:00Z even though '2026-12-19...' < '2026-12-20...' lexically!
+            late_payload = json.dumps({"projections": [{"gameId": "g_tz", "playerId": "p1", "p1Plus": 0.9, "p2Plus": 0.8, "p3Plus": 0.5, "p4Plus": 0.2}]})
+            con.execute("INSERT INTO agent_runs VALUES ('r_late', 'three-pm-specialist', '6', 'basketball', '2026/27', 'completed', '2026-12-19T23:00:00Z', ?)", (late_payload,))
+            con.commit()
+            con.close()
+
+            report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
+            self.assertEqual(report["settledPlayerGames"], 0)
+            self.assertEqual(report["exclusions"]["postTipoff"], 1)
+
+    def test_evaluate_frozen_three_pm_runs_rejects_malformed_tpm(self) -> None:
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from ml.three_pm_frozen_eval import evaluate_frozen_three_pm_runs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "bad_tpm.db"
+            con = sqlite3.connect(db_path)
+            con.executescript(
+                """
+                CREATE TABLE games (id TEXT PRIMARY KEY, sport TEXT, league TEXT, season TEXT, scheduled_at TEXT, status TEXT);
+                CREATE TABLE player_game_lines (game_id TEXT, player_id TEXT, played INTEGER, minutes REAL, counts_json TEXT);
+                CREATE TABLE agent_runs (id TEXT PRIMARY KEY, agent_name TEXT, agent_version TEXT, sport TEXT, season TEXT, status TEXT, completed_at TEXT, result_json TEXT);
+                """
+            )
+            con.execute("INSERT INTO games VALUES ('g1', 'basketball', 'NBA', '2026/27', '2026-12-20T00:00:00Z', 'final')")
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_bad', 1, 25.0, ?)", (json.dumps({"tpm": "unknown"}),))
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_neg', 1, 25.0, ?)", (json.dumps({"tpm": -1}),))
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_bool', 1, 25.0, ?)", (json.dumps({"tpm": True}),))
+            payload = json.dumps({"projections": [
+                {"gameId": "g1", "playerId": "p_bad", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+                {"gameId": "g1", "playerId": "p_neg", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+                {"gameId": "g1", "playerId": "p_bool", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+            ]})
+            con.execute("INSERT INTO agent_runs VALUES ('r1', 'three-pm-specialist', '6', 'basketball', '2026/27', 'completed', '2026-12-19T22:00:00Z', ?)", (payload,))
+            con.commit()
+            con.close()
+
+            report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
+            self.assertEqual(report["settledPlayerGames"], 0)
+            self.assertEqual(report["exclusions"]["dnpOrMissingStat"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
