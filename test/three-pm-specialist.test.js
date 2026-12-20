@@ -2,10 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
 const {
   negbinProbAtLeast,
   poissonProbAtLeast,
   powerDevigOver,
+  runThreePmSpecialist,
   scoreThreePmPlayer,
   shrinkThreePointPct,
 } = require('../server/agents/three-pm-specialist');
@@ -84,4 +86,19 @@ test('three-pm specialist separates push mass and returns stake on integer lines
   assert.ok(Math.abs(res.overProbability + res.underProbability + res.pushProbability - 1) < 1e-5);
   const expectedEv = res.overProbability * (2.0 - 1) - res.underProbability;
   assert.ok(Math.abs(res.overExpectedValue - expectedEv) < 1e-4);
+});
+
+test('runThreePmSpecialist accepts global competition and skips cleanly when no lines exist', () => {
+  const db = openDb(':memory:');
+  try {
+    const out = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
+    assert.equal(out.status, 'skipped');
+    assert.equal(out.result.reason, 'no-upcoming-threes-lines');
+    assert.throws(
+      () => runThreePmSpecialist(db, {competition: 'basketball:nba', season: '2026/27', now: '2026-12-20T00:00:00.000Z'}),
+      /three-pm-specialist is not competition-scoped/,
+    );
+  } finally {
+    db.close();
+  }
 });

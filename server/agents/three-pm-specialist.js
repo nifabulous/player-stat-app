@@ -306,7 +306,7 @@ function runThreePmSpecialist(db, {
   sport = 'basketball', competition = 'global', season = '2026/27', gameId = null,
   now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS, minEv = DEFAULT_MIN_EV,
 } = {}) {
-  assertGlobalCompetition({sport, competition, agentName: 'three-pm-specialist'});
+  assertGlobalCompetition(competition, 'three-pm-specialist');
   const asOf = timestamp(now, 'now');
   const scope = {gameId, asOf, horizonHours: hours(horizonHours), minEv: Number(minEv)};
   return runAgent(db, {
