@@ -46,7 +46,7 @@ function cleanProjection(item) {
 function applyFinalMinutes(item, minutes) {
   if (item.reasonCodes.includes('INJURY_OUT')) {
     const conditionalMinutes = item.conditionalMinutes ?? item.expectedMinutes;
-    const conditionalFouls = item.rawExpectedPersonalFouls ?? item.expectedPersonalFouls;
+    const conditionalFouls = item.expectedPersonalFouls ?? item.rawExpectedPersonalFouls;
     item.expectedMinutes = 0;
     item.rawExpectedPersonalFouls = 0;
     item.expectedPersonalFouls = 0;
