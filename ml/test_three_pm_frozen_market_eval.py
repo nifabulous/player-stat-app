@@ -40,11 +40,16 @@ class ThreePmFrozenMarketEvalTests(unittest.TestCase):
             con.execute("INSERT INTO market_lines VALUES ('q3', 'stake-sportsbook', 'g2', 'p1', 'threes', 'player', 1.5, 1.85, 1.95, '2026-12-20T10:00:00Z', '2026-12-20T10:01:00Z', 'https://stake.com/match', '{\"product\":\"standalone\"}')")
             # Unsupported integer line
             con.execute("INSERT INTO market_lines VALUES ('q4', 'stake-sportsbook', 'g1', 'p1', 'threes', 'player', 2.0, 2.00, 1.80, '2026-12-19T22:00:00Z', '2026-12-19T22:01:00Z', 'https://stake.com/match', '{}')")
+            # Pre-tipoff SGM quote -> tracked separately in byProduct["sgm"], excluded from primary overall/ROI
+            con.execute("INSERT INTO market_lines VALUES ('q5', 'stake-sportsbook', 'g1', 'p1', 'threes', 'player', 0.5, 1.50, 2.50, '2026-12-19T22:00:00Z', '2026-12-19T22:01:00Z', 'https://stake.com/sgm/y', '{\"product\":\"sgm\"}')")
             con.commit()
             con.close()
 
             report = evaluate_frozen_against_market(db_path, season="2026/27")
             self.assertEqual(report["settledQuotes"], 1)
+            self.assertEqual(report["settledSgmQuotes"], 1)
+            self.assertEqual(report["byProduct"]["sgm"]["overValueBets"], 0)
+            self.assertIsNone(report["byProduct"]["sgm"]["overSimulatedRoi"])
             self.assertEqual(report["pendingQuotes"], 1)
             self.assertEqual(report["exclusions"]["postTipoffImported"], 1)
             self.assertEqual(report["exclusions"]["unsupportedLine"], 1)

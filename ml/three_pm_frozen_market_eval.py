@@ -33,7 +33,7 @@ def _log_loss(y: float, p: float) -> float:
     return -(y * math.log(pc) + (1.0 - y) * math.log(1.0 - pc))
 
 
-def _summarize(entries: list[dict[str, Any]]) -> dict[str, Any]:
+def _summarize(entries: list[dict[str, Any]], *, include_betting: bool = True) -> dict[str, Any]:
     if not entries:
         return {
             "count": 0,
@@ -59,7 +59,7 @@ def _summarize(entries: list[dict[str, Any]]) -> dict[str, Any]:
     profit = 0.0
     for e in entries:
         diffs_by_day[e["day"]].append(e["fLoss"] - e["mLoss"])
-        if e["fProb"] * e["overOdds"] > 1.0:
+        if include_betting and e["product"] != "sgm" and e["fProb"] * e["overOdds"] > 1.0:
             value_bets += 1
             profit += (e["overOdds"] - 1.0) if e["y"] >= 1.0 else -1.0
     ci_lo, ci_hi = _day_clustered_ci95(diffs_by_day)
@@ -281,6 +281,7 @@ def evaluate_frozen_against_market(
         y = 1.0 if actual["tpm"] >= k else 0.0
         rec = {
             "day": fentry["scheduledDay"],
+            "product": q["product"],
             "y": y,
             "mProb": mprob,
             "fProb": fprob_c,
@@ -288,20 +289,23 @@ def evaluate_frozen_against_market(
             "fLoss": _log_loss(y, fprob_c),
             "overOdds": q["overOdds"],
         }
-        settled.append(rec)
-        by_provider[q["provider"]].append(rec)
+        # Keep SGM quotes separated so they never contaminate primary non-SGM metrics or ROI.
+        if q["product"] != "sgm":
+            settled.append(rec)
+            by_provider[q["provider"]].append(rec)
+            by_version[fentry["agentVersion"]].append(rec)
         by_product[q["product"]].append(rec)
-        by_version[fentry["agentVersion"]].append(rec)
 
     return {
         "season": season,
         "matchedQuotes": len(latest_quotes),
         "settledQuotes": len(settled),
+        "settledSgmQuotes": len(by_product["sgm"]),
         "pendingQuotes": pending_quotes,
         "exclusions": exclusions,
         "overall": _summarize(settled),
         "byProvider": {k: _summarize(v) for k, v in sorted(by_provider.items())},
-        "byProduct": {k: _summarize(v) for k, v in sorted(by_product.items())},
+        "byProduct": {k: _summarize(v, include_betting=(k != "sgm")) for k, v in sorted(by_product.items())},
         "byVersion": {k: _summarize(v) for k, v in sorted(by_version.items())},
     }
 
