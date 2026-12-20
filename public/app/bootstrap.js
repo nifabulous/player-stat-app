@@ -181,6 +181,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   }
   if (parsed.predictionSection) state.predictionSection = parsed.predictionSection;
   state.insightsSection = parsed.insightsSection || 'overview';
+  state.specialistSection = parsed.specialistSection || 'projections';
   state.todayWindow = parsed.todayWindow || 'today';
   state.todayDate = parsed.todayDate || '';
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;

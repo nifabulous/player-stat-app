@@ -7,6 +7,7 @@ const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'm
 const PREDICTION_SECTION_IDS = new Set(['today', 'forecasts', 'accuracy', 'health', 'streaks']);
 const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst']);
 const TODAY_WINDOW_IDS = new Set(['yesterday', 'tonight', 'tomorrow', 'custom']);
+const SPECIALIST_SECTION_IDS = new Set(['overview', 'projections', 'changes', 'market', 'performance', 'model']);
 const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);
@@ -18,7 +19,7 @@ const MANAGED_KEYS = [
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
-  'twin', 'tdate', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
+  'twin', 'tdate', 'ssec', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
 
 // A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
@@ -151,6 +152,8 @@ function parseViewState(search = '') {
   const todayDate = params.get('tdate');
   if (TODAY_WINDOW_IDS.has(todayWindow)) result.todayWindow = todayWindow;
   if (validCalendarDate(todayDate)) result.todayDate = todayDate;
+  const specialistSection = params.get('ssec');
+  if (SPECIALIST_SECTION_IDS.has(specialistSection)) result.specialistSection = specialistSection;
   const insightsSection = params.get('isec');
   if (INSIGHTS_SECTION_IDS.has(insightsSection)) result.insightsSection = insightsSection;
   const streakScope = params.get('stscope');
@@ -272,6 +275,10 @@ function serializeViewState(state = {}, search = '') {
   if (state.view === 'today' && TODAY_WINDOW_IDS.has(state.todayWindow)) {
     setIfPresent(params, 'twin', state.todayWindow);
     if (state.todayWindow === 'custom' && validCalendarDate(state.todayDate)) setIfPresent(params, 'tdate', state.todayDate);
+  }
+  // The workspace section is written only for the specialists. Projections is the default and stays out of the URL.
+  if (state.view === 'insights' && (state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && SPECIALIST_SECTION_IDS.has(state.specialistSection) && state.specialistSection !== 'projections') {
+    setIfPresent(params, 'ssec', state.specialistSection);
   }
   if (state.view === 'insights' && INSIGHTS_SECTION_IDS.has(state.insightsSection) && state.insightsSection !== 'overview') {
     setIfPresent(params, 'isec', state.insightsSection);

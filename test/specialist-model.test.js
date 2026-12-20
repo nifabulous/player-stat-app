@@ -95,6 +95,13 @@ test('availability falls back to the injury report when the normalised status is
   assert.equal(byId('c').flags.excluded, true);
 });
 
+test('Personal Fouls rows carry the last five games of fouls', () => {
+  const [row] = Model.normalizeRows('pf', {projections: [{gameId: 'g', playerId: 'a', playerName: 'A', lastFiveFouls: [3, 2, 4, 1, 3], probabilities: {p1Plus: 0.99}, reasonCodes: []}]});
+  assert.deepEqual(row.last5, [3, 2, 4, 1, 3]);
+  assert.equal(row.probs[1], 0.99, 'PF now has a 1+ threshold');
+  assert.ok(Model.columnsFor('pf', {density: 'comfortable', threshold: 4, hidden: []}).some(column => column.id === 'last5'));
+});
+
 test('filters count and select rows per specialist', () => {
   const rows = Model.normalizeRows('three-pm', threePmResult());
   const counts = Model.filterCounts('three-pm', rows);
@@ -147,7 +154,7 @@ test('column preferences are validated per specialist and the player column is a
   assert.ok(wide.some(column => column.id === 'l5rate' && column.label === 'Last 5 3P%'), 'the hot-streak diagnostic is available as a column');
   assert.ok(!columns.some(column => column.id === 'l5rate'), 'and hidden by default');
   assert.deepEqual(Model.thresholdsFor('three-pm'), [1, 2, 3, 4]);
-  assert.deepEqual(Model.thresholdsFor('pf'), [2, 3, 4, 5, 6]);
+  assert.deepEqual(Model.thresholdsFor('pf'), [1, 2, 3, 4, 5, 6]);
 });
 
 test('availability badges say it in words and available players get none', () => {

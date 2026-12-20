@@ -219,3 +219,11 @@ test('impossible Today dates are dropped from the URL state in both directions',
   }
   assert.equal(parseViewState('?view=today&twin=custom&tdate=2028-02-29').todayDate, '2028-02-29');
 });
+
+test('the specialist workspace section survives a round trip and stays out of other views', () => {
+  assert.equal(parseViewState('?view=insights&isec=three-pm&ssec=changes').specialistSection, 'changes');
+  assert.equal(parseViewState('?view=insights&isec=pf&ssec=bogus').specialistSection, undefined);
+  assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'three-pm', specialistSection: 'changes'}), 'sport=basketball&view=insights&ssec=changes&isec=three-pm');
+  assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'pf', specialistSection: 'projections'}), 'sport=basketball&view=insights&isec=pf', 'the default section is left out');
+  assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'research', specialistSection: 'changes'}), 'sport=basketball&view=insights&isec=research', 'only specialists write it');
+});
