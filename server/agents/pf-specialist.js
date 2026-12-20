@@ -77,6 +77,25 @@ function formatInjury(injury) {
   } : null;
 }
 
+function availabilityFor(status) {
+  if (status === 'out') return 'out';
+  if (status === 'doubtful') return 'doubtful';
+  if (status === 'questionable') return 'questionable';
+  if (status === 'available' || status === 'probable') return 'confirmed-available';
+  if (status === 'unknown') return 'unverified';
+  return 'no-report';
+}
+
+function shortlistEligibility(item) {
+  const reasons = [];
+  if (item.expectedMinutes < 15) reasons.push('MINUTES_BELOW_15');
+  if (item.games < 8) reasons.push('PF_HISTORY_BELOW_8_GAMES');
+  if (Number(item.recentAppearanceCount || 0) < 5) reasons.push('RECENT_APPEARANCES_BELOW_5');
+  if (item.reasonCodes.includes('MISSING_PF_HISTORY')) reasons.push('MISSING_PF_HISTORY');
+  if (item.reasonCodes.includes('INJURY_OUT') || item.reasonCodes.includes('INJURY_QUESTIONABLE')) reasons.push('AVAILABILITY_REVIEW');
+  return {eligible: reasons.length === 0, reasons};
+}
+
 function runPfSpecialist(db, {
   sport = 'basketball', competition = 'global', season = '2026/27', gameId = null,
   now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS,
@@ -135,7 +154,7 @@ function runPfSpecialist(db, {
               gameId: game.gameId, scheduledAt: game.scheduledAt, matchup,
               playerId: player.playerId, playerName: player.playerName, teamName: side.teamName,
               opponentName: side.opponentName, position: player.position, teamSource: 'latest-pre-cutoff-game',
-              injuryStatus: status, injuryReport: formatInjury(injury), availability: out ? 'out' : questionable ? 'questionable' : 'available',
+              injuryStatus: status, injuryReport: formatInjury(injury), availability: availabilityFor(status),
               ...scored, beneficiaryOf: [],
             };
             item._history = history;
@@ -160,6 +179,7 @@ function runPfSpecialist(db, {
           teamMinutesSummary.push({gameId: game.gameId, matchup, teamName: side.teamName, ...summary});
           for (const item of teamItems) {
             const clean = cleanProjection(item);
+            clean.shortlistEligibility = shortlistEligibility(clean);
             projections.push(clean);
             evidenceItems.push({gameId: game.gameId, playerId: item.playerId, sourceType: 'model', sourceName: `${AGENT_NAME}-v${AGENT_VERSION}`, observedAt: asOf, payload: {...clean, dataCutoff: asOf}});
             if (item.reasonCodes.includes('INJURY_OUT')) findings.push({gameId: game.gameId, playerId: item.playerId, findingType: 'pf-injury-excluded', severity: 'low', summary: `${item.playerName} (${side.teamName}) excluded from active PF projections (${statusLabel(item.injuryStatus)})`, recommendation: 'Wait for confirmed availability.'});
@@ -173,12 +193,15 @@ function runPfSpecialist(db, {
       projections.sort((left, right) => (right.expectedPersonalFouls || 0) - (left.expectedPersonalFouls || 0) || String(left.playerName).localeCompare(String(right.playerName)));
       const injuryExcluded = projections.filter(item => item.reasonCodes.includes('INJURY_OUT'));
       const highFoulCandidates = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p4Plus || 0) >= 0.25);
-      const lowFoulCandidates = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= 0.35);
+      const lowFoulCandidates = projections.filter(item => item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= 0.35);
+      const lowFoulShortlistExcluded = projections.filter(item => !item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= 0.35);
+      const questionableCandidates = projections.filter(item => item.reasonCodes.includes('INJURY_QUESTIONABLE'));
       return {
         status: 'completed', shadowOnly: true, oddsFree: true, injuryAware: true, modelVersion: AGENT_VERSION,
         rosterSource: 'latest-pre-cutoff-game', asOf, dataCutoff: asOf, horizonHours: horizon,
         gamesCount: context.games.length, analyzed: projections.length,
         highFoulCandidatesCount: highFoulCandidates.length, lowFoulCandidatesCount: lowFoulCandidates.length,
+        lowFoulShortlistExcludedCount: lowFoulShortlistExcluded.length, questionableCount: questionableCandidates.length,
         injuryExcludedCount: injuryExcluded.length, storage, coverage: context.coverage, teamMinutesSummary,
         highFoulCandidates, lowFoulCandidates, injuryExcluded, projections,
       };

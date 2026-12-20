@@ -91,3 +91,21 @@ test('PF specialist keeps an excluded player conditional estimate separate from 
     assert.equal(player.projectionCondition, 'excluded');
   } finally { db.close(); }
 });
+
+test('PF settlement corrects a DNP void when a later box score confirms the player played', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    db.exec(`UPDATE games SET status = 'final', home_score = 100, away_score = 90, updated_at = '2026-12-20T05:00:00Z' WHERE id = 'pf-next';
+      INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at)
+      VALUES ('pf-next', 'pf-p1', 'pf-t1', 'fixture', 0, 0, 0, '{}', '2026-12-20T05:00:00Z');`);
+    const voided = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T06:00:00Z'});
+    assert.equal(voided.void, 1);
+    db.prepare("UPDATE player_game_lines SET played = 1, minutes = 30, counts_json = '{\"pf\":2}', updated_at = '2026-12-20T07:00:00Z' WHERE game_id = 'pf-next' AND player_id = 'pf-p1'").run();
+    const corrected = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T08:00:00Z'});
+    assert.equal(corrected.revised, 1);
+    const rows = db.prepare('SELECT settlement_status AS status, actual_personal_fouls AS pf FROM specialist_forecast_settlements WHERE forecast_id = (SELECT id FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = \'pf-p1\') ORDER BY revision').all(run.id);
+    assert.deepEqual(rows.map(row => ({status: row.status, pf: row.pf})), [{status: 'void', pf: null}, {status: 'settled', pf: 2}]);
+  } finally { db.close(); }
+});

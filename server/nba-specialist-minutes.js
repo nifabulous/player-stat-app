@@ -33,6 +33,8 @@ function reconcileTeamMinutes(teamItems, {
       item.conditionalMinutes = round(raw);
       item.recentAppearanceRate = 0;
       item.participationProb = 0;
+      item.recentAppearanceCount = 0;
+      item.recentAppearanceWindow = teamRecentGameIds.length;
       item.rotationRole = 'out';
       item.expectedMinutes = 0;
       if (typeof onReconcile === 'function') onReconcile(item, 0);
@@ -50,6 +52,8 @@ function reconcileTeamMinutes(teamItems, {
     item.conditionalMinutes = round(raw);
     item.recentAppearanceRate = rate === null ? null : round(rate, 3);
     item.participationProb = item.recentAppearanceRate;
+    item.recentAppearanceCount = recent;
+    item.recentAppearanceWindow = teamRecentGameIds.length;
     active.push({item, rawMin: raw, participationProb: rate, sortScore: raw * (0.4 + 0.6 * (rate ?? 0.5))});
   }
   active.sort((a, b) => b.rawMin - a.rawMin || b.sortScore - a.sortScore);

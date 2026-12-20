@@ -53,7 +53,7 @@ function settleSpecialistForecasts(db, {
     FROM specialist_forecasts f JOIN games g ON g.id = f.game_id
     LEFT JOIN player_game_lines l ON l.game_id = f.game_id AND l.player_id = f.player_id
     WHERE f.agent_name = ? AND f.sport = ? AND f.season = ?
-      AND f.status IN ('pending', 'settled', 'corrected') AND g.status = 'final'
+      AND f.status IN ('pending', 'settled', 'corrected', 'void') AND g.status = 'final'
     ORDER BY g.scheduled_at ASC, f.id ASC
   `).all(agentName, sport, season);
   const latestSettlement = db.prepare('SELECT * FROM specialist_forecast_settlements WHERE forecast_id = ? ORDER BY revision DESC LIMIT 1');
@@ -92,14 +92,18 @@ function settleSpecialistForecasts(db, {
   return result;
 }
 
-function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'basketball', season = '2026/27', playerId = null, gameId = null, status = null, limit = 500} = {}) {
-  const clauses = ['f.agent_name = ?', 'f.sport = ?', 'f.season = ?'];
+function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'basketball', season = '2026/27', playerId = null, gameId = null, status = null, limit = null, latestOnly = false, modelVersion = null} = {}) {
+  const clauses = ['f.agent_name = ?', 'f.sport = ?', 'f.season = ?', 'julianday(f.forecast_at) < julianday(g.scheduled_at)', 'julianday(f.data_cutoff) < julianday(g.scheduled_at)'];
   const args = [agentName, sport, season];
   if (playerId) { clauses.push('f.player_id = ?'); args.push(playerId); }
   if (gameId) { clauses.push('f.game_id = ?'); args.push(gameId); }
   if (status) { clauses.push('f.status = ?'); args.push(status); }
-  args.push(Math.max(1, Math.min(2000, Number(limit) || 500)));
-  return db.prepare(`SELECT f.id, f.agent_run_id AS agentRunId, f.agent_name AS agentName, f.model_version AS modelVersion,
+  if (modelVersion) { clauses.push('f.model_version = ?'); args.push(modelVersion); }
+  const ranked = latestOnly ? `, ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank` : '';
+  const latestClause = latestOnly ? ' AND forecastRank = 1' : '';
+  const limitClause = limit === null || limit === undefined ? '' : ' LIMIT ?';
+  if (limitClause) args.push(Math.max(1, Math.min(100000, Number(limit) || 1)));
+  return db.prepare(`SELECT * FROM (SELECT f.id, f.agent_run_id AS agentRunId, f.agent_name AS agentName, f.model_version AS modelVersion,
       f.game_id AS gameId, f.player_id AS playerId, COALESCE(p.preferred_name, p.display_name) AS playerName,
       f.forecast_at AS forecastAt, f.data_cutoff AS dataCutoff, f.expected_minutes AS expectedMinutes,
       f.foul_rate_per_minute AS foulRatePerMinute, f.expected_personal_fouls AS expectedPersonalFouls,
@@ -107,27 +111,39 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
       f.reason_codes_json AS reasonCodesJson, f.status, f.settled_at AS settledAt,
       s.actual_personal_fouls AS actualPersonalFouls, s.actual_played AS actualPlayed, s.settlement_status AS settlementStatus,
       s.revision AS settlementRevision, s.observed_at AS settlementObservedAt
-    FROM specialist_forecasts f JOIN canonical_players p ON p.id = f.player_id
+      g.scheduled_at AS scheduledAt,
+      f.created_at AS createdAt${ranked}
+    FROM specialist_forecasts f JOIN canonical_players p ON p.id = f.player_id JOIN games g ON g.id = f.game_id
     LEFT JOIN specialist_forecast_settlements s ON s.forecast_id = f.id
       AND s.revision = (SELECT MAX(s2.revision) FROM specialist_forecast_settlements s2 WHERE s2.forecast_id = f.id)
-    WHERE ${clauses.join(' AND ')} ORDER BY f.forecast_at DESC, f.id ASC LIMIT ?`).all(...args)
+    WHERE ${clauses.join(' AND ')}) rankedForecasts WHERE 1 = 1${latestClause} ORDER BY forecastAt DESC, id ASC${limitClause}`).all(...args)
     .map(row => ({...row, probabilities: parseJson(row.probabilitiesJson, {}), reasonCodes: parseJson(row.reasonCodesJson, [])}));
 }
 
 function specialistPerformance(db, options = {}) {
-  const rows = listSpecialistForecasts(db, {...options, limit: 2000});
-  const played = rows.filter(row => row.settlementStatus === 'settled' && row.actualPlayed === 1 && Number.isFinite(Number(row.actualPersonalFouls)));
+  const rows = listSpecialistForecasts(db, {...options, latestOnly: true, limit: null});
+  const finiteProbability = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const activeRows = rows.filter(row => !row.reasonCodes.includes('INJURY_OUT'));
+  const injuryExcluded = rows.length - activeRows.length;
+  const dnp = activeRows.filter(row => row.settlementStatus === 'void').length;
+  const played = activeRows.filter(row => row.settlementStatus === 'settled' && row.actualPlayed === 1 && Number.isFinite(row.actualPersonalFouls));
   const mae = played.length ? played.reduce((sum, row) => sum + Math.abs(Number(row.expectedPersonalFouls) - row.actualPersonalFouls), 0) / played.length : null;
   const thresholds = {};
   for (let threshold = 1; threshold <= 6; threshold += 1) {
     const key = `p${threshold}Plus`;
-    const sample = played.filter(row => Number.isFinite(Number(row.probabilities[key])));
+    const sample = played.map(row => ({row, probability: finiteProbability(row.probabilities[key])})).filter(item => item.probability !== null);
     thresholds[key] = sample.length ? {
       count: sample.length,
-      brier: sample.reduce((sum, row) => sum + ((Number(row.probabilities[key]) - (row.actualPersonalFouls >= threshold ? 1 : 0)) ** 2), 0) / sample.length,
+      brier: sample.reduce((sum, item) => sum + ((item.probability - (item.row.actualPersonalFouls >= threshold ? 1 : 0)) ** 2), 0) / sample.length,
     } : {count: 0, brier: null};
   }
-  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts: rows.length, settled: played.length, pending: Number(db.prepare(`SELECT COUNT(*) AS count FROM specialist_forecasts WHERE agent_name = ? AND sport = ? AND season = ? AND status = 'pending'`).get(options.agentName || 'pf-specialist', options.sport || 'basketball', options.season || '2026/27').count || 0), mae, thresholds};
+  const byModelVersion = {};
+  for (const row of rows) {
+    if (!byModelVersion[row.modelVersion]) byModelVersion[row.modelVersion] = {forecasts: 0, settled: 0};
+    byModelVersion[row.modelVersion].forecasts += 1;
+    if (row.settlementStatus === 'settled' && row.actualPlayed === 1) byModelVersion[row.modelVersion].settled += 1;
+  }
+  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts: rows.length, settled: played.length, injuryExcluded, dnp, pending: rows.filter(row => row.status === 'pending').length, mae, thresholds, byModelVersion};
 }
 
 module.exports = {listSpecialistForecasts, persistSpecialistForecasts, settleSpecialistForecasts, specialistPerformance};

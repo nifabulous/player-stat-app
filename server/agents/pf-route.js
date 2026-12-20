@@ -11,9 +11,10 @@ async function handlePfRequest({db, url, req, readJsonBody, send} = {}) {
     if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/pf/performance'});
     const sport = url.searchParams.get('sport') || 'basketball';
     const season = url.searchParams.get('season') || '2026/27';
+    const modelVersion = url.searchParams.get('modelVersion');
     if (sport !== 'basketball') return send(400, {error: 'PF specialist currently supports basketball only'});
     if (!validSeason(season)) return send(400, {error: 'season must be YYYY/YY'});
-    return send(200, getPfPerformance(db, {sport, season}));
+    return send(200, getPfPerformance(db, {sport, season, ...(modelVersion ? {modelVersion} : {})}));
   }
   if (path === '/api/agents/pf/history') {
     if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/pf/history'});
