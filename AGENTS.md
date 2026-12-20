@@ -16,10 +16,11 @@ actual engineering workflow, CI checks, and runtime setup.
   git worktree add -B <branch> /tmp/<worktree-name> origin/main
   ```
 
-- Remove the temporary worktree after the PR merges:
+- Remove the temporary worktree after the PR merges (inspect any remaining
+  untracked or modified files if Git refuses removal):
 
   ```sh
-  git worktree remove --force /tmp/<worktree-name>
+  git worktree remove /tmp/<worktree-name>
   ```
 
 - Never commit untracked local data directories (`data/football-data/`,
