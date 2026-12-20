@@ -13,6 +13,7 @@ const {
   startImportRun,
   finishImportRun,
 } = require('../canonical-store');
+const {replaceBasketballPeriodScores} = require('./period-scores');
 
 function runTransaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -176,6 +177,17 @@ function importBasketballBatch(db, batch, {
           payload: game.payload || game,
           sourceUrl: game.sourceUrl || null,
         });
+
+        if (game.periodScores) {
+          replaceBasketballPeriodScores(db, {
+            gameId: resolvedGame.id,
+            provider: batch.provider,
+            periodScores: game.periodScores,
+            updatedAt: fetchedAt,
+            sourceUrl: game.sourceUrl || null,
+            payload: game.periodScores,
+          });
+        }
 
         if (Array.isArray(game.playerLines) && game.playerLines.length > 0) {
           deleteLines.run(resolvedGame.id, batch.provider);
