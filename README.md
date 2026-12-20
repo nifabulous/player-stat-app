@@ -120,8 +120,7 @@ npm run backfill-nba-canonical -- --dry-run
 npm run rebuild-basketball-history -- 2026/27
 ```
 
-For the pregame pass, the running app now starts a guarded five-minute market-capture loop when a Stake API key or
-official access token is configured. It captures Stake at T−24 hours, T−1 hour, and T−5 minutes (closing), while only
+For the pregame pass, the running app starts a guarded five-minute market-capture loop when a Stake API key or
 official access token is configured. It captures Stake at T−24 hours, T−1 hour, T−15 minutes, and T−5 minutes (closing),
 while the T−1 and T−15 passes refresh availability and predictions. Each pass is separately claimed, so a delayed tick does not create
 duplicate prediction runs. The CLI remains available for manual runs and external schedulers:
@@ -148,6 +147,16 @@ forecast run produces forecasts but no priced recommendations, the cycle reports
 and remains retryable instead of being marked complete.
 The in-process loop skips overlapping runs and disables itself when no Stake credential is configured; the one-hour lead
 time is a selection rule, not a fixed clock time. External cron/systemd/container scheduling is still supported.
+
+## Over 3PM Specialist and AI Insights
+
+The Over 3PM Specialist (`v6`) generates odds-free, shadow-only `3PM` projections for upcoming NBA games with
+240-minute team reconciliation, game-scoped injury checks, and measurable per-minute teammate-absence splits.
+Evaluation runs automatically inside `runAgentShadowWorkflow` and appears above the fold in **AI Insights > 3PM**.
+
+For architecture details, API endpoints, and offline evaluation commands, see
+[docs/three-pm-specialist.md](docs/three-pm-specialist.md). For contributor and agent workflow requirements, see
+[AGENTS.md](AGENTS.md).
 The result includes a lineup status. It stays `unavailable` until a confirmed NBA lineup provider is configured, so the
 model never treats an inferred starter as confirmed.
 
