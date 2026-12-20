@@ -86,7 +86,11 @@ def evaluate_frozen_three_pm_runs(
 ) -> dict[str, Any]:
     """Settle the latest pre-tipoff frozen projection for each (game_id, player_id)."""
     from_dt = _parse_utc(f"{from_date}T00:00:00Z") if from_date and len(from_date) == 10 else _parse_utc(from_date)
+    if from_date is not None and from_dt is None:
+        raise ValueError(f"invalid from_date: {from_date!r}")
     to_dt = _parse_utc(f"{to_date}T23:59:59.999999Z") if to_date and len(to_date) == 10 else _parse_utc(to_date)
+    if to_date is not None and to_dt is None:
+        raise ValueError(f"invalid to_date: {to_date!r}")
 
     clauses = [
         "agent_name = 'three-pm-specialist'",

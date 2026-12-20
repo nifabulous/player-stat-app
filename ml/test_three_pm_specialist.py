@@ -302,6 +302,8 @@ class ThreePmSpecialistTests(unittest.TestCase):
             v6_only = evaluate_frozen_three_pm_runs(db_path, season="2026/27", agent_version="6")
             self.assertEqual(v6_only["settledPlayerGames"], 0)
             self.assertEqual(v6_only["completedRuns"], 0)
+            with self.assertRaises(ValueError):
+                evaluate_frozen_three_pm_runs(db_path, season="2026/27", from_date="not-a-date")
 
     def test_evaluate_frozen_three_pm_runs_normalizes_timezone_offsets(self) -> None:
         import json
