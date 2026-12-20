@@ -92,7 +92,7 @@ function settleSpecialistForecasts(db, {
   return result;
 }
 
-function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'basketball', season = '2026/27', playerId = null, gameId = null, status = null, limit = null, latestOnly = false, modelVersion = null} = {}) {
+function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'basketball', season = '2026/27', playerId = null, gameId = null, status = null, limit = 500, offset = 0, latestOnly = false, modelVersion = null} = {}) {
   const clauses = ['f.agent_name = ?', 'f.sport = ?', 'f.season = ?', 'julianday(f.forecast_at) < julianday(g.scheduled_at)', 'julianday(f.data_cutoff) < julianday(g.scheduled_at)'];
   const args = [agentName, sport, season];
   if (playerId) { clauses.push('f.player_id = ?'); args.push(playerId); }
@@ -101,8 +101,8 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
   if (modelVersion) { clauses.push('f.model_version = ?'); args.push(modelVersion); }
   const ranked = latestOnly ? `, ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank` : '';
   const latestClause = latestOnly ? ' AND forecastRank = 1' : '';
-  const limitClause = limit === null || limit === undefined ? '' : ' LIMIT ?';
-  if (limitClause) args.push(Math.max(1, Math.min(100000, Number(limit) || 1)));
+  const limitClause = ' LIMIT ? OFFSET ?';
+  args.push(Math.max(1, Math.min(2000, Number(limit) || 500)), Math.max(0, Number(offset) || 0));
   return db.prepare(`SELECT * FROM (SELECT f.id, f.agent_run_id AS agentRunId, f.agent_name AS agentName, f.model_version AS modelVersion,
       f.game_id AS gameId, f.player_id AS playerId, COALESCE(p.preferred_name, p.display_name) AS playerName,
       f.forecast_at AS forecastAt, f.data_cutoff AS dataCutoff, f.expected_minutes AS expectedMinutes,
@@ -121,7 +121,13 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
 }
 
 function specialistPerformance(db, options = {}) {
-  const rows = listSpecialistForecasts(db, {...options, latestOnly: true, limit: null});
+  const pageSize = 1000;
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = listSpecialistForecasts(db, {...options, latestOnly: true, limit: pageSize, offset});
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
   const finiteProbability = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
   const activeRows = rows.filter(row => !row.reasonCodes.includes('INJURY_OUT'));
   const injuryExcluded = rows.length - activeRows.length;
