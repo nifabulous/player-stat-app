@@ -87,6 +87,9 @@ test('EuroLeague end-to-end: import -> predict -> settle player props, DNP void,
     insertSel.run('sel-el-dnp', 'key-el-dnp', predByPlayer[campazzoId], generated.run.id, nextGame.id, campazzoId, 'assists', 'over', 5.5, 1.85);
     insertSel.run('sel-el-pf-missing', 'key-el-pf', predByPlayer[hezonjaId], generated.run.id, nextGame.id, hezonjaId, 'personalFouls', 'under', 2.5, 1.8);
     insertSel.run('sel-el-total', 'key-el-total', predByPlayer[hezonjaId], generated.run.id, nextGame.id, null, 'total', 'over', 155.5, 1.9);
+    insertSel.run('sel-el-q1', 'key-el-q1', predByPlayer[hezonjaId], generated.run.id, nextGame.id, hezonjaId, 'points_q1', 'over', 37.5, 1.9);
+    insertSel.run('sel-el-team-q2', 'key-el-team-q2', predByPlayer[hezonjaId], generated.run.id, nextGame.id, hezonjaId, 'team_points_q2', 'over', 20.5, 1.9);
+    db.prepare('UPDATE prediction_selections SET snapshot_json = ? WHERE id = ?').run(JSON.stringify({teamId: nextGame.homeTeamId}), 'sel-el-team-q2');
 
     // Import final result for gameCode 2 (RMB 84 - OLY 78; Hezonja 84 pts, Campazzo DNP, no fouls reported)
     const finalBatch = euroleague.buildEuroLeagueBatch({
@@ -97,8 +100,8 @@ test('EuroLeague end-to-end: import -> predict -> settle player props, DNP void,
           gameCode: 2,
           date: '2026-12-20T19:00:00.000Z',
           played: true,
-          home: {code: 'RMB', name: 'Real Madrid', score: 84},
-          away: {code: 'OLY', name: 'Olympiacos', score: 78},
+          home: {code: 'RMB', name: 'Real Madrid', score: 84, partials: [20, 21, 22, 21]},
+          away: {code: 'OLY', name: 'Olympiacos', score: 78, partials: [18, 20, 19, 21]},
         },
       ],
       boxscoresByGameCode: {
@@ -126,7 +129,7 @@ test('EuroLeague end-to-end: import -> predict -> settle player props, DNP void,
 
     const settled = adapter.settleSelections({league: 'EuroLeague', season: '2026/27', now: '2026-12-20T22:05:00.000Z'});
     assert.equal(settled.predictionSettlement, 3);
-    assert.equal(settled.selectionSettlement.settled, 2);
+    assert.equal(settled.selectionSettlement.settled, 4);
     assert.equal(settled.selectionSettlement.voided, 1);
     assert.equal(settled.selectionSettlement.skipped, 1);
 
@@ -138,6 +141,10 @@ test('EuroLeague end-to-end: import -> predict -> settle player props, DNP void,
     assert.equal(byId['sel-el-pts'].actualValue, 84);
     assert.equal(byId['sel-el-total'].status, 'won');
     assert.equal(byId['sel-el-total'].actualValue, 162);
+    assert.equal(byId['sel-el-q1'].status, 'won');
+    assert.equal(byId['sel-el-q1'].actualValue, 38);
+    assert.equal(byId['sel-el-team-q2'].status, 'won');
+    assert.equal(byId['sel-el-team-q2'].actualValue, 21);
     assert.equal(byId['sel-el-dnp'].status, 'void');
     assert.equal(byId['sel-el-pf-missing'], undefined);
 

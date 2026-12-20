@@ -49,14 +49,30 @@ function toEuroLeagueSeasonCode(season) {
   return `${COMPETITION_CODE}${label.slice(0, 4)}`;
 }
 
-function parseMinutes(raw) {
+function parseMinutes(raw, unit = 'minutes') {
   if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.round(raw) : null;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return null;
+    return Math.round(unit === 'seconds' ? raw / 60 : raw);
+  }
   const text = String(raw).trim();
   if (!text || text === '-' || text.toUpperCase() === 'DNP') return 0;
-  if (/^\d+(?:\.\d+)?$/.test(text)) return Math.round(Number(text));
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const numeric = Number(text);
+    return Math.round(unit === 'seconds' ? numeric / 60 : numeric);
+  }
   const match = /^(\d+):(\d{1,2})$/.exec(text);
   return match ? Math.round(Number(match[1]) + Number(match[2]) / 60) : null;
+}
+
+function hasPositivePlayTime(raw, unit = 'minutes') {
+  if (raw === null || raw === undefined || raw === '') return false;
+  const text = String(raw).trim();
+  if (!text || text === '-' || text.toUpperCase() === 'DNP') return false;
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text) > 0;
+  const match = /^(\d+):(\d{1,2})$/.exec(text);
+  if (match) return Number(match[1]) > 0 || Number(match[2]) > 0;
+  return Number(parseMinutes(raw, unit) || 0) > 0;
 }
 
 function finiteOrNull(value) {
@@ -80,8 +96,9 @@ function normalizeGameStatus(raw) {
 }
 
 function normalizeTeamRef(team, fallbackId = null) {
-  const code = String(team?.code || team?.tvCode || team?.id || fallbackId || '').trim().toUpperCase();
-  const name = String(team?.name || team?.clubName || team?.shortName || code).trim();
+  const source = team?.club || team?.team || team || {};
+  const code = String(source.code || source.tvCode || source.id || team?.code || team?.tvCode || team?.id || fallbackId || '').trim().toUpperCase();
+  const name = String(source.name || source.clubName || source.shortName || team?.name || team?.clubName || team?.shortName || code).trim();
   if (!code || !name) throw new HistoryImportError('EuroLeague team record is incomplete');
   return {
     providerTeamId: `euroleague-team-${code}`,
@@ -89,6 +106,16 @@ function normalizeTeamRef(team, fallbackId = null) {
     name,
     sourceUrl: team?.url || null,
   };
+}
+
+function partialValues(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (!raw || typeof raw !== 'object') return [];
+  const values = ['partials1', 'partials2', 'partials3', 'partials4'].map(key => finiteOrNull(raw[key]));
+  const extras = raw.extraPeriods;
+  if (Array.isArray(extras)) values.push(...extras.map(finiteOrNull));
+  else if (extras && typeof extras === 'object') values.push(...Object.values(extras).map(finiteOrNull));
+  return values;
 }
 
 function parseEuroLeagueSchedule(payload, {season} = {}) {
@@ -99,7 +126,7 @@ function parseEuroLeagueSchedule(payload, {season} = {}) {
 
   for (const item of list) {
     const gameCode = item.gameCode ?? item.code ?? item.id;
-    const scheduledAt = item.date || item.utcDate || item.scheduledAt;
+    const scheduledAt = item.utcDate || item.date || item.scheduledAt;
     const homeRaw = item.home || item.local || item.homeTeam;
     const awayRaw = item.away || item.road || item.awayTeam;
     if (gameCode === undefined || gameCode === null || !scheduledAt || !homeRaw || !awayRaw) {
@@ -114,8 +141,8 @@ function parseEuroLeagueSchedule(payload, {season} = {}) {
     const homeScore = finiteOrNull(item.homeScore ?? homeRaw.score);
     const awayScore = finiteOrNull(item.awayScore ?? awayRaw.score);
     const periodScores = item.partials || item.periodScores || (homeRaw.partials && awayRaw.partials ? {
-      home: homeRaw.partials,
-      away: awayRaw.partials,
+      home: partialValues(homeRaw.partials),
+      away: partialValues(awayRaw.partials),
     } : null);
 
     games.push({
@@ -143,26 +170,29 @@ function parseEuroLeagueSchedule(payload, {season} = {}) {
 }
 
 function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
-  const playerRaw = row.player || row;
+  const stats = row.stats || row;
+  const playerRaw = row.player || stats.player || row;
   const rawId = playerRaw.person?.code || playerRaw.playerId || playerRaw.code || playerRaw.id;
   const name = String(playerRaw.person?.name || playerRaw.name || playerRaw.playerName || '').trim();
   if (!rawId || !name) throw new HistoryImportError('EuroLeague player boxscore row is missing identity');
 
-  const rawMin = row.timePlayed ?? row.minutes ?? row.min;
-  const minutes = parseMinutes(rawMin);
-  const played = row.played === false || String(rawMin || '').toUpperCase() === 'DNP'
+  const hasTimePlayed = stats.timePlayed !== null && stats.timePlayed !== undefined && stats.timePlayed !== '';
+  const rawMin = hasTimePlayed ? stats.timePlayed : (stats.minutes ?? stats.min);
+  const minutes = parseMinutes(rawMin, hasTimePlayed ? 'seconds' : 'minutes');
+  const timeUnit = stats.timePlayed !== undefined ? 'seconds' : 'minutes';
+  const played = row.played === false || stats.played === false || String(rawMin || '').toUpperCase() === 'DNP'
     ? false
-    : (minutes !== null ? minutes > 0 || countOrZero(row.points ?? row.valuation) > 0 : false);
+    : (hasPositivePlayTime(rawMin, timeUnit) || countOrZero(stats.points ?? stats.valuation) > 0);
 
-  const fga2 = countOrZero(row.fieldGoalsAttempted2);
-  const fgm2 = countOrZero(row.fieldGoalsMade2);
-  const tpa = countOrZero(row.fieldGoalsAttempted3 ?? row.threePointersAttempted);
-  const tpm = countOrZero(row.fieldGoalsMade3 ?? row.threePointersMade);
-  const fga = finiteOrNull(row.fieldGoalsAttemptedTotal ?? row.fga) ?? (fga2 + tpa);
-  const fgm = finiteOrNull(row.fieldGoalsMadeTotal ?? row.fgm) ?? (fgm2 + tpm);
-  const fta = countOrZero(row.freeThrowsAttempted ?? row.fta);
-  const ftm = countOrZero(row.freeThrowsMade ?? row.ftm);
-  const pf = finiteOrNull(row.foulsCommited ?? row.foulsCommitted ?? row.pf);
+  const fga2 = countOrZero(stats.fieldGoalsAttempted2);
+  const fgm2 = countOrZero(stats.fieldGoalsMade2);
+  const tpa = countOrZero(stats.fieldGoalsAttempted3 ?? stats.threePointersAttempted);
+  const tpm = countOrZero(stats.fieldGoalsMade3 ?? stats.threePointersMade);
+  const fga = finiteOrNull(stats.fieldGoalsAttemptedTotal ?? stats.fga) ?? (fga2 + tpa);
+  const fgm = finiteOrNull(stats.fieldGoalsMadeTotal ?? stats.fgm) ?? (fgm2 + tpm);
+  const fta = countOrZero(stats.freeThrowsAttempted ?? stats.fta);
+  const ftm = countOrZero(stats.freeThrowsMade ?? stats.ftm);
+  const pf = finiteOrNull(stats.foulsCommited ?? stats.foulsCommitted ?? stats.pf);
 
   const counts = {
     gp: played ? 1 : 0,
@@ -173,11 +203,11 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
     tpm,
     fta,
     ftm,
-    reb: countOrZero(row.totalRebounds ?? row.rebounds ?? row.reb),
-    ast: countOrZero(row.assistances ?? row.assists ?? row.ast),
-    stl: countOrZero(row.steals ?? row.stl),
-    blk: countOrZero(row.blocksFavour ?? row.blocks ?? row.blk),
-    tov: countOrZero(row.turnovers ?? row.tov),
+    reb: countOrZero(stats.totalRebounds ?? stats.rebounds ?? stats.reb),
+    ast: countOrZero(stats.assistances ?? stats.assists ?? stats.ast),
+    stl: countOrZero(stats.steals ?? stats.stl),
+    blk: countOrZero(stats.blocksFavour ?? stats.blocks ?? stats.blk),
+    tov: countOrZero(stats.turnovers ?? stats.tov),
   };
   if (pf !== null) counts.pf = pf;
 
@@ -188,13 +218,13 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
     birthDate: playerRaw.person?.birthDate || playerRaw.birthDate || null,
     played,
     availabilityStatus: played ? 'played' : 'did-not-play',
-    started: row.startFive === true || row.isStarter === true ? true : row.startFive === false || row.isStarter === false ? false : null,
+    started: stats.startFive === true || stats.isStarter === true ? true : stats.startFive === false || stats.isStarter === false ? false : null,
     rawPosition: playerRaw.position || playerRaw.person?.position || null,
     positionEvidence: null,
     minutes: minutes ?? 0,
-    points: finiteOrNull(row.points ?? row.pts) ?? (played ? 0 : 0),
+    points: finiteOrNull(stats.points ?? stats.pts) ?? (played ? 0 : 0),
     counts,
-    rating: finiteOrNull(row.valuation ?? row.pir),
+    rating: finiteOrNull(stats.valuation ?? stats.pir),
     sourceUrl: row.url || gameSourceUrl,
   };
 }

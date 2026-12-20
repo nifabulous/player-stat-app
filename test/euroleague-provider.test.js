@@ -290,3 +290,67 @@ test('EuroLeague seasonLabel validates YYYY/NN suffix matches year + 1', () => {
   assert.throws(() => euroleague.seasonLabel('2026/28'), /Invalid EuroLeague season/);
   assert.throws(() => euroleague.seasonLabel('2026/26'), /Invalid EuroLeague season/);
 });
+
+test('parses the current EuroLeague API team and stats shapes', () => {
+  const schedule = [{
+    gameCode: 178,
+    utcDate: '2026-12-18T19:45:00Z',
+    played: true,
+    local: {
+      club: {code: 'BAR', name: 'FC Barcelona'},
+      score: 97,
+      partials: {partials1: 23, partials2: 22, partials3: 25, partials4: 27, extraPeriods: {}},
+    },
+    road: {
+      club: {code: 'VIR', name: 'Virtus Bologna'},
+      score: 106,
+      partials: {partials1: 25, partials2: 28, partials3: 24, partials4: 29, extraPeriods: {}},
+    },
+  }];
+  const parsed = euroleague.parseEuroLeagueSchedule(schedule, {season: '2026/27'});
+  assert.equal(parsed.games[0].status, 'final');
+  assert.equal(parsed.games[0].scheduledAt, '2026-12-18T19:45:00.000Z');
+  assert.deepEqual(parsed.games[0].periodScores, {home: [23, 22, 25, 27], away: [25, 28, 24, 29]});
+  assert.deepEqual(parsed.teams.map(team => team.name), ['FC Barcelona', 'Virtus Bologna']);
+
+  const lines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{
+      player: {person: {code: '007553', name: 'BALCEROWSKI, OLEK'}},
+      stats: {timePlayed: 951, points: 20, fieldGoalsMade2: 9, fieldGoalsAttempted2: 9,
+        fieldGoalsMade3: 0, fieldGoalsAttempted3: 0, freeThrowsMade: 2, freeThrowsAttempted: 2,
+        totalRebounds: 3, assistances: 0, steals: 0, turnovers: 1, blocksFavour: 1, foulsCommited: 3,
+        startFive: true, valuation: 22},
+    }]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(lines[0].providerPlayerId, 'euroleague-player-007553');
+  assert.equal(lines[0].minutes, 16);
+  assert.equal(lines[0].points, 20);
+  assert.equal(lines[0].started, true);
+  assert.equal(lines[0].counts.pf, 3);
+
+  const sixtySecondLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007554', name: 'ONE SECOND'}}, stats: {timePlayed: 60, points: 0}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(sixtySecondLines[0].minutes, 1);
+
+  const minuteFieldLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007555', name: 'MINUTE FIELD'}}, stats: {minutes: 16, points: 2}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(minuteFieldLines[0].minutes, 16);
+
+  const stringSecondsLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007556', name: 'STRING SECONDS'}}, stats: {timePlayed: '60', points: 0}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(stringSecondsLines[0].minutes, 1);
+  assert.equal(stringSecondsLines[0].played, true);
+
+  const fallbackMinuteLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007557', name: 'FALLBACK MINUTES'}}, stats: {timePlayed: null, minutes: 16, points: 2}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(fallbackMinuteLines[0].minutes, 16);
+});
