@@ -29,7 +29,7 @@ function ensureSportLoaded(s){
 
 function sportForView(parsed){
   const view = parsed.view || 'players';
-  if (view === 'predictions') return parsed.sport || 'basketball';
+  if (view === 'predictions' || view === 'today') return parsed.sport || 'basketball';
   return view === 'match' && parsed.sport !== 'football' ? 'basketball' : (parsed.sport || 'football');
 }
 
@@ -63,7 +63,8 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   const restoreToken = ++urlRestoreToken;
   if (!URL_STATE_API?.parseViewState || !DATA) return false;
   const parsed = URL_STATE_API.parseViewState(window.location.search);
-  const requestedView = parsed.view || 'players';
+  // A basketball link with no view lands on Today. Football and bare links keep the Players default.
+  const requestedView = parsed.view || (parsed.sport === 'basketball' ? 'today' : 'players');
   await prepareViewModules(requestedView);
   const targetSport = sportForView(parsed);
   await ensureSportLoaded(targetSport);
@@ -180,6 +181,8 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   }
   if (parsed.predictionSection) state.predictionSection = parsed.predictionSection;
   state.insightsSection = parsed.insightsSection || 'overview';
+  state.todayWindow = parsed.todayWindow || 'today';
+  state.todayDate = parsed.todayDate || '';
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;
   if (parsed.predictionStreaks) state.predictionStreaks = {...state.predictionStreaks, ...parsed.predictionStreaks};
   if (parsed.predictionSlateDate) {

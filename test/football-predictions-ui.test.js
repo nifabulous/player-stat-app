@@ -17,7 +17,7 @@ test('football predictions keep the football sport and render a dedicated foreca
   const footballPanels = read('public/app/football-predictions.js');
   const core = read('public/app/core.js');
   assert.match(html, /id="footballPredictions"/);
-  assert.match(bootstrap, /view === 'predictions'\) return parsed\.sport \|\| 'basketball'/);
+  assert.match(bootstrap, /view === 'predictions'(?: \|\| view === 'today')?\) return parsed\.sport \|\| 'basketball'/);
   assert.match(runtime, /state\.sport === 'football' && state\.dataset\.football === 'live'/);
   assert.match(runtime, /loadFootballPredictions/);
   assert.match(footballPanels, /\/api\/football\/predictions/);

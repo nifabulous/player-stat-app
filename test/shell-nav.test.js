@@ -8,7 +8,7 @@ const {parseViewState} = require('../public/view-state');
 const NBA = Nav.capabilities({sport: 'basketball', competition: null, matchAvailable: true, pfRegistered: true});
 const FOOTBALL = Nav.capabilities({sport: 'football', matchAvailable: true});
 
-const VIEWS = ['players', 'player', 'teams', 'leaders', 'compare', 'history', 'match', 'health'];
+const VIEWS = ['players', 'player', 'teams', 'leaders', 'compare', 'history', 'match', 'health', 'today'];
 const PREDICTION_SECTIONS = ['today', 'forecasts', 'accuracy', 'health', 'streaks'];
 const INSIGHTS_SECTIONS = ['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst'];
 
@@ -106,4 +106,12 @@ test('labels use plain copy', () => {
   const text = JSON.stringify(Nav.DESTINATIONS);
   assert.doesNotMatch(text, /[·–—]/);
   assert.doesNotMatch(text, /unknown/i);
+});
+
+test('Today has an Overview and keeps the legacy slate reachable, for basketball only', () => {
+  assert.deepEqual(sectionIds(Nav.navModel(NBA), 'today'), ['overview', 'slate']);
+  assert.deepEqual(Nav.targetFor('today', 'overview', NBA), {destination: 'today', section: 'overview', view: 'today'});
+  assert.equal(Nav.resolve({view: 'predictions', predictionSection: 'today', sport: 'basketball'}, NBA).section, 'slate');
+  assert.ok(!ids(Nav.navModel(FOOTBALL)).includes('today'));
+  assert.equal(Nav.resolve({view: 'today', sport: 'football'}, FOOTBALL).available, false);
 });

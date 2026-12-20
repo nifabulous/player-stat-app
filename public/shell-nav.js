@@ -20,6 +20,7 @@
 
   const DESTINATIONS = Object.freeze([
     destination('today', 'workspace', 'Today', 'The daily research slate for the chosen day.', [
+      section('overview', 'Overview', {view: 'today'}, ['basketball']),
       section('slate', 'Slate', {view: 'predictions', predictionSection: 'today'}, ['basketball']),
     ]),
     destination('matches', 'workspace', 'Matches', 'Fixtures, results and match analysis.', [

@@ -42,6 +42,8 @@ test('the first-paint sport guess follows the same view rules as the app', () =>
   assert.equal(guess('?view=match'), 'basketball');
   assert.equal(guess('?view=match&sport=football'), 'football');
   assert.equal(guess('?sport=basketball&view=players'), 'basketball');
+  assert.equal(guess('?view=today'), 'basketball');
+  assert.equal(guess('?view=today&sport=football'), 'football');
   assert.equal(guess(''), 'football');
 });
 
