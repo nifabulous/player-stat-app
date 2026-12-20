@@ -1,11 +1,12 @@
 'use strict';
 
-const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights']);
+const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights', 'today']);
 const SPORTS = new Set(['football', 'basketball']);
 const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'minutes', 'points', 'rebounds', 'assists', 'threes', 'pra', 'confidence']);
 // Shared classic-script scope: keep this name distinct from index.html's PREDICTION_SECTIONS.
 const PREDICTION_SECTION_IDS = new Set(['today', 'forecasts', 'accuracy', 'health', 'streaks']);
 const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst']);
+const TODAY_WINDOW_IDS = new Set(['yesterday', 'tonight', 'tomorrow', 'custom']);
 const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);
@@ -17,8 +18,15 @@ const MANAGED_KEYS = [
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
-  'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
+  'twin', 'tdate', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
+
+// A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
+function validCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const time = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 function safeId(value) {
   const text = String(value ?? '');
@@ -139,6 +147,10 @@ function parseViewState(search = '') {
   if (PREDICTION_SECTION_IDS.has(section)) result.predictionSection = section;
   const range = params.get('rng');
   if (PREDICTION_RANGE_IDS.has(range)) result.predictionRangeBasis = range;
+  const todayWindow = params.get('twin');
+  const todayDate = params.get('tdate');
+  if (TODAY_WINDOW_IDS.has(todayWindow)) result.todayWindow = todayWindow;
+  if (validCalendarDate(todayDate)) result.todayDate = todayDate;
   const insightsSection = params.get('isec');
   if (INSIGHTS_SECTION_IDS.has(insightsSection)) result.insightsSection = insightsSection;
   const streakScope = params.get('stscope');
@@ -255,6 +267,11 @@ function serializeViewState(state = {}, search = '') {
   // The 50% range is the default, so it stays out of the URL.
   if (state.view === 'predictions' && PREDICTION_RANGE_IDS.has(state.predictionRangeBasis) && state.predictionRangeBasis !== 'band50') {
     setIfPresent(params, 'rng', state.predictionRangeBasis);
+  }
+  // The Today window is only written for the Today view. The default window (today) stays out of the URL.
+  if (state.view === 'today' && TODAY_WINDOW_IDS.has(state.todayWindow)) {
+    setIfPresent(params, 'twin', state.todayWindow);
+    if (state.todayWindow === 'custom' && validCalendarDate(state.todayDate)) setIfPresent(params, 'tdate', state.todayDate);
   }
   if (state.view === 'insights' && INSIGHTS_SECTION_IDS.has(state.insightsSection) && state.insightsSection !== 'overview') {
     setIfPresent(params, 'isec', state.insightsSection);
