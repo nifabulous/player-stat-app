@@ -287,12 +287,23 @@ class ThreePmSpecialistTests(unittest.TestCase):
             report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
             self.assertEqual(report["settledPlayerGames"], 1)
             self.assertEqual(report["pendingPlayerGames"], 1)
+            self.assertEqual(report["uniqueSettledGames"], 1)
+            self.assertEqual(report["uniqueSettledGameDays"], 1)
             self.assertEqual(report["exclusions"]["postTipoff"], 1)
-            self.assertEqual(report["exclusions"]["dnpOrMissingStat"], 1)
+            self.assertEqual(report["exclusions"]["confirmedDnp"], 1)
+            self.assertEqual(report["exclusions"]["missingPlayerGameRecord"], 0)
             self.assertEqual(report["overall"]["count"], 4)
-            self.assertEqual(report["byThreshold"]["3+"]["hitRate"], 1.0)
+            self.assertEqual(report["byThreshold"]["3+"]["observedRate"], 1.0)
             self.assertEqual(report["byThreshold"]["3+"]["meanPredicted"], 0.2)
-            self.assertEqual(report["byThreshold"]["4+"]["hitRate"], 0.0)
+            self.assertEqual(report["byThreshold"]["4+"]["observedRate"], 0.0)
+            self.assertIn("5", report["byVersion"])
+
+            # Filtering to a non-existent version returns empty settled counts.
+            v6_only = evaluate_frozen_three_pm_runs(db_path, season="2026/27", agent_version="6")
+            self.assertEqual(v6_only["settledPlayerGames"], 0)
+            self.assertEqual(v6_only["completedRuns"], 0)
+            with self.assertRaises(ValueError):
+                evaluate_frozen_three_pm_runs(db_path, season="2026/27", from_date="not-a-date")
 
     def test_evaluate_frozen_three_pm_runs_normalizes_timezone_offsets(self) -> None:
         import json
@@ -356,7 +367,9 @@ class ThreePmSpecialistTests(unittest.TestCase):
 
             report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
             self.assertEqual(report["settledPlayerGames"], 0)
-            self.assertEqual(report["exclusions"]["dnpOrMissingStat"], 3)
+            self.assertEqual(report["exclusions"]["malformedOrMissingTpm"], 3)
+            self.assertEqual(report["exclusions"]["confirmedDnp"], 0)
+            self.assertEqual(report["exclusions"]["missingPlayerGameRecord"], 0)
 
 
 if __name__ == "__main__":
