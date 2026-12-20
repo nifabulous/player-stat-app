@@ -47,7 +47,7 @@ function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BAT
   const selectStmt = db.prepare(
     `SELECT id, payload_json AS payloadJson FROM ${table} WHERE id > ? ORDER BY id ASC LIMIT ?`,
   );
-  const updateStmt = db.prepare(`UPDATE ${table} SET payload_json = ? WHERE id = ?`);
+  const updateStmt = db.prepare(`UPDATE ${table} SET payload_json = ? WHERE id = ? AND payload_json = ?`);
 
   while (true) {
     const rows = selectStmt.all(lastId, batchSize);
@@ -65,13 +65,15 @@ function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BAT
         bytesBefore += original.length;
         bytesAfter += compacted.length;
         changed++;
-        if (!dryRun) updates.push([compacted, row.id]);
+        if (!dryRun) updates.push([compacted, row.id, original]);
       }
     }
     if (!dryRun && updates.length) {
       db.exec('BEGIN IMMEDIATE');
       try {
-        for (const [json, id] of updates) updateStmt.run(json, id);
+        for (const [json, id, original] of updates) {
+          updateStmt.run(json, id, original);
+        }
         db.exec('COMMIT');
       } catch (error) {
         try { db.exec('ROLLBACK'); } catch {}
