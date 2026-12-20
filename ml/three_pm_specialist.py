@@ -590,7 +590,13 @@ def main(argv: list[str] | None = None) -> int:
         prior_minutes=args.prior_minutes,
         phi=args.phi,
     )
-    market = evaluate_market_benchmark(args.db, logs)
+    market = evaluate_market_benchmark(
+        args.db,
+        logs,
+        prior_attempts=args.prior_attempts,
+        prior_minutes=args.prior_minutes,
+        phi=args.phi,
+    )
     output = {"shadowOnly": True, "totalLogs": len(logs), "evaluation": evaluation, "marketBenchmark": market}
     print(json.dumps(output, indent=2 if not args.json else None))
     return 0

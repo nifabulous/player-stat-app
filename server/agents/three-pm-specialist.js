@@ -209,12 +209,13 @@ function loadPriorContext(db, {season, asOf}) {
            CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS tpm
     FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE g.sport = 'basketball' AND g.season = ? AND g.scheduled_at < ?
+    WHERE g.sport = 'basketball' AND g.season = ? AND g.status = 'final'
+      AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
       AND pgl.played = 1 AND pgl.minutes > 0
       AND json_extract(pgl.counts_json, '$.tpa') IS NOT NULL
       AND json_extract(pgl.counts_json, '$.tpm') IS NOT NULL
     ORDER BY g.scheduled_at ASC, g.id ASC
-  `).all(season, asOf);
+  `).all(season, asOf, asOf, asOf);
 
   const playerHistory = new Map();
   const teamAllowedTpa = new Map();
@@ -291,10 +292,11 @@ function resolvePlayerTeamId(db, {gameId, playerId, homeTeamId, awayTeamId, seas
   const row = db.prepare(`
     SELECT pgl.team_id AS teamId FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE g.sport = 'basketball' AND g.season = ? AND g.scheduled_at < ?
+    WHERE g.sport = 'basketball' AND g.season = ? AND g.status = 'final'
+      AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
       AND pgl.player_id = ? AND pgl.game_id != ?
     ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 1
-  `).get(season, asOf, playerId, gameId);
+  `).get(season, asOf, asOf, asOf, playerId, gameId);
   if (row?.teamId === homeTeamId) return homeTeamId;
   if (row?.teamId === awayTeamId) return awayTeamId;
   return null;
