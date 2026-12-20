@@ -17,10 +17,12 @@ const {runModelImprovementAgent} = require('./agents/model-improvement');
 const {runTicketAnalysisAgent} = require('./agents/ticket-analysis');
 const {runDailyBriefingAgent} = require('./agents/daily-briefing');
 const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
+const {runPfSpecialist} = require('./agents/pf-specialist');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
-const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'conversational'];
+const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'pf', 'conversational'];
+const AGENT_ALIASES = Object.freeze({'pf-specialist': 'pf'});
 
 function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
   const generatedMs = Date.parse(generatedAt);
@@ -79,6 +81,7 @@ function runOne(db, name, options) {
   if (name === 'ticket-analysis') return runTicketAnalysisAgent(db, {sport: normalizedSport, competition: adapter.competition, season, now});
   if (name === 'briefing') return runDailyBriefingAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'three-pm') return runThreePmSpecialist(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (name === 'pf') return runPfSpecialist(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'conversational') {
     if (!question) throw new Error('--question is required for conversational');
     return {status: 'completed', result: answerAnalystQuestion(db, {sport: normalizedSport, season, question, now})};
@@ -89,8 +92,9 @@ function runOne(db, name, options) {
 function runAgents(db, {agent = 'all', sport = 'basketball', competition = null, season = '2026/27', now = new Date().toISOString(), gameId = null, runId = null,
   horizonHours = 24, minSample = 15, question = null} = {}) {
   if (!Number.isFinite(Number(minSample)) || Number(minSample) < 1) throw new Error('minSample must be a positive number');
-  const names = agent === 'all' ? AGENT_NAMES.filter(name => name !== 'conversational') : [agent];
-  if (agent !== 'all' && !AGENT_NAMES.includes(agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
+  const requestedAgent = AGENT_ALIASES[agent] || agent;
+  const names = requestedAgent === 'all' ? AGENT_NAMES.filter(name => name !== 'conversational') : [requestedAgent];
+  if (requestedAgent !== 'all' && !AGENT_NAMES.includes(requestedAgent)) throw new Error(`agent must be one of: ${[...AGENT_NAMES, ...Object.keys(AGENT_ALIASES)].join(', ')}, all`);
   return names.map(name => {
     try {
       const result = runOne(db, name, {sport, competition, season, now, gameId, runId, horizonHours, minSample, question});
@@ -117,7 +121,7 @@ function parseArgs(argv = []) {
     else if (argv[i] === '--question') args.question = argv[++i];
     else throw new Error(`unknown argument: ${argv[i]}`);
   }
-  if (args.agent !== 'all' && !AGENT_NAMES.includes(args.agent)) throw new Error(`agent must be one of: ${AGENT_NAMES.join(', ')}, all`);
+  if (args.agent !== 'all' && !AGENT_NAMES.includes(args.agent) && !Object.prototype.hasOwnProperty.call(AGENT_ALIASES, args.agent)) throw new Error(`agent must be one of: ${[...AGENT_NAMES, ...Object.keys(AGENT_ALIASES)].join(', ')}, all`);
   resolveAgentAdapter({sport: args.sport, competition: args.competition});
   if (!Number.isFinite(args.horizonHours) || args.horizonHours < 1 || args.horizonHours > 72) throw new Error('--hours must be between 1 and 72');
   if (!Number.isFinite(args.minSample) || args.minSample < 1) throw new Error('--min-sample must be a positive number');
@@ -139,4 +143,4 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) { loadDotEnv(path.join(__dirname, '..', '.env')); try { process.exitCode = main(); } catch (error) { process.stderr.write(`Agent run failed: ${error.message}\n`); process.exitCode = 2; } }
 
-module.exports = {AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne, validPredictionTimestamps, validatePredictionRun};
+module.exports = {AGENT_ALIASES, AGENT_NAMES, latestRunId, main, parseArgs, runAgents, runOne, validPredictionTimestamps, validatePredictionRun};

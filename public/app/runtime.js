@@ -154,6 +154,7 @@ function renderAll({syncUrl = true} = {}){
       const staleSt = state.aiStrategy.season !== targetSeason;
       if (staleSt || (!state.aiStrategy.loading && !state.aiStrategy.data && !state.aiStrategy.error)) void loadAiStrategy();
     }
+    if (state.insightsSection === 'pf') { const loadPf = typeof ensurePfModule === 'function' ? ensurePfModule() : Promise.resolve(); void loadPf.then(() => { const stalePf = state.aiPf.season !== targetSeason; if (stalePf || (!state.aiPf.loading && !state.aiPf.data && !state.aiPf.error)) void loadAiPf(); }); }
   }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();

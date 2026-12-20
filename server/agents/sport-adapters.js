@@ -3,7 +3,7 @@
 const {getCompetition, resolveCompetition} = require('../platform/competition-registry');
 
 const AGENT_CAPABILITIES = Object.freeze({
-  basketball: Object.freeze(['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational', 'three-pm']),
+  basketball: Object.freeze(['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational', 'three-pm', 'pf']),
   football: Object.freeze(['integrity', 'postgame']),
 });
 
