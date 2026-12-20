@@ -92,6 +92,7 @@
   // Called from renderAll(). It may change state.view when the current location is not available
   // (for example a specialist link under EuroLeague), so it must run before views are shown.
   function sync() {
+    if (pendingSport && state.sport === pendingSport) releaseSport();
     const caps = currentCaps();
     let active = Nav.resolve(locationOf(), caps);
     if (!active.available) {
@@ -195,6 +196,24 @@
     if (busyCount > 0) main.setAttribute('aria-busy', 'true'); else main.removeAttribute('aria-busy');
   }
 
+  // A sport change shows the new sport's controls at once, but the page content only follows when that
+  // sport's data has rendered. Content stays marked busy until sync() sees the new sport, or after 15 seconds.
+  let pendingSport = null;
+  let pendingTimer = null;
+  function releaseSport() {
+    if (!pendingSport) return;
+    pendingSport = null;
+    root.clearTimeout(pendingTimer);
+    setBusy(false);
+  }
+  function awaitSport(sport) {
+    if (state.sport === sport) return;
+    releaseSport();
+    pendingSport = sport;
+    setBusy(true);
+    pendingTimer = root.setTimeout(releaseSport, 15000);
+  }
+
   /* ---- Wiring ---- */
 
   doc.addEventListener('click', event => {
@@ -233,5 +252,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy};
+  root.PSLShell = {sync, go, setBusy, awaitSport};
 })(window);

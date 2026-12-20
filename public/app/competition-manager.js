@@ -1,7 +1,7 @@
 (function exposeCompetitionManager(root){
   'use strict';
 
-  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null, catalogRequestToken: 0, scopeSyncToken: 0};
+  const state = {sport: null, competition: null, season: null, catalog: [], loading: false, error: null, catalogRequestToken: 0, scopeSyncToken: 0, selectionCount: 0};
   const $ = selector => root.document.querySelector(selector);
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
@@ -51,8 +51,9 @@
       ? seasons.map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join('')
       : `<option value="">${state.loading ? 'Loading seasons…' : 'No seasons available'}</option>`;
     season.value = state.season || '';
-    competition.disabled = state.loading || !state.catalog.length;
-    season.disabled = state.loading || !seasons.length;
+    // A cached or previously loaded catalog stays usable while it revalidates.
+    competition.disabled = !state.catalog.length;
+    season.disabled = !seasons.length;
     competition.title = state.error || '';
   }
 
@@ -84,6 +85,10 @@
     const requested = urlScope();
     const preserveDataset = requested.dataset === 'live' || String(requested.dataset || '').startsWith('history:');
     const requestToken = ++state.catalogRequestToken;
+    const selectionAtStart = state.selectionCount;
+    let touched = false;
+    // Content stays marked busy until the app itself has switched to the new sport.
+    if (previousSport && previousSport !== sport) root.PSLShell?.awaitSport(sport);
     state.sport = sport;
     state.loading = true;
     state.error = null;
@@ -97,8 +102,15 @@
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = body.competitions || [];
       writeCachedCatalog(sport, state.catalog);
-      state.competition = !preserveDataset && requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
-      state.season = preserveDataset ? null : requested.season || null;
+      // A choice made from the cached list while this request was running wins over the URL.
+      touched = state.selectionCount !== selectionAtStart;
+      if (!touched) {
+        state.competition = !preserveDataset && requested.competition && state.catalog.some(item => item.id === requested.competition) ? requested.competition : null;
+        state.season = preserveDataset ? null : requested.season || null;
+      } else if (!state.catalog.some(item => item.id === state.competition)) {
+        state.competition = null;
+        state.season = null;
+      }
     } catch (error) {
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
       state.catalog = [];
@@ -108,7 +120,7 @@
       state.loading = false;
       render();
       const explicitScope = Boolean(requested.competition || requested.season);
-      if ((applyScope || explicitScope || (previousSport && previousSport !== sport)) && !preserveDataset && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
+      if (!touched && (applyScope || explicitScope || (previousSport && previousSport !== sport)) && !preserveDataset && state.competition && typeof root.PSLSetCompetitionScope === 'function') {
         void syncUrl();
       }
     }
@@ -116,12 +128,14 @@
 
   function bind(){
     $('#competitionPicker')?.addEventListener('change', event => {
+      state.selectionCount++;
       state.competition = event.target.value || null;
       state.season = null;
       render();
       void syncUrl();
     });
     $('#seasonPicker')?.addEventListener('change', event => {
+      state.selectionCount++;
       state.season = event.target.value || null;
       void syncUrl();
     });
