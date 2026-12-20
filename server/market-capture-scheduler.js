@@ -51,13 +51,19 @@ function createMarketCaptureScheduler({
         now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       });
-      const sportyBetBasketball = typeof runSportyBetBasketballCycle === 'function'
-        && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true'
-        ? await runSportyBetBasketballCycle({
-          db, env, now: typeof now === 'function' ? now() : now,
-          toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
-        })
-        : null;
+      let sportyBetBasketball = null;
+      if (typeof runSportyBetBasketballCycle === 'function'
+        && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true') {
+        try {
+          sportyBetBasketball = await runSportyBetBasketballCycle({
+            db, env, now: typeof now === 'function' ? now() : now,
+            toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
+          });
+        } catch (error) {
+          sportyBetBasketball = {status: 'failed', error: error.message};
+          logger.warn?.(`SportyBet basketball capture failed: ${error.message}`);
+        }
+      }
       const football = typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),

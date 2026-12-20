@@ -50,10 +50,17 @@ function replaceBasketballPeriodScores(db, {gameId, provider, periodScores, upda
   if (!tableExists(db)) return 0;
   const rows = normalizePeriodScores(periodScores);
   if (!rows.length) return 0;
-  db.prepare('DELETE FROM basketball_period_scores WHERE game_id = ? AND provider = ?').run(gameId, provider);
   const insert = db.prepare(`INSERT INTO basketball_period_scores
     (game_id, provider, period_key, period_index, period_type, home_points, away_points, source_url, payload_json, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(game_id, provider, period_key) DO UPDATE SET
+      period_index = excluded.period_index,
+      period_type = excluded.period_type,
+      home_points = excluded.home_points,
+      away_points = excluded.away_points,
+      source_url = excluded.source_url,
+      payload_json = excluded.payload_json,
+      updated_at = excluded.updated_at`);
   for (const row of rows) {
     insert.run(gameId, provider, row.periodKey, row.periodIndex, row.periodType, row.homePoints, row.awayPoints,
       sourceUrl, JSON.stringify(payload || periodScores), updatedAt);

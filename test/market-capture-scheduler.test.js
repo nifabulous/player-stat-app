@@ -108,3 +108,19 @@ test('runs the optional direct SportyBet basketball cycle after NBA markets', as
   assert.deepEqual(calls.map(([sport]) => sport), ['nba', 'sportybet-basketball']);
   scheduler.stop();
 });
+
+test('isolates a failed direct SportyBet basketball cycle from football capture', async () => {
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_SPORTYBET_BASKETBALL_DIRECT: 'true'},
+    runCycle: async () => ({status: 'succeeded'}),
+    runSportyBetBasketballCycle: async () => { throw new Error('temporary SportyBet outage'); },
+    runFootballCycle: async () => { calls.push('football'); return {status: 'succeeded'}; },
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  const result = await scheduler.start();
+  assert.deepEqual(calls, ['football']);
+  assert.equal(result.sportyBetBasketball.status, 'failed');
+  assert.equal(result.football.status, 'succeeded');
+  scheduler.stop();
+});
