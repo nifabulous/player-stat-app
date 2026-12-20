@@ -31,3 +31,15 @@ test('does not settle period markets when a stored period score is missing', () 
     {periodKey: 'q4', homePoints: 21, awayPoints: 21},
   ], {period: 'h2', finalHome: 84, finalAway: 78}), null);
 });
+
+test('rejects incomplete overtime scores that do not reconcile to the final score', () => {
+  const scores = [
+    {periodKey: 'q1', homePoints: 20, awayPoints: 18},
+    {periodKey: 'q2', homePoints: 21, awayPoints: 20},
+    {periodKey: 'q3', homePoints: 22, awayPoints: 19},
+    {periodKey: 'q4', homePoints: 21, awayPoints: 21},
+    {periodKey: 'ot1', homePoints: 5, awayPoints: 4},
+  ];
+  assert.equal(periodActualValue(scores, {period: 'h2_ot', finalHome: 90, finalAway: 83}), null);
+  assert.equal(periodActualValue(scores, {period: 'h2_ot', finalHome: 89, finalAway: 82}), 92);
+});

@@ -340,4 +340,11 @@ test('parses the current EuroLeague API team and stats shapes', () => {
     road: {players: []},
   }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
   assert.equal(minuteFieldLines[0].minutes, 16);
+
+  const stringSecondsLines = euroleague.parseEuroLeagueBoxscore({
+    local: {players: [{player: {person: {code: '007556', name: 'STRING SECONDS'}}, stats: {timePlayed: '60', points: 0}}]},
+    road: {players: []},
+  }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
+  assert.equal(stringSecondsLines[0].minutes, 1);
+  assert.equal(stringSecondsLines[0].played, true);
 });

@@ -54,6 +54,17 @@ function periodActualValue(periodScores, {period, teamSide = null, finalHome = n
       && (numericFinalHome !== regulationHome || numericFinalAway !== regulationAway)) return null;
   }
   if (keys.some(key => !validScore(key))) return null;
+  if (period === 'h2_ot' && overtimeKeys.length) {
+    const allRegulationKeys = ['q1', 'q2', 'q3', 'q4'];
+    const allKeys = [...allRegulationKeys, ...overtimeKeys];
+    if (allKeys.some(key => !validScore(key))) return null;
+    const totalHome = allKeys.reduce((sum, key) => sum + finite(rows.get(key).homePoints), 0);
+    const totalAway = allKeys.reduce((sum, key) => sum + finite(rows.get(key).awayPoints), 0);
+    const numericFinalHome = finite(finalHome);
+    const numericFinalAway = finite(finalAway);
+    if (numericFinalHome === null || numericFinalAway === null
+      || numericFinalHome !== totalHome || numericFinalAway !== totalAway) return null;
+  }
   return keys.reduce((sum, key) => {
     const row = rows.get(key);
     if (!row) return sum;

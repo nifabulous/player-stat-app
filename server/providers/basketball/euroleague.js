@@ -57,9 +57,22 @@ function parseMinutes(raw, unit = 'minutes') {
   }
   const text = String(raw).trim();
   if (!text || text === '-' || text.toUpperCase() === 'DNP') return 0;
-  if (/^\d+(?:\.\d+)?$/.test(text)) return Math.round(Number(text));
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const numeric = Number(text);
+    return Math.round(unit === 'seconds' ? numeric / 60 : numeric);
+  }
   const match = /^(\d+):(\d{1,2})$/.exec(text);
   return match ? Math.round(Number(match[1]) + Number(match[2]) / 60) : null;
+}
+
+function hasPositivePlayTime(raw, unit = 'minutes') {
+  if (raw === null || raw === undefined || raw === '') return false;
+  const text = String(raw).trim();
+  if (!text || text === '-' || text.toUpperCase() === 'DNP') return false;
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text) > 0;
+  const match = /^(\d+):(\d{1,2})$/.exec(text);
+  if (match) return Number(match[1]) > 0 || Number(match[2]) > 0;
+  return Number(parseMinutes(raw, unit) || 0) > 0;
 }
 
 function finiteOrNull(value) {
@@ -165,9 +178,10 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
 
   const rawMin = stats.timePlayed ?? stats.minutes ?? stats.min;
   const minutes = parseMinutes(rawMin, stats.timePlayed !== undefined ? 'seconds' : 'minutes');
+  const timeUnit = stats.timePlayed !== undefined ? 'seconds' : 'minutes';
   const played = row.played === false || stats.played === false || String(rawMin || '').toUpperCase() === 'DNP'
     ? false
-    : (minutes !== null ? minutes > 0 || countOrZero(stats.points ?? stats.valuation) > 0 : false);
+    : (hasPositivePlayTime(rawMin, timeUnit) || countOrZero(stats.points ?? stats.valuation) > 0);
 
   const fga2 = countOrZero(stats.fieldGoalsAttempted2);
   const fgm2 = countOrZero(stats.fieldGoalsMade2);
