@@ -386,9 +386,9 @@ test('reconcileTeamMinutes discounts high-minute players with zero recent appear
   });
 
   const absent = teamItems.find(p => p.playerId === 'absent_star');
-  assert.notEqual(absent.rotationRole, 'starter');
+  assert.equal(absent.rotationRole, 'starter');
   assert.equal(absent.participationProb, 0);
-  assert.equal(absent.expectedMinutes, 0);
+  assert.ok(absent.expectedMinutes >= 30, `returning starter should keep role minutes, got ${absent.expectedMinutes}`);
 });
 
 test('reconcileTeamMinutes isolates appearances by teamId and distinguishes missing history from zero appearances', () => {
@@ -406,7 +406,6 @@ test('reconcileTeamMinutes isolates appearances by teamId and distinguishes miss
   reconcileTeamMinutes(teamItems, {teamId: 't_home', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
   const traded = teamItems.find(p => p.playerId === 'p_traded');
   assert.equal(traded.participationProb, null);
-  assert.notEqual(traded.rotationRole, 'starter');
   assert.ok(traded.expectedMinutes > 0, 'unobserved player on new team should not be zeroed out');
 
   const returning = teamItems.find(p => p.playerId === 'p_returning');
@@ -416,5 +415,4 @@ test('reconcileTeamMinutes isolates appearances by teamId and distinguishes miss
   const noHistory = [{playerId: 'p_new', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []}];
   reconcileTeamMinutes(noHistory, {teamId: 't_new', teamRecentGameIds: [], playerPlayedGameIds: new Map(), negbinProbAtLeast});
   assert.equal(noHistory[0].participationProb, null);
-  assert.notEqual(noHistory[0].rotationRole, 'starter');
 });

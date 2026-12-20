@@ -25,9 +25,8 @@ function computeParticipationProb(recentPlayedCount, teamRecentCount, hasPlayerT
   return clamp(recentPlayedCount / teamRecentCount, 0, 1);
 }
 
-// Role identification uses observed team appearance rate. Once a player qualifies
-// as a starter and is not marked out, keep their conditional minutes un-discounted
-// rather than multiplying by appearance rate (which double-discounts returning starters).
+// Role identification uses conditional minutes (not appearance rate) so a returning
+// starter who missed recent games is not demoted to bench and crushed by a bench multiplier.
 function weightForRole(role, participationProb) {
   if (role === 'starter') return 1.0;
   if (participationProb === null) return 0.5;
@@ -89,15 +88,15 @@ function reconcileTeamMinutes(teamItems, {
     });
   }
 
-  active.sort((a, b) => b.sortScore - a.sortScore || (b.rawMin - a.rawMin));
+  active.sort((a, b) => b.rawMin - a.rawMin || b.sortScore - a.sortScore);
   let startersAssigned = 0;
   let rotationAssigned = 0;
   const working = active.map(entry => {
     let role = 'bench';
-    if (entry.hasTeamHistory && startersAssigned < 5 && entry.participationProb >= 0.5) {
+    if (startersAssigned < 5 && entry.rawMin >= 22) {
       role = 'starter';
       startersAssigned += 1;
-    } else if (entry.hasTeamHistory && rotationAssigned < 5 && entry.participationProb >= 0.25) {
+    } else if (rotationAssigned < 5 && entry.rawMin >= 10) {
       role = 'rotation';
       rotationAssigned += 1;
     }
