@@ -49,11 +49,11 @@ function toEuroLeagueSeasonCode(season) {
   return `${COMPETITION_CODE}${label.slice(0, 4)}`;
 }
 
-function parseMinutes(raw) {
+function parseMinutes(raw, unit = 'minutes') {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return null;
-    return Math.round(raw / 60);
+    return Math.round(unit === 'seconds' ? raw / 60 : raw);
   }
   const text = String(raw).trim();
   if (!text || text === '-' || text.toUpperCase() === 'DNP') return 0;
@@ -164,7 +164,7 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
   if (!rawId || !name) throw new HistoryImportError('EuroLeague player boxscore row is missing identity');
 
   const rawMin = stats.timePlayed ?? stats.minutes ?? stats.min;
-  const minutes = parseMinutes(rawMin);
+  const minutes = parseMinutes(rawMin, stats.timePlayed !== undefined ? 'seconds' : 'minutes');
   const played = row.played === false || stats.played === false || String(rawMin || '').toUpperCase() === 'DNP'
     ? false
     : (minutes !== null ? minutes > 0 || countOrZero(stats.points ?? stats.valuation) > 0 : false);

@@ -22,3 +22,12 @@ test('recognizes period-scoped match and team market keys', () => {
   assert.deepEqual(periodMarketDefinition('team_points_h2_ot'), {team: true, period: 'h2_ot'});
   assert.equal(periodMarketDefinition('moneyline'), null);
 });
+
+test('does not settle period markets when a stored period score is missing', () => {
+  assert.equal(periodActualValue([
+    {periodKey: 'q1', homePoints: 20, awayPoints: 18},
+    {periodKey: 'q2', homePoints: 21, awayPoints: 20},
+    {periodKey: 'q3', homePoints: null, awayPoints: 19},
+    {periodKey: 'q4', homePoints: 21, awayPoints: 21},
+  ], {period: 'h2', finalHome: 84, finalAway: 78}), null);
+});

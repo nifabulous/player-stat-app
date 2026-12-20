@@ -38,9 +38,14 @@ function periodActualValue(periodScores, {period, teamSide = null, finalHome = n
         : /^q[1-4]$/.test(period) ? [period] : [];
   if (!quarterKeys.length || quarterKeys.some(key => !rows.has(key))) return null;
   const overtimeKeys = [...rows.keys()].filter(key => /^ot\d+$/.test(key));
+  const validScore = key => {
+    const row = rows.get(key);
+    return row && finite(row.homePoints) !== null && finite(row.awayPoints) !== null;
+  };
+  const keys = period === 'h2_ot' ? [...quarterKeys, ...overtimeKeys] : quarterKeys;
   if (period === 'h2_ot' && !overtimeKeys.length) {
     const regulationKeys = ['q1', 'q2', 'q3', 'q4'];
-    if (regulationKeys.some(key => !rows.has(key))) return null;
+    if (regulationKeys.some(key => !validScore(key))) return null;
     const regulationHome = regulationKeys.reduce((sum, key) => sum + finite(rows.get(key).homePoints), 0);
     const regulationAway = regulationKeys.reduce((sum, key) => sum + finite(rows.get(key).awayPoints), 0);
     const numericFinalHome = finite(finalHome);
@@ -48,7 +53,7 @@ function periodActualValue(periodScores, {period, teamSide = null, finalHome = n
     if (numericFinalHome !== null && numericFinalAway !== null
       && (numericFinalHome !== regulationHome || numericFinalAway !== regulationAway)) return null;
   }
-  const keys = period === 'h2_ot' ? [...quarterKeys, ...overtimeKeys] : quarterKeys;
+  if (keys.some(key => !validScore(key))) return null;
   return keys.reduce((sum, key) => {
     const row = rows.get(key);
     if (!row) return sum;
