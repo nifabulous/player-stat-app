@@ -114,3 +114,22 @@ test('time and coverage text use plain copy', () => {
   assert.equal(Today.coverageText({forecastCount: 0, coverageReason: 'no-eligible-player-history'}), 'No player forecasts, limited history');
   assert.equal(Today.coverageText({forecastCount: 0, coverageReason: 'whatever'}), 'No forecasts yet');
 });
+
+test('the Today view never renders a missing value as zero', () => {
+  const vm = require('node:vm');
+  const source = require('node:fs').readFileSync('public/app/today.js', 'utf8');
+  const start = source.indexOf('const todayNumber');
+  const end = source.indexOf('const todaySkeleton');
+  const context = {};
+  vm.runInNewContext(`${source.slice(start, end)}; this.todayNumber = todayNumber; this.todayPct = todayPct; this.todayCount = todayCount;`, context);
+  assert.equal(context.todayNumber(null), null);
+  assert.equal(context.todayNumber(undefined), null);
+  assert.equal(context.todayNumber(''), null);
+  assert.equal(context.todayNumber(0), 0);
+  assert.equal(context.todayPct(null), 'n/a');
+  assert.equal(context.todayPct(0), '0.0%');
+  assert.equal(context.todayPct(0.3125), '31.3%');
+  assert.equal(context.todayCount(undefined), 'n/a');
+  assert.equal(context.todayCount(0), '0');
+  assert.equal(context.todayCount(16), '16');
+});

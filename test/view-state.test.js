@@ -211,3 +211,11 @@ test('the Today view and its date window survive a round trip through the URL', 
   assert.equal(serializeViewState({sport: 'basketball', view: 'today', todayWindow: 'custom', todayDate: '2026-12-25'}), 'sport=basketball&view=today&twin=custom&tdate=2026-12-25');
   assert.equal(serializeViewState({sport: 'basketball', view: 'players', todayWindow: 'tonight'}), 'sport=basketball&view=players', 'the window is only written for the Today view');
 });
+
+test('impossible Today dates are dropped from the URL state in both directions', () => {
+  for (const bad of ['2026-02-31', '2026-13-01', '2026-00-10', '2026-12-40']) {
+    assert.equal(parseViewState(`?view=today&twin=custom&tdate=${bad}`).todayDate, undefined, bad);
+    assert.equal(serializeViewState({sport: 'basketball', view: 'today', todayWindow: 'custom', todayDate: bad}), 'sport=basketball&view=today&twin=custom', bad);
+  }
+  assert.equal(parseViewState('?view=today&twin=custom&tdate=2028-02-29').todayDate, '2028-02-29');
+});

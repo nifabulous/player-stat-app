@@ -21,6 +21,13 @@ const MANAGED_KEYS = [
   'twin', 'tdate', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
 
+// A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
+function validCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const time = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 function safeId(value) {
   const text = String(value ?? '');
   return /^[A-Za-z0-9._:-]{1,200}$/.test(text) ? text : null;
@@ -143,7 +150,7 @@ function parseViewState(search = '') {
   const todayWindow = params.get('twin');
   const todayDate = params.get('tdate');
   if (TODAY_WINDOW_IDS.has(todayWindow)) result.todayWindow = todayWindow;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(todayDate || '')) result.todayDate = todayDate;
+  if (validCalendarDate(todayDate)) result.todayDate = todayDate;
   const insightsSection = params.get('isec');
   if (INSIGHTS_SECTION_IDS.has(insightsSection)) result.insightsSection = insightsSection;
   const streakScope = params.get('stscope');
@@ -264,7 +271,7 @@ function serializeViewState(state = {}, search = '') {
   // The Today window is only written for the Today view. The default window (today) stays out of the URL.
   if (state.view === 'today' && TODAY_WINDOW_IDS.has(state.todayWindow)) {
     setIfPresent(params, 'twin', state.todayWindow);
-    if (state.todayWindow === 'custom' && /^\d{4}-\d{2}-\d{2}$/.test(state.todayDate || '')) setIfPresent(params, 'tdate', state.todayDate);
+    if (state.todayWindow === 'custom' && validCalendarDate(state.todayDate)) setIfPresent(params, 'tdate', state.todayDate);
   }
   if (state.view === 'insights' && INSIGHTS_SECTION_IDS.has(state.insightsSection) && state.insightsSection !== 'overview') {
     setIfPresent(params, 'isec', state.insightsSection);

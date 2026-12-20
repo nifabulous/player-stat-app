@@ -67,7 +67,10 @@ function loadToday({force = false} = {}){
 
 /* ---- Rendering ---- */
 
-const todayPct = value => Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(1)}%` : 'n/a';
+// Number(null) is 0, so a missing value has to be ruled out before it is formatted as a number.
+const todayNumber = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
+const todayPct = value => (todayNumber(value) === null ? 'n/a' : `${(todayNumber(value) * 100).toFixed(1)}%`);
+const todayCount = value => (todayNumber(value) === null ? 'n/a' : String(todayNumber(value)));
 const todaySkeleton = () => '<span class="skeleton today-skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span>';
 
 function todayWindowBar(win){
@@ -110,7 +113,7 @@ function todaySummary(win, src){
 function todayFixture(row, teams){
   const side = team => {
     const known = teams.get(team.id) || {name: team.name};
-    const score = row.status === 'final' && Number.isFinite(Number(team.score)) ? `<b class="fixture-score">${esc(team.score)}</b>` : '';
+    const score = row.status === 'final' && todayNumber(team.score) !== null ? `<b class="fixture-score">${esc(todayNumber(team.score))}</b>` : '';
     return `<span class="fixture-team">${teamLogo(known, 'sm')}<span class="fixture-name">${esc(team.name)}</span>${score}</span>`;
   };
   const clock = PSLTodayModel.countdown(row.scheduledAt, row.status, Date.now());
@@ -142,8 +145,8 @@ function todayResults(){
   const data = evaluation.data;
   const line = (label, cohort) => (cohort?.count ? `<div><dt>${label}</dt><dd>${todayPct(cohort.observedRate)} observed against ${todayPct(cohort.meanPredicted)} predicted, from ${esc(cohort.count)} forecasts</dd></div>` : '');
   return `${heading}<section class="today-results"><dl>`
-    + `<div><dt>Settled player games</dt><dd>${esc(data.settledPlayerGames ?? 0)}</dd></div>`
-    + `<div><dt>Frozen forecasts still pending</dt><dd>${esc(data.pendingPlayerGames ?? 0)}</dd></div>`
+    + `<div><dt>Settled player games</dt><dd>${todayCount(data.settledPlayerGames)}</dd></div>`
+    + `<div><dt>Frozen forecasts still pending</dt><dd>${todayCount(data.pendingPlayerGames)}</dd></div>`
     + line('All thresholds', data.byCohort?.all || data.overall) + line('Shortlisted players', data.byCohort?.shortlisted)
     + `</dl><p class="note">These are season to date results from frozen forecasts. <button type="button" class="btn btn-sm" data-shell-dest="performance">Open Performance</button></p></section>`;
 }
