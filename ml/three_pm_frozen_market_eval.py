@@ -300,12 +300,16 @@ def evaluate_frozen_against_market(
         "season": season,
         "matchedQuotes": len(latest_quotes),
         "settledQuotes": len(settled),
+        "settledStandaloneQuotes": len(by_product["standalone"]),
+        "settledUnspecifiedQuotes": len(by_product["unspecified"]),
         "settledSgmQuotes": len(by_product["sgm"]),
         "pendingQuotes": pending_quotes,
         "exclusions": exclusions,
         "overall": _summarize(settled),
+        "standalone": _summarize(by_product["standalone"], include_betting=True),
+        "unspecified": _summarize(by_product["unspecified"], include_betting=False),
         "byProvider": {k: _summarize(v) for k, v in sorted(by_provider.items())},
-        "byProduct": {k: _summarize(v, include_betting=(k != "sgm")) for k, v in sorted(by_product.items())},
+        "byProduct": {k: _summarize(v, include_betting=(k == "standalone")) for k, v in sorted(by_product.items())},
         "byVersion": {k: _summarize(v) for k, v in sorted(by_version.items())},
     }
 

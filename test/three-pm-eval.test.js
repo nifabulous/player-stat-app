@@ -36,6 +36,9 @@ test('evaluateFrozenThreePm splits versions, DNPs vs missing rows, and isolates 
     assert.equal(out.exclusions.confirmedDnp, 1);
     assert.equal(out.exclusions.missingPlayerGameRecord, 1);
     assert.equal(out.market.benchmark, 'closing-pre-tipoff-market');
+    assert.equal(out.market.standalone.count, 0);
+    assert.equal(out.market.unspecified.count, 1);
+    assert.equal(out.market.unspecified.overValueBets, 0);
     assert.equal(out.market.nonSgm.count, 1);
     assert.equal(out.market.sgm.count, 1);
     assert.equal(out.market.sgm.overValueBets, 0);

@@ -141,6 +141,35 @@ function renderThreePmSection(){
       ${result.reason === 'no-upcoming-games' ? '<p class="note">No upcoming scheduled NBA games were found in the next 24 hours.</p>' : ''}
     </section>
     <section class="card gap">
+      <div class="cardhead"><h3>Frozen performance by version</h3><span class="dataset-meta">auto-evaluated</span></div>
+      ${evalData ? (() => {
+        const verEntries = Object.entries(evalData.byVersion || {});
+        const verRows = verEntries.length
+          ? verEntries.map(([ver, v]) => `<tr>
+              <td class="l">v${esc(ver)}</td>
+              <td>${insightInt(v.settledPlayerGames)}</td>
+              <td>${insightInt(v.pendingPlayerGames)}</td>
+              <td>${insightInt(v.uniqueGames)} / ${insightInt(v.uniqueGameDays)}</td>
+              <td>${insightInt(v.exclusions?.confirmedDnp ?? 0)}</td>
+              <td>${insightInt(v.exclusions?.missingPlayerGameRecord ?? 0)}</td>
+              <td>${v.overall?.observedRate === null ? 'n/a' : insightPct(v.overall.observedRate)}</td>
+              <td>${v.overall?.meanPredicted === null ? 'n/a' : insightPct(v.overall.meanPredicted)}</td>
+              <td>${v.overall?.logLoss === null ? 'n/a' : insightNum(v.overall.logLoss, 4)}</td>
+            </tr>`).join('')
+          : '<tr><td colspan="9" class="empty">No frozen runs recorded yet.</td></tr>';
+        const standalone = evalData.market?.standalone || {};
+        const unspecified = evalData.market?.unspecified || {};
+        const sgm = evalData.market?.sgm || {};
+        const fmtLl = v => (v === null || v === undefined ? 'n/a' : insightNum(v, 4));
+        const fmtRoi = v => (v === null || v === undefined ? 'n/a' : insightPct(v));
+        return `<div class="tableWrap"><table class="grid-table">
+          <thead><tr><th class="l">Version</th><th>Settled</th><th>Pending</th><th>Games / days</th><th>DNP</th><th>Missing row</th><th>Observed</th><th>Predicted</th><th>Log loss</th></tr></thead>
+          <tbody>${verRows}</tbody>
+        </table></div>
+        <p class="note">Verified standalone vs closing market: ${insightInt(standalone.count ?? 0)} settled, market LL ${fmtLl(standalone.marketLogLoss)}, frozen LL ${fmtLl(standalone.frozenLogLoss)}, simulated over ROI ${fmtRoi(standalone.overSimulatedRoi)}. Unclassified product: ${insightInt(unspecified.count ?? 0)} settled (market LL ${fmtLl(unspecified.marketLogLoss)}, frozen LL ${fmtLl(unspecified.frozenLogLoss)}). SGM tracked separately: ${insightInt(sgm.count ?? 0)} settled. Pending quotes: ${insightInt(evalData.market?.pendingQuotes ?? 0)}.</p>`;
+      })() : '<p class="note">Performance summary loads automatically with the 3PM report.</p>'}
+    </section>
+    <section class="card gap">
       <div class="cardhead"><h3>Top projected 3PM shooters (odds-free)</h3><span class="dataset-meta">${fmtInt(overCandidates.length)} players</span></div>
       <div class="tableWrap"><table class="grid-table">
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Min</th><th>Proj 3PA</th><th>Shrunk 3P%</th><th>Proj 3PM</th><th>1+</th><th>2+</th><th>3+</th><th>4+</th><th class="l">Signals</th></tr></thead>
@@ -160,32 +189,6 @@ function renderThreePmSection(){
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Proj 3PA</th><th>Proj 3PM</th><th class="l">Report note</th></tr></thead>
         <tbody>${injuryRows}</tbody>
       </table></div>
-    </section>
-    <section class="card gap">
-      <div class="cardhead"><h3>Frozen performance by version</h3><span class="dataset-meta">auto-evaluated</span></div>
-      ${evalData ? (() => {
-        const verEntries = Object.entries(evalData.byVersion || {});
-        const verRows = verEntries.length
-          ? verEntries.map(([ver, v]) => `<tr>
-              <td class="l">v${esc(ver)}</td>
-              <td>${insightInt(v.settledPlayerGames)}</td>
-              <td>${insightInt(v.pendingPlayerGames)}</td>
-              <td>${insightInt(v.uniqueGames)} / ${insightInt(v.uniqueGameDays)}</td>
-              <td>${insightInt(v.exclusions?.confirmedDnp ?? 0)}</td>
-              <td>${insightInt(v.exclusions?.missingPlayerGameRecord ?? 0)}</td>
-              <td>${v.overall?.observedRate === null ? 'n/a' : insightPct(v.overall.observedRate)}</td>
-              <td>${v.overall?.meanPredicted === null ? 'n/a' : insightPct(v.overall.meanPredicted)}</td>
-              <td>${v.overall?.logLoss === null ? 'n/a' : insightNum(v.overall.logLoss, 4)}</td>
-            </tr>`).join('')
-          : '<tr><td colspan="9" class="empty">No frozen runs recorded yet.</td></tr>';
-        const mkt = evalData.market?.nonSgm || {};
-        const sgm = evalData.market?.sgm || {};
-        return `<div class="tableWrap"><table class="grid-table">
-          <thead><tr><th class="l">Version</th><th>Settled</th><th>Pending</th><th>Games / days</th><th>DNP</th><th>Missing row</th><th>Observed</th><th>Predicted</th><th>Log loss</th></tr></thead>
-          <tbody>${verRows}</tbody>
-        </table></div>
-        <p class="note">Non-SGM vs closing pre-tipoff market: ${insightInt(mkt.count ?? 0)} settled (${insightInt(evalData.market?.pendingQuotes ?? 0)} pending), market LL ${mkt.marketLogLoss === null || mkt.marketLogLoss === undefined ? 'n/a' : insightNum(mkt.marketLogLoss, 4)}, frozen LL ${mkt.frozenLogLoss === null || mkt.frozenLogLoss === undefined ? 'n/a' : insightNum(mkt.frozenLogLoss, 4)}, simulated over ROI ${mkt.overSimulatedRoi === null || mkt.overSimulatedRoi === undefined ? 'n/a' : insightPct(mkt.overSimulatedRoi)}. SGM tracked separately: ${insightInt(sgm.count ?? 0)} settled.</p>`;
-      })() : '<p class="note">Performance summary loads automatically with the 3PM report.</p>'}
     </section>
     <section class="card gap">
       <div class="cardhead"><h3>All projected players</h3><span class="dataset-meta">${query ? `${fmtInt(filteredProjections.length)} of ${fmtInt(allProjections.length)} players` : `${fmtInt(allProjections.length)} players`}</span></div>

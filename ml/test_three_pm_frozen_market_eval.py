@@ -47,7 +47,10 @@ class ThreePmFrozenMarketEvalTests(unittest.TestCase):
 
             report = evaluate_frozen_against_market(db_path, season="2026/27")
             self.assertEqual(report["settledQuotes"], 1)
+            self.assertEqual(report["settledStandaloneQuotes"], 0)
+            self.assertEqual(report["settledUnspecifiedQuotes"], 1)
             self.assertEqual(report["settledSgmQuotes"], 1)
+            self.assertEqual(report["unspecified"]["overValueBets"], 0)
             self.assertEqual(report["byProduct"]["sgm"]["overValueBets"], 0)
             self.assertIsNone(report["byProduct"]["sgm"]["overSimulatedRoi"])
             self.assertEqual(report["pendingQuotes"], 1)
