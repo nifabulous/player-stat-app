@@ -465,3 +465,32 @@ test('reconcileTeamMinutes excludes pre-acquisition team games from participatio
   reconcileTeamMinutes(items, {teamId: 't1', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
   assert.equal(items[0].participationProb, 1);
 });
+
+test('JS scoreThreePmPlayer matches Python predict_three_pm on canonical fixture', () => {
+  const {execFileSync} = require('node:child_process');
+  const hist = [
+    {minutes: 22, tpa: 4, tpm: 1},
+    {minutes: 26, tpa: 6, tpm: 2},
+    {minutes: 30, tpa: 7, tpm: 3},
+    {minutes: 34, tpa: 9, tpm: 4},
+    {minutes: 32, tpa: 8, tpm: 2},
+    {minutes: 28, tpa: 6, tpm: 1},
+  ];
+  const js = scoreThreePmPlayer(hist, {
+    leagueTpp: 0.355,
+    leagueTpaPerMin: 0.14,
+    leagueMinutes: 24,
+    oppFactor: 1.06,
+    line: 2.5,
+  });
+  const pyOut = execFileSync('python3', [
+    '-c',
+    `import json, sys; from ml.three_pm_specialist import predict_three_pm; print(json.dumps(predict_three_pm(json.loads(sys.argv[1]), league_tpp=0.355, league_tpa_per_min=0.14, league_minutes=24.0, opp_factor=1.06, line=2.5)))`,
+    JSON.stringify(hist),
+  ], {encoding: 'utf8'});
+  const py = JSON.parse(pyOut);
+  for (const field of ['expectedMinutes', 'projectedTpaPerMin', 'opponentFactor', 'expectedTpa', 'expectedTpp', 'expectedTpm', 'overProbability', 'underProbability', 'pushProbability']) {
+    assert.ok(Math.abs(js[field] - py[field]) < 1e-4, `mismatch on ${field}: js=${js[field]} py=${py[field]}`);
+  }
+  assert.deepEqual(js.reasonCodes, py.reasonCodes);
+});

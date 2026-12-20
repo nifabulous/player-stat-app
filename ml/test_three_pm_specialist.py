@@ -216,6 +216,22 @@ class ThreePmSpecialistTests(unittest.TestCase):
             self.assertTrue(math.isfinite(m["brier"]))
             self.assertGreaterEqual(m["ece"], 0.0)
 
+    def test_p1_ablations_return_all_strategies_and_priors(self) -> None:
+        from ml.three_pm_ablations import evaluate_prior_attempts_grid, evaluate_streak_strategies
+        logs = []
+        for day_i in range(1, 8):
+            day = f"2026-11-0{day_i}"
+            logs.append({
+                "game_id": f"g{day_i}", "game_day": day, "scheduled_at": f"{day}T00:00:00Z",
+                "player_id": "p1", "team_id": "t1", "opp_team_id": "t2",
+                "minutes": 30.0, "tpa": 8.0, "tpm": 3.0 if day_i % 2 else 1.0,
+            })
+        strats = evaluate_streak_strategies(logs, warmup_days=2)
+        self.assertEqual(set(strats.keys()), {"pure", "exclude_hot", "cold_only", "volume_surge"})
+        self.assertGreater(strats["pure"]["playerGames"], 0)
+        grid = evaluate_prior_attempts_grid(logs, warmup_days=2, priors=(100.0, 250.0))
+        self.assertEqual([g["priorAttempts"] for g in grid], [100.0, 250.0])
+
 
 if __name__ == "__main__":
     unittest.main()
