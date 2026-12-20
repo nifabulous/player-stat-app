@@ -182,3 +182,29 @@ test('three-pm specialist tuned defaults match Python parity check', () => {
   assert.ok(pred.expectedMinutes > 26);
   assert.ok(Math.abs(pred.projectedTpaPerMin - 0.2434) < 0.0005);
 });
+
+test('runThreePmSpecialist excludes out shooters and tags healthy teammates with TEAMMATE_3PA_BOOST', () => {
+  const db = openDb(':memory:');
+  try {
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t1', 'Team A');
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t2', 'Team B');
+    db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES (?, 'basketball', ?, '2026-12-01T00:00:00.000Z')`).run('p_out', 'Out Shooter');
+    db.prepare(`INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES (?, 'basketball', ?, '2026-12-01T00:00:00.000Z')`).run('p_ok', 'Healthy Shooter');
+    db.prepare(`INSERT INTO games (id, sport, league, season, home_team_id, away_team_id, scheduled_at, status, selected_source, updated_at) VALUES (?, 'basketball', 'NBA', '2026/27', 't1', 't2', '2026-12-18T00:00:00.000Z', 'final', 'nba-stats', '2026-12-18T03:00:00.000Z')`).run('g_prev');
+    db.prepare(`INSERT INTO games (id, sport, league, season, home_team_id, away_team_id, scheduled_at, status, selected_source, updated_at) VALUES (?, 'basketball', 'NBA', '2026/27', 't1', 't2', '2026-12-20T02:00:00.000Z', 'scheduled', 'nba-stats', '2026-12-19T12:00:00.000Z')`).run('g_next');
+    db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at) VALUES ('g_prev', 'p_out', 't1', 'nba-stats', 1, 32, 18, ?, '2026-12-18T03:00:00.000Z')`).run(JSON.stringify({tpa: 8, tpm: 3}));
+    db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at) VALUES ('g_prev', 'p_ok', 't1', 'nba-stats', 1, 30, 15, ?, '2026-12-18T03:00:00.000Z')`).run(JSON.stringify({tpa: 6, tpm: 2}));
+    db.prepare(`INSERT INTO player_injury_reports (sport, league, season, provider, provider_injury_id, provider_player_id, canonical_player_id, canonical_team_id, player_name, team_name, reported_status, availability_status, short_comment, observed_at, payload_json) VALUES ('basketball', 'NBA', '2026/27', 'espn', 'e1', 'ep1', 'p_out', 't1', 'Out Shooter', 'Team A', 'out', 'out', 'ankle sprain', '2026-12-19T22:00:00.000Z', '{}')`).run();
+
+    const out = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
+    assert.equal(out.status, 'completed');
+    assert.equal(out.result.injuryExcludedCount, 1);
+    assert.equal(out.result.injuryExcluded[0].playerId, 'p_out');
+    assert.equal(out.result.overCandidates.length, 1);
+    assert.equal(out.result.overCandidates[0].playerId, 'p_ok');
+    assert.ok(out.result.overCandidates[0].reasonCodes.includes('TEAMMATE_3PA_BOOST'));
+    assert.deepEqual(out.result.overCandidates[0].beneficiaryOf, ['Out Shooter']);
+  } finally {
+    db.close();
+  }
+});

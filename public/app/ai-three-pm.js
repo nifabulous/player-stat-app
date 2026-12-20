@@ -13,6 +13,7 @@ function renderThreePmSection(){
   const result = report?.result || {};
   const overCandidates = Array.isArray(result.overCandidates) ? result.overCandidates : [];
   const hotWarnings = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
+  const injuryExcluded = Array.isArray(result.injuryExcluded) ? result.injuryExcluded : [];
   const busy = Boolean(req.running);
 
   const signalTags = codes => (Array.isArray(codes) && codes.length)
@@ -47,6 +48,17 @@ function renderThreePmSection(){
       </tr>`).join('')
     : '<tr><td colspan="7" class="empty">No hot-streak regression warnings in the latest run.</td></tr>';
 
+  const injuryRows = injuryExcluded.length
+    ? injuryExcluded.map(item => `<tr>
+        <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
+        <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
+        <td><span class="health-status bad">${esc(item.injuryReport?.reportedStatus || item.injuryStatus || 'out')}</span></td>
+        <td>${insightNum(item.expectedTpa, 2)}</td>
+        <td>${insightNum(item.expectedTpm, 2)}</td>
+        <td class="l">${esc(item.injuryReport?.shortComment || 'n/a')}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="6" class="empty">No players excluded by the injury report in the latest run.</td></tr>';
+
   return `
     <section class="card">
       <div class="cardhead">
@@ -59,6 +71,7 @@ function renderThreePmSection(){
         <div class="tile"><div class="l">Players projected</div><div class="v">${insightInt(result.analyzed ?? 0)}</div></div>
         <div class="tile"><div class="l">Top shooters</div><div class="v">${insightInt(result.overCandidatesCount ?? overCandidates.length)}</div></div>
         <div class="tile"><div class="l">Hot-streak warnings</div><div class="v">${insightInt(result.avoidHotStreaksCount ?? hotWarnings.length)}</div></div>
+        <div class="tile"><div class="l">Injury excluded</div><div class="v">${insightInt(result.injuryExcludedCount ?? injuryExcluded.length)}</div></div>
         <div class="tile"><div class="l">Last run</div><div class="v">${esc(report?.completedAt ? insightTime(report.completedAt) : 'n/a')}</div></div>
       </div>
       <p class="note">Pure odds-free forecast using two-stage Beta-Binomial and Negative Binomial math. Separates 3-point attempt volume from short-term shooting luck. Player team assignments use each player's most recent finalized NBA game before the run cutoff.</p>
@@ -77,6 +90,13 @@ function renderThreePmSection(){
       <div class="tableWrap"><table class="grid-table">
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>L5 3P%</th><th>Shrunk 3P%</th><th>Proj 3PA</th><th>Proj 3PM</th><th>2+</th></tr></thead>
         <tbody>${hotRows}</tbody>
+      </table></div>
+    </section>
+    <section class="card gap">
+      <div class="cardhead"><h3>Excluded by injury report</h3><span class="dataset-meta">${fmtInt(injuryExcluded.length)} players</span></div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Proj 3PA</th><th>Proj 3PM</th><th class="l">Report note</th></tr></thead>
+        <tbody>${injuryRows}</tbody>
       </table></div>
     </section>`;
 }
