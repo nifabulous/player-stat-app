@@ -83,14 +83,15 @@ function matchEventToGame(event, games) {
     && normalizeTeamName(game.awayTeamName) === away) || null;
 }
 
-function pairQuotes(db, game, quotes, capturedAt) {
+function pairQuotes(game, quotes, capturedAt) {
   const grouped = new Map();
   for (const quote of quotes) {
     const teamId = quote.entityType === 'team'
       ? quote.entityKey === 'home' ? game.homeTeamId : quote.entityKey === 'away' ? game.awayTeamId : null
       : null;
     if (quote.entityType === 'team' && !teamId) continue;
-    const key = [quote.market, quote.line, teamId || 'match'].join('|');
+    const key = [quote.market, quote.line, teamId || 'match', quote.sourceMarketId || '', quote.specifier || '',
+      quote.period || '', quote.includesOvertime ? 'ot' : 'regulation'].join('|');
     const current = grouped.get(key) || {
       gameId: game.gameId,
       scope: teamId ? 'team' : 'game',
@@ -151,7 +152,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
         country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
       });
       const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {})});
-      const rows = pairQuotes(db, game, quotes, now);
+      const rows = pairQuotes(game, quotes, now);
       if (!rows.length) { skipped += 1; continue; }
       if (!options.dryRun) {
         written += importMarketLines(db, {

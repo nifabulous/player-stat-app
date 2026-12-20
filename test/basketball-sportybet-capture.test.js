@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {listMarketLines} = require('../server/market-lines');
-const {runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
+const {pairQuotes, runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
 
 function response(body, status = 200) {
   return {ok: status >= 200 && status < 300, status, json: async () => body};
@@ -93,4 +93,21 @@ test('reports no-matches when the feed has no canonical event or usable market',
   assert.equal(result.status, 'no-matches');
   assert.equal(result.written, 0);
   db.close();
+});
+
+test('pairs over and under only within the same SportyBet source market', () => {
+  const game = {gameId: 'euro-game', homeTeamId: 'euro-home', awayTeamId: 'euro-away'};
+  const quote = (selection, sourceMarketId, specifier) => ({
+    market: 'points', period: 'ft', includesOvertime: true, selection, line: 165.5, odds: 1.9,
+    entityType: 'match', entityKey: '', sourceMarketId, specifier, sourceEventId: 'sr:match:bb-1',
+  });
+  const rows = pairQuotes(game, [
+    quote('over', '18', 'total=165.5'),
+    quote('under', '19', 'total=165.5'),
+    quote('under', '18', 'total=165.5'),
+  ], '2026-12-05T10:00:00.000Z');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].overOdds, 1.9);
+  assert.equal(rows[0].underOdds, 1.9);
+  assert.equal(rows[0].metadata.sourceMarketId, '18');
 });
