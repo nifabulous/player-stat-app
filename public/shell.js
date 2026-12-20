@@ -195,27 +195,30 @@
     if (busyCount > 0) main.setAttribute('aria-busy', 'true'); else main.removeAttribute('aria-busy');
   }
 
-  // A sport change shows the new sport's controls at once, but the page content only follows when that
-  // sport's data has rendered. Content stays marked busy until sync() sees the new sport, or after 15 seconds.
+  // A sport change shows the new sport's controls at once, but the page content only follows when that sport's
+  // data has rendered. Content stays marked busy until afterRender() sees the new sport with its dataset
+  // present, or until loading it fails, in which case an explicit notice replaces the busy state.
   let pendingSport = null;
-  let pendingTimer = null;
   function releaseSport() {
     if (!pendingSport) return;
     pendingSport = null;
-    root.clearTimeout(pendingTimer);
     setBusy(false);
   }
-  // Called by renderAll() once the views have been rendered. The hold ends only when the app is on the new
-  // sport and that sport's dataset is present, so rows from the previous sport can no longer be on screen.
   function afterRender() {
     if (pendingSport && state.sport === pendingSport && SOURCE[pendingSport]) releaseSport();
   }
   function awaitSport(sport) {
-    if (state.sport === sport) return;
+    if (state.sport === sport) { releaseSport(); return; }
     releaseSport();
     pendingSport = sport;
     setBusy(true);
-    pendingTimer = root.setTimeout(releaseSport, 15000);
+    ensureSportLoaded(sport).catch(error => {
+      if (pendingSport !== sport) return;
+      releaseSport();
+      showNotice(`Could not load ${SPORT_NAME[sport]} data: ${error.message}. The page still shows ${SPORT_NAME[state.sport]}.`);
+      // Put the pickers back on the sport that is still on screen.
+      void root.PSLCompetitionManager?.load(state.sport);
+    });
   }
 
   /* ---- Wiring ---- */

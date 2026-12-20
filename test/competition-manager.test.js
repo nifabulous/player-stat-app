@@ -104,6 +104,8 @@ test('a sport change holds the page content busy until the app has switched spor
   const shell = fs.readFileSync('public/shell.js', 'utf8');
   assert.match(shell, /pendingSport && state\.sport === pendingSport && SOURCE\[pendingSport\]\) releaseSport\(\)/);
   assert.match(fs.readFileSync('public/app/runtime.js', 'utf8'), /window\.PSLShell\?\.afterRender\(\)/);
+  assert.doesNotMatch(shell, /setTimeout\(releaseSport/, 'the hold never ends on a timer alone');
+  assert.match(shell, /ensureSportLoaded\(sport\)\.catch[\s\S]{0,260}showNotice\(/, 'a failed load ends the hold with an explicit notice');
 });
 
 test('a failed catalog request keeps the cached competitions and reports the error', async () => {
