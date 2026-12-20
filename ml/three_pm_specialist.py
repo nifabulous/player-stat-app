@@ -316,8 +316,8 @@ def _row_available_at(row: dict[str, Any]) -> str:
     return max(base, str(row.get("game_updated_at") or ""), str(row.get("line_updated_at") or ""))
 
 
-def _advance_history(day, pending_logs, pending_idx, ready_buffer, player_hist, team_allowed_tpa, team_allowed_games, seen_team_games):
-    cutoff_ts = f"{day}T00:00:00Z"
+def _advance_history(day, pending_logs, pending_idx, ready_buffer, player_hist, team_allowed_tpa, team_allowed_games, seen_team_games, cutoff_ts=None):
+    cutoff_ts = cutoff_ts or f"{day}T00:00:00Z"
     while pending_idx < len(pending_logs) and _row_available_at(pending_logs[pending_idx]) <= cutoff_ts:
         ready_buffer.append(pending_logs[pending_idx])
         pending_idx += 1
@@ -491,6 +491,7 @@ def evaluate_market_benchmark(
                        ml.line,
                        ml.over_odds,
                        ml.under_odds,
+                       ml.captured_at,
                        pgl.team_id,
                        CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS actual,
                        ROW_NUMBER() OVER (
@@ -514,10 +515,10 @@ def evaluate_market_benchmark(
                   AND json_extract(pgl.counts_json, '$.tpm') IS NOT NULL
             )
             SELECT game_id, day, home_team_id, away_team_id, player_id, team_id,
-                   line, over_odds, under_odds, actual
+                   line, over_odds, under_odds, captured_at, actual
             FROM ranked
             WHERE rn = 1
-            ORDER BY day ASC, game_id ASC, player_id ASC, line ASC
+            ORDER BY captured_at ASC, game_id ASC, player_id ASC, line ASC
             """
         ).fetchall()
     finally:
@@ -547,15 +548,16 @@ def evaluate_market_benchmark(
     pending_idx = 0
     ready_buffer: list[dict[str, Any]] = []
     seen_team_games: set[tuple[str, str]] = set()
-    all_days = sorted(rows_by_day.keys())
     mkt_losses: list[float] = []
     spec_losses: list[float] = []
     scored_days: set[str] = set()
 
-    for day in all_days:
+    for r in threes_rows:
+        day = str(r["day"])
         pending_idx, ready_buffer, d_tpa, d_tpm, d_min, d_games = _advance_history(
             day, pending_logs, pending_idx, ready_buffer, player_hist,
             team_allowed_tpa, team_allowed_games, seen_team_games,
+            cutoff_ts=str(r["captured_at"]),
         )
         league_tpa += d_tpa
         league_tpm += d_tpm
@@ -567,34 +569,33 @@ def evaluate_market_benchmark(
             lg_tpa_per_min = league_tpa / league_min
             lg_team_tpa_pg = league_tpa / league_games
             lg_min_pg = league_min / max(1, sum(len(v) for v in player_hist.values()))
-            for r in rows_by_day[day]:
-                hist = player_hist.get(r["player_id"], [])
-                if not hist:
-                    continue
-                opp_team_id = r["away_team_id"] if r["team_id"] == r["home_team_id"] else r["home_team_id"]
-                opp_factor = opponent_tpa_factor(
-                    team_allowed_tpa.get(opp_team_id, 0.0),
-                    team_allowed_games.get(opp_team_id, 0),
-                    lg_team_tpa_pg,
-                )
-                pred = predict_three_pm(
-                    hist,
-                    league_tpp=lg_tpp,
-                    league_tpa_per_min=lg_tpa_per_min,
-                    league_minutes=lg_min_pg,
-                    opp_factor=opp_factor,
-                    line=float(r["line"]),
-                    prior_attempts=prior_attempts,
-                    prior_minutes=prior_minutes,
-                    phi=phi,
-                )
-                p_mkt_over = devig(float(r["over_odds"]), float(r["under_odds"]), "power")
-                y_over = 1.0 if float(r["actual"]) > float(r["line"]) else 0.0
-                non_push = pred["overProbability"] + pred["underProbability"]
-                p_spec_cond = (pred["overProbability"] / non_push) if non_push > 0.0 else 0.0
-                mkt_losses.append(_log_loss_binary(y_over, p_mkt_over))
-                spec_losses.append(_log_loss_binary(y_over, p_spec_cond))
-                scored_days.add(day)
+            hist = player_hist.get(r["player_id"], [])
+            if not hist:
+                continue
+            opp_team_id = r["away_team_id"] if r["team_id"] == r["home_team_id"] else r["home_team_id"]
+            opp_factor = opponent_tpa_factor(
+                team_allowed_tpa.get(opp_team_id, 0.0),
+                team_allowed_games.get(opp_team_id, 0),
+                lg_team_tpa_pg,
+            )
+            pred = predict_three_pm(
+                hist,
+                league_tpp=lg_tpp,
+                league_tpa_per_min=lg_tpa_per_min,
+                league_minutes=lg_min_pg,
+                opp_factor=opp_factor,
+                line=float(r["line"]),
+                prior_attempts=prior_attempts,
+                prior_minutes=prior_minutes,
+                phi=phi,
+            )
+            p_mkt_over = devig(float(r["over_odds"]), float(r["under_odds"]), "power")
+            y_over = 1.0 if float(r["actual"]) > float(r["line"]) else 0.0
+            non_push = pred["overProbability"] + pred["underProbability"]
+            p_spec_cond = (pred["overProbability"] / non_push) if non_push > 0.0 else 0.0
+            mkt_losses.append(_log_loss_binary(y_over, p_mkt_over))
+            spec_losses.append(_log_loss_binary(y_over, p_spec_cond))
+            scored_days.add(day)
 
     n = len(mkt_losses)
     if n == 0:
