@@ -44,8 +44,6 @@ function reconcileTeamMinutes(teamItems, {
   phi = 0.12,
   negbinProbAtLeast,
 } = {}) {
-  const recentSet = new Set(teamRecentGameIds);
-  const teamRecentCount = recentSet.size;
   const active = [];
   let rawTotal = 0;
   let outCount = 0;
@@ -69,15 +67,21 @@ function reconcileTeamMinutes(teamItems, {
     }
     rawTotal += rawMin;
     let playedRecent = 0;
+    let eligibleRecent = teamRecentGameIds.length;
     const lookupKey = teamId ? `${teamId}:${item.playerId}` : item.playerId;
     const playedIds = playerPlayedGameIds.get(lookupKey);
     const hasPlayerTeamHistory = Boolean(playedIds && playedIds.size > 0);
-    if (playedIds && teamRecentCount > 0) {
-      for (const gid of recentSet) {
-        if (playedIds.has(gid)) playedRecent += 1;
+    if (playedIds && teamRecentGameIds.length > 0) {
+      let firstIdx = -1;
+      for (let i = 0; i < teamRecentGameIds.length; i += 1) {
+        if (playedIds.has(teamRecentGameIds[i])) {
+          if (firstIdx === -1) firstIdx = i;
+          playedRecent += 1;
+        }
       }
+      if (firstIdx > 0) eligibleRecent = teamRecentGameIds.length - firstIdx;
     }
-    const participationProb = computeParticipationProb(playedRecent, teamRecentCount, hasPlayerTeamHistory);
+    const participationProb = computeParticipationProb(playedRecent, eligibleRecent, hasPlayerTeamHistory);
     item.participationProb = participationProb === null ? null : round(participationProb, 3);
     const scoreWeight = participationProb === null ? 0.5 : participationProb;
     active.push({

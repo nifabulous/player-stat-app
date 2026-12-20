@@ -448,3 +448,20 @@ test('reconcileTeamMinutes reaches 240 for a six-player rotation with no history
     assert.ok(p.expectedMinutes <= 42);
   }
 });
+
+test('reconcileTeamMinutes excludes pre-acquisition team games from participation denominator', () => {
+  const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
+  const playerPlayedGameIds = new Map([
+    ['t1:p_new_acq', new Set(['g8', 'g9'])],
+  ]);
+  const items = [{
+    playerId: 'p_new_acq',
+    expectedMinutes: 18,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }];
+  reconcileTeamMinutes(items, {teamId: 't1', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
+  assert.equal(items[0].participationProb, 1);
+});
