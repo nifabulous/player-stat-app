@@ -8,6 +8,7 @@ the JS/Python parity fixture; it never changes production forecasts.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import math
 import sqlite3
@@ -227,6 +228,21 @@ def load_nba_pf_logs(db_path: str | Path) -> list[dict[str, Any]]:
     return [dict(row) for row in rows if _finite(row["pf"]) is not None and _finite(row["minutes"]) is not None]
 
 
+def _timestamp_ms(value: Any) -> float:
+    try:
+        text = str(value or "").replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp() * 1000.0
+    except (TypeError, ValueError, OverflowError):
+        return float("-inf")
+
+
+def _available_at(row: dict[str, Any]) -> float:
+    return max(_timestamp_ms(row.get(key)) for key in ("scheduled_at", "game_updated_at", "line_updated_at"))
+
+
 def evaluate_chronological(logs: list[dict[str, Any]], *, warmup_days: int = 20) -> dict[str, Any]:
     """Evaluate final probabilities by UTC game day with no same-day history."""
     by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -237,13 +253,20 @@ def evaluate_chronological(logs: list[dict[str, Any]], *, warmup_days: int = 20)
     results: list[dict[str, float]] = []
     for index, day in enumerate(days):
         for row in by_day[day]:
-            history = histories[row["player_id"]]
+            cutoff = str(row.get("scheduled_at") or f"{day}T00:00:00Z")
+            cutoff_ms = _timestamp_ms(cutoff)
+            history = [candidate for candidate in histories[row["player_id"]]
+                       if _timestamp_ms(candidate.get("scheduled_at")) < cutoff_ms and _available_at(candidate) <= cutoff_ms]
             if index >= warmup_days and history:
-                prediction = score_pf_player(history)
+                prediction = score_pf_player([{"minutes": candidate["minutes"], "pf": candidate["pf"]} for candidate in history])
                 actual = float(row["pf"])
                 results.append({"gameDay": day, "playerId": row["player_id"], "actual": actual, "expected": prediction["expectedPersonalFouls"], "p1Plus": prediction["probabilities"]["p1Plus"], "p2Plus": prediction["probabilities"]["p2Plus"], "p3Plus": prediction["probabilities"]["p3Plus"], "p4Plus": prediction["probabilities"]["p4Plus"], "p5Plus": prediction["probabilities"]["p5Plus"], "p6Plus": prediction["probabilities"]["p6Plus"]})
         for row in by_day[day]:
-            histories[row["player_id"]].append({"minutes": float(row["minutes"]), "pf": float(row["pf"])})
+            histories[row["player_id"]].append({
+                "minutes": float(row["minutes"]), "pf": float(row["pf"]),
+                "scheduled_at": row.get("scheduled_at"), "game_updated_at": row.get("game_updated_at"),
+                "line_updated_at": row.get("line_updated_at"),
+            })
     if not results:
         return {"warmupDays": warmup_days, "evaluatedDays": 0, "evaluatedPlayerGames": 0, "mae": None, "rmse": None, "thresholds": {}}
     mae = sum(abs(row["expected"] - row["actual"]) for row in results) / len(results)

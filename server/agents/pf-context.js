@@ -93,7 +93,10 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   }
   const teamRecentGameIds = new Map([...teamGames.entries()].map(([teamId, ids]) => [teamId, ids.slice(-RECENT_TEAM_GAME_WINDOW)]));
   const leagueFoulRate = leagueMinutes > 0 ? leagueFouls / leagueMinutes : 3 / 36;
-  const leagueOppFoulsPerGame = leagueGames > 0 ? leagueFouls / leagueGames : 40;
+  // opponentDraw is measured per defending team-game, so the league prior must
+  // use the same denominator rather than both teams' fouls per fixture.
+  const leagueTeamGames = teamGameStats.size;
+  const leagueOppFoulsPerGame = leagueTeamGames > 0 ? leagueFouls / leagueTeamGames : 20;
   const opponentFactorFor = opponentId => {
     const gamesCount = opponentDrawGames.get(opponentId) || 0;
     const total = opponentDraw.get(opponentId) || 0;

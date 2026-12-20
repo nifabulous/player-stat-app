@@ -44,7 +44,9 @@ function applyFinalMinutes(item, minutes) {
     item.expectedMinutes = 0;
     item.rawExpectedPersonalFouls = 0;
     item.expectedPersonalFouls = 0;
+    item.expectedFouls = 0;
     item.probabilities = {p1Plus: 0, p2Plus: 0, p3Plus: 0, p4Plus: 0, p5Plus: 0, p6Plus: 0};
+    for (const key of ['p1Plus', 'p2Plus', 'p3Plus', 'p4Plus', 'p5Plus', 'p6Plus']) item[key] = 0;
     return;
   }
   const scored = scorePfPlayer(item._history, {...item._modelOptions, expectedMinutes: minutes, baseMinutes: item.conditionalMinutes});
