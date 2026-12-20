@@ -142,6 +142,7 @@ function renderAll({syncUrl = true} = {}){
       const threePm = state.aiThreePm || {};
       if (threePm.season !== targetSeason || (!threePm.loading && !threePm.data && !threePm.error)) void loadAiThreePm();
     }
+    if (state.insightsSection === 'pf') { const loadPf = typeof ensurePfModule === 'function' ? ensurePfModule() : Promise.resolve(); void loadPf.then(() => { const stalePf = state.aiPf.season !== targetSeason; if (stalePf || (!state.aiPf.loading && !state.aiPf.data && !state.aiPf.error)) void loadAiPf(); }); }
   }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
