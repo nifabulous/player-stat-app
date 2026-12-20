@@ -346,7 +346,7 @@ function runThreePmSpecialist(db, {
   const scope = {gameId, asOf, horizonHours: hours(horizonHours), mode: 'odds-free'};
   return runAgent(db, {
     agentName: 'three-pm-specialist',
-    agentVersion: '5',
+    agentVersion: '6',
     sport,
     competition,
     season,
@@ -471,7 +471,7 @@ function runThreePmSpecialist(db, {
               gameId: game.gameId,
               playerId: item.playerId,
               sourceType: 'model',
-              sourceName: 'three-pm-specialist-v3',
+              sourceName: 'three-pm-specialist-v6',
               observedAt: asOf,
               payload: item,
             });

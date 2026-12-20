@@ -54,6 +54,8 @@ function reconcileTeamMinutes(teamItems, {
     const isOut = Array.isArray(item.reasonCodes) && item.reasonCodes.includes('INJURY_OUT');
     if (isOut) {
       outCount += 1;
+      item.conditionalMinutes = round(rawMin, 2);
+      item.recentAppearanceRate = 0;
       item.participationProb = 0;
       item.rotationRole = 'out';
       item.expectedMinutes = 0;
@@ -67,28 +69,25 @@ function reconcileTeamMinutes(teamItems, {
     }
     rawTotal += rawMin;
     let playedRecent = 0;
-    let eligibleRecent = teamRecentGameIds.length;
     const lookupKey = teamId ? `${teamId}:${item.playerId}` : item.playerId;
     const playedIds = playerPlayedGameIds.get(lookupKey);
     const hasPlayerTeamHistory = Boolean(playedIds && playedIds.size > 0);
     if (playedIds && teamRecentGameIds.length > 0) {
-      let firstIdx = -1;
-      for (let i = 0; i < teamRecentGameIds.length; i += 1) {
-        if (playedIds.has(teamRecentGameIds[i])) {
-          if (firstIdx === -1) firstIdx = i;
-          playedRecent += 1;
-        }
+      for (const gid of teamRecentGameIds) {
+        if (playedIds.has(gid)) playedRecent += 1;
       }
-      if (firstIdx > 0) eligibleRecent = teamRecentGameIds.length - firstIdx;
     }
-    const participationProb = computeParticipationProb(playedRecent, eligibleRecent, hasPlayerTeamHistory);
-    item.participationProb = participationProb === null ? null : round(participationProb, 3);
-    const scoreWeight = participationProb === null ? 0.5 : participationProb;
+    // Always use the full recent team-game window until confirmed roster-membership dates exist.
+    const recentAppearanceRate = computeParticipationProb(playedRecent, teamRecentGameIds.length, hasPlayerTeamHistory);
+    item.conditionalMinutes = round(rawMin, 2);
+    item.recentAppearanceRate = recentAppearanceRate === null ? null : round(recentAppearanceRate, 3);
+    item.participationProb = item.recentAppearanceRate;
+    const scoreWeight = recentAppearanceRate === null ? 0.5 : recentAppearanceRate;
     active.push({
       item,
       rawMin,
-      participationProb,
-      hasTeamHistory: participationProb !== null,
+      participationProb: recentAppearanceRate,
+      hasTeamHistory: recentAppearanceRate !== null,
       sortScore: rawMin * (0.4 + 0.6 * scoreWeight),
     });
   }
@@ -171,6 +170,18 @@ function reconcileTeamMinutes(teamItems, {
       const hasLow = item.reasonCodes.includes('LOW_VOLUME');
       if (expTpa < 2 && !hasLow) item.reasonCodes.push('LOW_VOLUME');
       else if (expTpa >= 2 && hasLow) item.reasonCodes = item.reasonCodes.filter(c => c !== 'LOW_VOLUME');
+
+      // Re-evaluate cold-streak eligibility against reconciled expectedTpa.
+      const hasCold = item.reasonCodes.includes('BUY_LOW_COLD_STREAK');
+      const l5Tpp = item.l5Tpp;
+      const expTpp = Number(item.expectedTpp);
+      const qualifiesCold = l5Tpp !== null && Number.isFinite(l5Tpp) && Number.isFinite(expTpp)
+        && l5Tpp <= expTpp - 0.10 && expTpa >= 3.5;
+      if (hasCold && !qualifiesCold) {
+        item.reasonCodes = item.reasonCodes.filter(c => c !== 'BUY_LOW_COLD_STREAK');
+      } else if (!hasCold && qualifiesCold) {
+        item.reasonCodes.push('BUY_LOW_COLD_STREAK');
+      }
     }
   }
 
