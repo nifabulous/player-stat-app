@@ -32,7 +32,7 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
            pgl.minutes, pgl.started, pgl.counts_json AS countsJson,
            CASE WHEN pgl.personal_fouls_imported_at <= ? THEN pgl.personal_fouls_imported_at END AS pfImportedAt,
            CASE WHEN pgl.personal_fouls_observed_at <= ? THEN pgl.personal_fouls_observed_at END AS pfObservedAt,
-           CASE WHEN pgl.personal_fouls_imported_at > ? THEN 1 ELSE 0 END AS pfFuture,
+           CASE WHEN pgl.personal_fouls_imported_at > ? OR pgl.personal_fouls_observed_at > ? THEN 1 ELSE 0 END AS pfFuture,
            pfo.player_id AS observedPlayerId, pfo.personalFouls AS observedPersonalFouls
     FROM player_game_lines pgl JOIN games g ON g.id = pgl.game_id
     LEFT JOIN (
@@ -48,7 +48,7 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
       AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
     ORDER BY g.scheduled_at ASC, g.id ASC
-  `).all(asOf, asOf, asOf, asOf, asOf, season, asOf, asOf, asOf);
+  `).all(asOf, asOf, asOf, asOf, asOf, asOf, season, asOf, asOf, asOf);
 }
 
 function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(), horizonHours = 24, gameId = null} = {}) {
