@@ -476,3 +476,38 @@ test('JS scoreThreePmPlayer matches Python predict_three_pm on shared parity fix
   }
   assert.deepEqual(js.reasonCodes, fixture.expected.reasonCodes);
 });
+
+test('measureTeammateAbsenceImpact shrinks small samples and caps adjustments', () => {
+  const {measureTeammateAbsenceImpact} = require('../server/agents/three-pm-teammate');
+  const teamGameStats = new Map();
+  // 4 games WITH absent star: healthy player takes 4 3PA in 26 min
+  for (let i = 0; i < 4; i += 1) {
+    teamGameStats.set(`t1:gw${i}`, new Map([
+      ['p_ok', {minutes: 26, tpa: 4}],
+      ['p_star', {minutes: 34, tpa: 8}],
+    ]));
+  }
+  // Only 1 game WITHOUT star -> insufficient sample, multiplier must stay 1.0
+  teamGameStats.set('t1:gwo0', new Map([['p_ok', {minutes: 34, tpa: 10}]]));
+  const tooSmall = measureTeammateAbsenceImpact({
+    playerId: 'p_ok', absentPlayerId: 'p_star', absentPlayerName: 'Star', teamId: 't1', teamGameStats,
+  });
+  assert.equal(tooSmall.measured, false);
+  assert.equal(tooSmall.appliedMultiplier, 1);
+  assert.equal(tooSmall.gamesWith, 4);
+  assert.equal(tooSmall.gamesWithout, 1);
+
+  // Add 3 more games WITHOUT star (4 total) -> measured lift, shrunk & capped
+  for (let i = 1; i < 4; i += 1) {
+    teamGameStats.set(`t1:gwo${i}`, new Map([['p_ok', {minutes: 34, tpa: 10}]]));
+  }
+  const measured = measureTeammateAbsenceImpact({
+    playerId: 'p_ok', absentPlayerId: 'p_star', absentPlayerName: 'Star', teamId: 't1', teamGameStats,
+  });
+  assert.equal(measured.measured, true);
+  assert.equal(measured.gamesWith, 4);
+  assert.equal(measured.gamesWithout, 4);
+  assert.equal(measured.tpaWith, 4);
+  assert.equal(measured.tpaWithout, 10);
+  assert.ok(measured.appliedMultiplier > 1 && measured.appliedMultiplier <= 1.15);
+});
