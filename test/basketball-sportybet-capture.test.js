@@ -137,3 +137,14 @@ test('matches SportyBet sponsor and city variants to canonical EuroLeague teams'
   assert.equal(first?.gameId, 'variant-game');
   assert.equal(second?.gameId, 'variant-game-2');
 });
+
+test('rejects ambiguous single-token team matches', () => {
+  const games = [
+    {gameId: 'maccabi-tel-aviv', scheduledAt: '2026-12-22T19:00:00.000Z', homeTeamName: 'Maccabi Tel Aviv', awayTeamName: 'Paris Basketball'},
+    {gameId: 'maccabi-ramat-gan', scheduledAt: '2026-12-22T19:00:00.000Z', homeTeamName: 'Maccabi Ramat Gan', awayTeamName: 'Paris Basketball'},
+  ];
+  assert.equal(matchEventToGame({
+    estimateStartTime: Date.parse('2026-12-22T19:00:00.000Z'),
+    homeTeamName: 'Maccabi', awayTeamName: 'Paris Basketball',
+  }, games), null);
+});

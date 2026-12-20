@@ -97,9 +97,10 @@ function matchEventToGame(event, games) {
   if (!Number.isFinite(startMs)) return null;
   const home = normalizeTeamName(event.homeTeamName);
   const away = normalizeTeamName(event.awayTeamName);
-  return games.find(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
+  const candidates = games.filter(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
     && teamNamesMatch(game.homeTeamName, home)
-    && teamNamesMatch(game.awayTeamName, away)) || null;
+    && teamNamesMatch(game.awayTeamName, away));
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function pairQuotes(game, quotes, capturedAt) {
