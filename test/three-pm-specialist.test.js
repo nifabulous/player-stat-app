@@ -16,6 +16,7 @@ const {
   scoreThreePmPlayer,
   shrinkThreePointPct,
 } = require('../server/agents/three-pm-specialist');
+const {reconcileTeamMinutes} = require('../server/agents/three-pm-minutes');
 
 test('three-pm specialist negbin converges to poisson when phi is 0', () => {
   for (const mean of [0.6, 1.8, 3.2]) {
@@ -289,4 +290,178 @@ test('three-pm API returns exact runId on POST and supports GET ?runId=', async 
   } finally {
     db.close();
   }
+});
+
+test('reconcileTeamMinutes enforces 240-minute budget with starter/bench role differentiation', () => {
+  const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
+  const playerPlayedGameIds = new Map();
+  const makePlayer = (id, rawMin, gamesPlayed, extra = {}) => {
+    playerPlayedGameIds.set(id, new Set(recentGames.slice(0, gamesPlayed)));
+    return {
+      playerId: id,
+      expectedMinutes: rawMin,
+      projectedTpaPerMin: 0.2,
+      opponentFactor: 1.0,
+      expectedTpp: 0.36,
+      reasonCodes: [],
+      ...extra,
+    };
+  };
+
+  const teamItems = [
+    ...Array.from({length: 5}, (_, i) => makePlayer(`s${i}`, 34, 10)),
+    ...Array.from({length: 5}, (_, i) => makePlayer(`r${i}`, 20, 8)),
+    ...Array.from({length: 4}, (_, i) => makePlayer(`b${i}`, 12, 3)),
+    makePlayer('out0', 30, 10, {reasonCodes: ['INJURY_OUT']}),
+  ];
+
+  const summary = reconcileTeamMinutes(teamItems, {
+    teamRecentGameIds: recentGames,
+    playerPlayedGameIds,
+    phi: 0.12,
+    negbinProbAtLeast,
+  });
+
+  assert.equal(summary.outCount, 1);
+  assert.ok(summary.rawTotal > 300);
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `expected ~240, got ${summary.reconciledTotal}`);
+
+  const outPlayer = teamItems.find(p => p.playerId === 'out0');
+  assert.equal(outPlayer.rotationRole, 'out');
+  assert.equal(outPlayer.expectedMinutes, 0);
+  assert.equal(outPlayer.rawExpectedMinutes, 30);
+  assert.equal(outPlayer.expectedTpa, 0);
+  assert.equal(outPlayer.expectedTpm, 0);
+
+  const starter = teamItems.find(p => p.playerId === 's0');
+  const bench = teamItems.find(p => p.playerId === 'b0');
+  assert.equal(starter.rotationRole, 'starter');
+  assert.equal(bench.rotationRole, 'bench');
+  const starterRetention = starter.expectedMinutes / starter.rawExpectedMinutes;
+  const benchRetention = bench.expectedMinutes / bench.rawExpectedMinutes;
+  assert.ok(starterRetention > benchRetention + 0.3, `starter (${starterRetention}) should retain far more than bench (${benchRetention})`);
+  assert.ok(Math.abs(starter.expectedTpa - starter.expectedMinutes * 0.2) < 0.01);
+  assert.ok(starter.p1Plus > starter.p2Plus && starter.p2Plus > starter.p3Plus);
+});
+
+test('reconcileTeamMinutes does not inflate small test rosters to 240 minutes', () => {
+  const teamItems = [
+    {playerId: 'p1', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+    {playerId: 'p2', expectedMinutes: 25, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+  ];
+  const summary = reconcileTeamMinutes(teamItems, {negbinProbAtLeast});
+  assert.ok(summary.reconciledTotal <= 84);
+  for (const p of teamItems) {
+    assert.ok(p.expectedMinutes <= 42);
+  }
+});
+
+test('reconcileTeamMinutes discounts high-minute players with zero recent appearances', () => {
+  const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
+  const playerPlayedGameIds = new Map();
+  const makePlayer = (id, rawMin, gamesPlayed) => {
+    playerPlayedGameIds.set(id, new Set(recentGames.slice(0, gamesPlayed)));
+    return {
+      playerId: id,
+      expectedMinutes: rawMin,
+      projectedTpaPerMin: 0.2,
+      opponentFactor: 1.0,
+      expectedTpp: 0.36,
+      reasonCodes: [],
+    };
+  };
+
+  const teamItems = [
+    makePlayer('absent_star', 36, 0),
+    ...Array.from({length: 5}, (_, i) => makePlayer(`s${i}`, 32, 10)),
+    ...Array.from({length: 5}, (_, i) => makePlayer(`r${i}`, 20, 8)),
+  ];
+  playerPlayedGameIds.set('absent_star', new Set(['g_old']));
+
+  reconcileTeamMinutes(teamItems, {
+    teamRecentGameIds: recentGames,
+    playerPlayedGameIds,
+    phi: 0.12,
+    negbinProbAtLeast,
+  });
+
+  const absent = teamItems.find(p => p.playerId === 'absent_star');
+  assert.equal(absent.rotationRole, 'starter');
+  assert.equal(absent.participationProb, 0);
+  assert.ok(absent.expectedMinutes >= 30, `returning starter should keep role minutes, got ${absent.expectedMinutes}`);
+});
+
+test('reconcileTeamMinutes isolates appearances by teamId and distinguishes missing history from zero appearances', () => {
+  const recentGames = ['g1', 'g2', 'g3', 'g4'];
+  const playerPlayedGameIds = new Map([
+    ['t_opp:p_traded', new Set(['g1', 'g2', 'g3', 'g4'])],
+    ['t_home:p_home', new Set(['g1', 'g2', 'g3', 'g4'])],
+    ['t_home:p_returning', new Set(['g1', 'g2'])],
+  ]);
+  const teamItems = [
+    {playerId: 'p_traded', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+    {playerId: 'p_home', expectedMinutes: 28, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+    {playerId: 'p_returning', expectedMinutes: 34, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+  ];
+  reconcileTeamMinutes(teamItems, {teamId: 't_home', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
+  const traded = teamItems.find(p => p.playerId === 'p_traded');
+  assert.equal(traded.participationProb, null);
+  assert.ok(traded.expectedMinutes > 0, 'unobserved player on new team should not be zeroed out');
+
+  const returning = teamItems.find(p => p.playerId === 'p_returning');
+  assert.equal(returning.rotationRole, 'starter');
+  assert.ok(returning.expectedMinutes >= 30, `returning starter should not be halved, got ${returning.expectedMinutes}`);
+
+  const noHistory = [{playerId: 'p_new', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []}];
+  reconcileTeamMinutes(noHistory, {teamId: 't_new', teamRecentGameIds: [], playerPlayedGameIds: new Map(), negbinProbAtLeast});
+  assert.equal(noHistory[0].participationProb, null);
+});
+
+test('reconcileTeamMinutes allows a five-player rotation to reach 240 regulation minutes', () => {
+  const five = Array.from({length: 5}, (_, i) => ({
+    playerId: `p${i}`,
+    expectedMinutes: 36,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }));
+  const summary = reconcileTeamMinutes(five, {teamId: 't_short', negbinProbAtLeast});
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `expected 240, got ${summary.reconciledTotal}`);
+  for (const p of five) {
+    assert.ok(p.expectedMinutes <= 48 && p.expectedMinutes >= 47.9);
+  }
+});
+
+test('reconcileTeamMinutes reaches 240 for a six-player rotation with no history', () => {
+  const six = Array.from({length: 6}, (_, i) => ({
+    playerId: `p${i}`,
+    expectedMinutes: 30,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }));
+  const summary = reconcileTeamMinutes(six, {teamId: 't_six', negbinProbAtLeast});
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `expected 240, got ${summary.reconciledTotal}`);
+  for (const p of six) {
+    assert.ok(p.expectedMinutes <= 42);
+  }
+});
+
+test('reconcileTeamMinutes excludes pre-acquisition team games from participation denominator', () => {
+  const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
+  const playerPlayedGameIds = new Map([
+    ['t1:p_new_acq', new Set(['g8', 'g9'])],
+  ]);
+  const items = [{
+    playerId: 'p_new_acq',
+    expectedMinutes: 18,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }];
+  reconcileTeamMinutes(items, {teamId: 't1', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
+  assert.equal(items[0].participationProb, 1);
 });

@@ -228,6 +228,8 @@ function loadPriorContext(db, {season, asOf}) {
   `).all(season, asOf, asOf, asOf);
 
   const playerHistory = new Map();
+  const playerPlayedGameIds = new Map();
+  const teamGameChrono = new Map();
   const teamAllowedTpa = new Map();
   const teamAllowedGames = new Map();
   const teamGameAccum = new Map();
@@ -242,12 +244,25 @@ function loadPriorContext(db, {season, asOf}) {
     if (!(Number.isFinite(minutes) && minutes > 0 && Number.isFinite(tpa) && tpa >= 0 && Number.isFinite(tpm) && tpm >= 0)) continue;
     if (!playerHistory.has(row.playerId)) playerHistory.set(row.playerId, []);
     playerHistory.get(row.playerId).push({minutes, tpa, tpm});
+    const playerTeamKey = `${row.teamId}:${row.playerId}`;
+    if (!playerPlayedGameIds.has(playerTeamKey)) playerPlayedGameIds.set(playerTeamKey, new Set());
+    playerPlayedGameIds.get(playerTeamKey).add(row.gameId);
+    if (!teamGameChrono.has(row.teamId)) teamGameChrono.set(row.teamId, []);
+    const teamGames = teamGameChrono.get(row.teamId);
+    if (teamGames[teamGames.length - 1] !== row.gameId && !teamGames.includes(row.gameId)) {
+      teamGames.push(row.gameId);
+    }
     leagueTpa += tpa;
     leagueTpm += tpm;
     leagueMin += minutes;
     const oppTeamId = row.teamId === row.homeTeamId ? row.awayTeamId : row.homeTeamId;
     const key = `${row.gameId}:${oppTeamId}`;
     teamGameAccum.set(key, {oppTeamId, tpa: (teamGameAccum.get(key)?.tpa || 0) + tpa});
+  }
+
+  const teamRecentGameIds = new Map();
+  for (const [tid, gids] of teamGameChrono.entries()) {
+    teamRecentGameIds.set(tid, gids.slice(-RECENT_TEAM_GAME_WINDOW));
   }
 
   for (const {oppTeamId, tpa} of teamGameAccum.values()) {
@@ -258,6 +273,8 @@ function loadPriorContext(db, {season, asOf}) {
   const leagueGames = teamGameAccum.size;
   return {
     playerHistory,
+    playerPlayedGameIds,
+    teamRecentGameIds,
     teamAllowedTpa,
     teamAllowedGames,
     leagueTpp: leagueTpa > 0 ? leagueTpm / leagueTpa : 0.355,
@@ -288,6 +305,7 @@ function loadUpcomingGames(db, {season, gameId, asOf, horizonHours}) {
 }
 
 const {loadGameInjuryResolver} = require('./three-pm-injury');
+const {RECENT_TEAM_GAME_WINDOW, reconcileTeamMinutes} = require('./three-pm-minutes');
 
 function loadLatestRosterByTeam(db, {season, asOf}) {
   const rows = db.prepare(`
@@ -322,7 +340,7 @@ function runThreePmSpecialist(db, {
   const scope = {gameId, asOf, horizonHours: hours(horizonHours), mode: 'odds-free'};
   return runAgent(db, {
     agentName: 'three-pm-specialist',
-    agentVersion: '4',
+    agentVersion: '5',
     sport,
     competition,
     season,
@@ -353,6 +371,7 @@ function runThreePmSpecialist(db, {
       const rosterByTeam = loadLatestRosterByTeam(db, {season, asOf});
       const injuryFor = loadGameInjuryResolver(db, {season, asOf, gameIds: games.map(g => g.gameId)});
       const projections = [];
+      const teamMinutesSummary = [];
       const evidenceItems = [];
       const findings = [];
 
@@ -428,7 +447,22 @@ function runThreePmSpecialist(db, {
               reasonCodes,
             };
             teamItems.push(item);
-            if (isOut && item.expectedTpa >= 3.0) outShooters.push(item.playerName);
+          }
+
+          const teamSummary = reconcileTeamMinutes(teamItems, {
+            teamId: side.teamId,
+            teamRecentGameIds: ctx.teamRecentGameIds.get(side.teamId) || [],
+            playerPlayedGameIds: ctx.playerPlayedGameIds,
+            phi: DEFAULT_OVERDISPERSION_PHI,
+            negbinProbAtLeast,
+          });
+          teamMinutesSummary.push({gameId: game.gameId, matchup, teamName: side.teamName, ...teamSummary});
+
+          for (const item of teamItems) {
+            const rawTpa = item.rawExpectedMinutes * (item.projectedTpaPerMin || 0) * (item.opponentFactor || 1);
+            if (item.reasonCodes.includes('INJURY_OUT') && rawTpa >= 3.0) {
+              outShooters.push(item.playerName);
+            }
           }
 
           for (const item of teamItems) {
@@ -445,7 +479,8 @@ function runThreePmSpecialist(db, {
               observedAt: asOf,
               payload: item,
             });
-            if (item.reasonCodes.includes('INJURY_OUT') && item.expectedTpa >= 3.0) {
+            const rawTpa = item.rawExpectedMinutes * (item.projectedTpaPerMin || 0) * (item.opponentFactor || 1);
+            if (item.reasonCodes.includes('INJURY_OUT') && rawTpa >= 3.0) {
               findings.push({
                 gameId: game.gameId,
                 playerId: item.playerId,
@@ -505,6 +540,7 @@ function runThreePmSpecialist(db, {
         overCandidates,
         avoidHotStreaks,
         injuryExcluded,
+        teamMinutesSummary,
         projections,
       };
     },
