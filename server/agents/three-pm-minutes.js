@@ -21,17 +21,19 @@ function round(value, digits = 2) {
 }
 
 function computeParticipationProb(recentPlayedCount, teamRecentCount) {
-  if (!teamRecentCount || teamRecentCount <= 0) return 0.75;
-  return clamp((recentPlayedCount + 0.5) / (teamRecentCount + 1.0), 0.05, 0.99);
+  if (!teamRecentCount || teamRecentCount <= 0) return null;
+  return clamp(recentPlayedCount / teamRecentCount, 0, 1);
 }
 
 function weightForRole(role, participationProb) {
-  if (role === 'starter') return clamp(participationProb, 0.05, 1.0);
-  if (role === 'rotation') return clamp(0.25 + 0.75 * participationProb, 0.05, 1.0);
-  return clamp(participationProb * 0.6, 0.05, 0.65);
+  const p = participationProb === null ? 0.5 : participationProb;
+  if (role === 'starter') return clamp(p, 0, 1);
+  if (role === 'rotation') return clamp(0.25 + 0.75 * p, 0, 1);
+  return clamp(p * 0.6, 0, 0.65);
 }
 
 function reconcileTeamMinutes(teamItems, {
+  teamId = null,
   targetMinutes = REGULATION_TEAM_MINUTES,
   maxPlayerMinutes = MAX_PLAYER_MINUTES,
   teamRecentGameIds = [],
@@ -64,19 +66,22 @@ function reconcileTeamMinutes(teamItems, {
     }
     rawTotal += rawMin;
     let playedRecent = 0;
-    const playedIds = playerPlayedGameIds.get(item.playerId);
+    const lookupKey = teamId ? `${teamId}:${item.playerId}` : item.playerId;
+    const playedIds = playerPlayedGameIds.get(lookupKey);
     if (playedIds && teamRecentCount > 0) {
       for (const gid of recentSet) {
         if (playedIds.has(gid)) playedRecent += 1;
       }
     }
     const participationProb = computeParticipationProb(playedRecent, teamRecentCount);
-    item.participationProb = round(participationProb, 3);
+    item.participationProb = participationProb === null ? null : round(participationProb, 3);
+    const scoreWeight = participationProb === null ? 0.5 : participationProb;
     active.push({
       item,
       rawMin,
       participationProb,
-      sortScore: rawMin * (0.4 + 0.6 * participationProb),
+      hasTeamHistory: participationProb !== null,
+      sortScore: rawMin * (0.4 + 0.6 * scoreWeight),
     });
   }
 
@@ -85,10 +90,10 @@ function reconcileTeamMinutes(teamItems, {
   let rotationAssigned = 0;
   const working = active.map(entry => {
     let role = 'bench';
-    if (startersAssigned < 5 && entry.participationProb >= 0.5) {
+    if (entry.hasTeamHistory && startersAssigned < 5 && entry.participationProb >= 0.5) {
       role = 'starter';
       startersAssigned += 1;
-    } else if (rotationAssigned < 5 && entry.participationProb >= 0.25) {
+    } else if (entry.hasTeamHistory && rotationAssigned < 5 && entry.participationProb >= 0.25) {
       role = 'rotation';
       rotationAssigned += 1;
     }

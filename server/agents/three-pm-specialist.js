@@ -244,8 +244,9 @@ function loadPriorContext(db, {season, asOf}) {
     if (!(Number.isFinite(minutes) && minutes > 0 && Number.isFinite(tpa) && tpa >= 0 && Number.isFinite(tpm) && tpm >= 0)) continue;
     if (!playerHistory.has(row.playerId)) playerHistory.set(row.playerId, []);
     playerHistory.get(row.playerId).push({minutes, tpa, tpm});
-    if (!playerPlayedGameIds.has(row.playerId)) playerPlayedGameIds.set(row.playerId, new Set());
-    playerPlayedGameIds.get(row.playerId).add(row.gameId);
+    const playerTeamKey = `${row.teamId}:${row.playerId}`;
+    if (!playerPlayedGameIds.has(playerTeamKey)) playerPlayedGameIds.set(playerTeamKey, new Set());
+    playerPlayedGameIds.get(playerTeamKey).add(row.gameId);
     if (!teamGameChrono.has(row.teamId)) teamGameChrono.set(row.teamId, []);
     const teamGames = teamGameChrono.get(row.teamId);
     if (teamGames[teamGames.length - 1] !== row.gameId && !teamGames.includes(row.gameId)) {
@@ -449,6 +450,7 @@ function runThreePmSpecialist(db, {
           }
 
           const teamSummary = reconcileTeamMinutes(teamItems, {
+            teamId: side.teamId,
             teamRecentGameIds: ctx.teamRecentGameIds.get(side.teamId) || [],
             playerPlayedGameIds: ctx.playerPlayedGameIds,
             phi: DEFAULT_OVERDISPERSION_PHI,

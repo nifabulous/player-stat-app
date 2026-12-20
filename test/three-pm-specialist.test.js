@@ -386,6 +386,27 @@ test('reconcileTeamMinutes discounts high-minute players with zero recent appear
 
   const absent = teamItems.find(p => p.playerId === 'absent_star');
   assert.notEqual(absent.rotationRole, 'starter');
-  assert.ok(absent.participationProb <= 0.05);
-  assert.ok(absent.expectedMinutes < 10, `expected absent star < 10 min, got ${absent.expectedMinutes}`);
+  assert.equal(absent.participationProb, 0);
+  assert.equal(absent.expectedMinutes, 0);
+});
+
+test('reconcileTeamMinutes isolates appearances by teamId and does not assign starter when team history is missing', () => {
+  const recentGames = ['g1', 'g2', 'g3', 'g4'];
+  const playerPlayedGameIds = new Map([
+    ['t_opp:p_traded', new Set(['g1', 'g2', 'g3', 'g4'])],
+    ['t_home:p_home', new Set(['g1', 'g2', 'g3', 'g4'])],
+  ]);
+  const teamItems = [
+    {playerId: 'p_traded', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+    {playerId: 'p_home', expectedMinutes: 28, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+  ];
+  reconcileTeamMinutes(teamItems, {teamId: 't_home', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
+  const traded = teamItems.find(p => p.playerId === 'p_traded');
+  assert.equal(traded.participationProb, 0);
+  assert.equal(traded.rotationRole, 'bench');
+
+  const noHistory = [{playerId: 'p_new', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []}];
+  reconcileTeamMinutes(noHistory, {teamId: 't_new', teamRecentGameIds: [], playerPlayedGameIds: new Map(), negbinProbAtLeast});
+  assert.equal(noHistory[0].participationProb, null);
+  assert.notEqual(noHistory[0].rotationRole, 'starter');
 });
