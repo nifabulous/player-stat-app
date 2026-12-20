@@ -60,7 +60,12 @@ function openDb(file, {migrate = true, now = () => new Date().toISOString()} = {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA recursive_triggers = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  if (file !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA wal_autocheckpoint = 1000;');
+    db.exec('PRAGMA cache_size = -64000;');
+  }
+  db.exec('PRAGMA temp_store = MEMORY;');
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec(SCHEMA);
   // The app.db file may predate provider-reported points. Keep the migration
