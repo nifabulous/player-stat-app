@@ -449,21 +449,26 @@ test('reconcileTeamMinutes reaches 240 for a six-player rotation with no history
   }
 });
 
-test('reconcileTeamMinutes excludes pre-acquisition team games from participation denominator', () => {
+test('reconcileTeamMinutes uses full recent-game window and drops stale BUY_LOW_COLD_STREAK after reconciliation', () => {
   const recentGames = Array.from({length: 10}, (_, i) => `g${i}`);
   const playerPlayedGameIds = new Map([
-    ['t1:p_new_acq', new Set(['g8', 'g9'])],
+    ['t1:p_two_of_ten', new Set(['g8', 'g9'])],
   ]);
   const items = [{
-    playerId: 'p_new_acq',
+    playerId: 'p_two_of_ten',
     expectedMinutes: 18,
-    projectedTpaPerMin: 0.2,
+    projectedTpaPerMin: 0.15,
     opponentFactor: 1,
     expectedTpp: 0.36,
-    reasonCodes: [],
+    l5Tpp: 0.18,
+    reasonCodes: ['BUY_LOW_COLD_STREAK'],
   }];
   reconcileTeamMinutes(items, {teamId: 't1', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
-  assert.equal(items[0].participationProb, 1);
+  assert.equal(items[0].recentAppearanceRate, 0.2);
+  assert.equal(items[0].participationProb, 0.2);
+  assert.equal(items[0].conditionalMinutes, 18);
+  assert.ok(items[0].expectedTpa < 3.5);
+  assert.ok(!items[0].reasonCodes.includes('BUY_LOW_COLD_STREAK'), 'stale BUY_LOW_COLD_STREAK should be removed when reconciled expectedTpa < 3.5');
 });
 
 test('JS scoreThreePmPlayer matches Python predict_three_pm on shared parity fixture', () => {
