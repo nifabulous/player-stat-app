@@ -92,6 +92,10 @@
   // Called from renderAll(). It may change state.view when the current location is not available
   // (for example a specialist link under EuroLeague), so it must run before views are shown.
   function sync() {
+    // The competition and season pickers follow the app's sport, so they change in the same render as the
+    // sport buttons and the content. They never show one sport's competitions under another sport's data.
+    const manager = root.PSLCompetitionManager;
+    if (manager && manager.state.sport && manager.state.sport !== state.sport) void manager.load(state.sport);
     const caps = currentCaps();
     let active = Nav.resolve(locationOf(), caps);
     if (!active.available) {
@@ -195,32 +199,6 @@
     if (busyCount > 0) main.setAttribute('aria-busy', 'true'); else main.removeAttribute('aria-busy');
   }
 
-  // A sport change shows the new sport's controls at once, but the page content only follows when that sport's
-  // data has rendered. Content stays marked busy until afterRender() sees the new sport with its dataset
-  // present, or until loading it fails, in which case an explicit notice replaces the busy state.
-  let pendingSport = null;
-  function releaseSport() {
-    if (!pendingSport) return;
-    pendingSport = null;
-    setBusy(false);
-  }
-  function afterRender() {
-    if (pendingSport && state.sport === pendingSport && SOURCE[pendingSport]) releaseSport();
-  }
-  function awaitSport(sport) {
-    if (state.sport === sport) { releaseSport(); return; }
-    releaseSport();
-    pendingSport = sport;
-    setBusy(true);
-    ensureSportLoaded(sport).catch(error => {
-      if (pendingSport !== sport) return;
-      releaseSport();
-      showNotice(`Could not load ${SPORT_NAME[sport]} data: ${error.message}. The page still shows ${SPORT_NAME[state.sport]}.`);
-      // Put the pickers back on the sport that is still on screen.
-      void root.PSLCompetitionManager?.load(state.sport);
-    });
-  }
-
   /* ---- Wiring ---- */
 
   doc.addEventListener('click', event => {
@@ -259,5 +237,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy, awaitSport, afterRender};
+  root.PSLShell = {sync, go, setBusy};
 })(window);

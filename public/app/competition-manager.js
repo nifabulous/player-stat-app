@@ -87,8 +87,6 @@
     const requestToken = ++state.catalogRequestToken;
     const selectionAtStart = state.selectionCount;
     let touched = false;
-    // Content stays marked busy until the app itself has switched to the new sport.
-    if (previousSport && previousSport !== sport) root.PSLShell?.awaitSport(sport);
     state.sport = sport;
     state.loading = true;
     state.error = null;
@@ -139,7 +137,7 @@
       state.season = event.target.value || null;
       void syncUrl();
     });
-    root.document.querySelectorAll('[data-sport]').forEach(button => button.addEventListener('click', () => void load(button.dataset.sport)));
+    // The shell calls load() when the app's sport changes, so the pickers switch with the content.
   }
 
   const api = {load, render, state};

@@ -93,19 +93,11 @@ test('a cached catalog is selectable while it revalidates and a choice made mean
   assert.equal(manager.state.competition, 'basketball:euroleague', 'the response does not overwrite the choice');
 });
 
-test('a sport change holds the page content busy until the app has switched sport', async () => {
-  const {gates, fetchImpl} = sportGates();
-  const {manager, awaited} = managerHarness({fetchImpl});
-  gates.football({ok: true, json: async () => ({competitions: FOOTBALL_CATALOG})});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(awaited, [], 'the first load has no previous sport to leave');
-  void manager.load('basketball');
-  assert.deepEqual(awaited, ['basketball']);
+test('the pickers follow the app sport: the shell loads the catalog when the sport changes, not at click time', () => {
   const shell = fs.readFileSync('public/shell.js', 'utf8');
-  assert.match(shell, /pendingSport && state\.sport === pendingSport && SOURCE\[pendingSport\]\) releaseSport\(\)/);
-  assert.match(fs.readFileSync('public/app/runtime.js', 'utf8'), /window\.PSLShell\?\.afterRender\(\)/);
-  assert.doesNotMatch(shell, /setTimeout\(releaseSport/, 'the hold never ends on a timer alone');
-  assert.match(shell, /ensureSportLoaded\(sport\)\.catch[\s\S]{0,260}showNotice\(/, 'a failed load ends the hold with an explicit notice');
+  const manager = fs.readFileSync('public/app/competition-manager.js', 'utf8');
+  assert.match(shell, /manager\.state\.sport !== state\.sport\) void manager\.load\(state\.sport\)/);
+  assert.doesNotMatch(manager, /querySelectorAll\('\[data-sport\]'\)/, 'clicking a sport button must not switch the pickers before the content');
 });
 
 test('a failed catalog request keeps the cached competitions and reports the error', async () => {
