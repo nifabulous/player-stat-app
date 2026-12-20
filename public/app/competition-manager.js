@@ -113,7 +113,7 @@
       }
     } catch (error) {
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;
-      state.catalog = [];
+      // A cached or earlier catalog stays usable when revalidation fails. Only an empty catalog stays empty.
       state.error = error.message;
     } finally {
       if (requestToken !== state.catalogRequestToken || state.sport !== sport) return;

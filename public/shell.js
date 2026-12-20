@@ -92,7 +92,8 @@
   // Called from renderAll(). It may change state.view when the current location is not available
   // (for example a specialist link under EuroLeague), so it must run before views are shown.
   function sync() {
-    if (pendingSport && state.sport === pendingSport) releaseSport();
+    // renderAll() is synchronous, so releasing on the next frame means the new sport's rows are on screen first.
+    if (pendingSport && state.sport === pendingSport) root.requestAnimationFrame(releaseSport);
     const caps = currentCaps();
     let active = Nav.resolve(locationOf(), caps);
     if (!active.available) {

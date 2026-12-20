@@ -102,5 +102,14 @@ test('a sport change holds the page content busy until the app has switched spor
   void manager.load('basketball');
   assert.deepEqual(awaited, ['basketball']);
   const shell = fs.readFileSync('public/shell.js', 'utf8');
-  assert.match(shell, /if \(pendingSport && state\.sport === pendingSport\) releaseSport\(\)/);
+  assert.match(shell, /if \(pendingSport && state\.sport === pendingSport\) root\.requestAnimationFrame\(releaseSport\)/);
+});
+
+test('a failed catalog request keeps the cached competitions and reports the error', async () => {
+  const storage = {'psl-competitions:basketball': JSON.stringify(TWO_BASKETBALL)};
+  const {manager, elements} = managerHarness({fetchImpl: async () => { throw new Error('offline'); }, storage});
+  await manager.load('basketball');
+  assert.match(elements['#competitionPicker'].innerHTML, /EuroLeague/);
+  assert.equal(elements['#competitionPicker'].disabled, false);
+  assert.equal(manager.state.error, 'offline');
 });
