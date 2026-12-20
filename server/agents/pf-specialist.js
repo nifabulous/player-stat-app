@@ -81,7 +81,8 @@ function availabilityFor(status) {
   if (status === 'out') return 'out';
   if (status === 'doubtful') return 'doubtful';
   if (status === 'questionable') return 'questionable';
-  if (status === 'available' || status === 'probable') return 'confirmed-available';
+  if (status === 'available') return 'confirmed-available';
+  if (status === 'probable') return 'probable';
   if (status === 'unknown') return 'unverified';
   return 'no-report';
 }

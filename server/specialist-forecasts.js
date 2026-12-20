@@ -125,19 +125,22 @@ function specialistPerformance(db, options = {}) {
   const args = [options.agentName || 'pf-specialist', options.sport || 'basketball', options.season || '2026/27'];
   if (options.modelVersion) { clauses.push('f.model_version = ?'); args.push(options.modelVersion); }
   const rows = db.prepare(`
-    WITH ranked_settlements AS (
-      SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.forecast_id ORDER BY s.revision DESC) AS settlementRank
-      FROM specialist_forecast_settlements s
-    ), ranked_forecasts AS (
-      SELECT f.id, f.model_version AS modelVersion, f.expected_personal_fouls AS expectedPersonalFouls,
+    WITH forecast_scope AS (
+      SELECT f.id, f.agent_run_id AS agentRunId, f.agent_name AS agentName, f.model_version AS modelVersion,
+             f.game_id AS gameId, f.player_id AS playerId, f.expected_personal_fouls AS expectedPersonalFouls,
              f.probabilities_json AS probabilitiesJson, f.reason_codes_json AS reasonCodesJson, f.status,
+             f.forecast_at AS forecastAt, f.data_cutoff AS dataCutoff, g.scheduled_at AS scheduledAt
+      FROM specialist_forecasts f JOIN games g ON g.id = f.game_id
+      WHERE ${clauses.join(' AND ')}
+    ), ranked_settlements AS (
+      SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.forecast_id ORDER BY s.revision DESC) AS settlementRank
+      FROM specialist_forecast_settlements s JOIN forecast_scope fs ON fs.id = s.forecast_id
+    ), ranked_forecasts AS (
+      SELECT fs.id, fs.modelVersion, fs.expectedPersonalFouls, fs.probabilitiesJson, fs.reasonCodesJson, fs.status,
              rs.actual_personal_fouls AS actualPersonalFouls, rs.actual_played AS actualPlayed,
              rs.settlement_status AS settlementStatus,
-             ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank
-      FROM specialist_forecasts f
-      JOIN games g ON g.id = f.game_id
-      LEFT JOIN ranked_settlements rs ON rs.forecast_id = f.id AND rs.settlementRank = 1
-      WHERE ${clauses.join(' AND ')}
+             ROW_NUMBER() OVER (PARTITION BY fs.gameId, fs.playerId ORDER BY fs.forecastAt DESC, fs.id DESC) AS forecastRank
+      FROM forecast_scope fs LEFT JOIN ranked_settlements rs ON rs.forecast_id = fs.id AND rs.settlementRank = 1
     )
     SELECT modelVersion, COUNT(*) AS forecasts,
       SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') > 0 THEN 1 ELSE 0 END) AS injuryExcluded,
