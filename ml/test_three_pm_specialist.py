@@ -324,6 +324,40 @@ class ThreePmSpecialistTests(unittest.TestCase):
             self.assertEqual(report["settledPlayerGames"], 0)
             self.assertEqual(report["exclusions"]["postTipoff"], 1)
 
+    def test_evaluate_frozen_three_pm_runs_rejects_malformed_tpm(self) -> None:
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from ml.three_pm_frozen_eval import evaluate_frozen_three_pm_runs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "bad_tpm.db"
+            con = sqlite3.connect(db_path)
+            con.executescript(
+                """
+                CREATE TABLE games (id TEXT PRIMARY KEY, sport TEXT, league TEXT, season TEXT, scheduled_at TEXT, status TEXT);
+                CREATE TABLE player_game_lines (game_id TEXT, player_id TEXT, played INTEGER, minutes REAL, counts_json TEXT);
+                CREATE TABLE agent_runs (id TEXT PRIMARY KEY, agent_name TEXT, agent_version TEXT, sport TEXT, season TEXT, status TEXT, completed_at TEXT, result_json TEXT);
+                """
+            )
+            con.execute("INSERT INTO games VALUES ('g1', 'basketball', 'NBA', '2026/27', '2026-12-20T00:00:00Z', 'final')")
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_bad', 1, 25.0, ?)", (json.dumps({"tpm": "unknown"}),))
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_neg', 1, 25.0, ?)", (json.dumps({"tpm": -1}),))
+            con.execute("INSERT INTO player_game_lines VALUES ('g1', 'p_bool', 1, 25.0, ?)", (json.dumps({"tpm": True}),))
+            payload = json.dumps({"projections": [
+                {"gameId": "g1", "playerId": "p_bad", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+                {"gameId": "g1", "playerId": "p_neg", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+                {"gameId": "g1", "playerId": "p_bool", "p1Plus": 0.5, "p2Plus": 0.3, "p3Plus": 0.1, "p4Plus": 0.05},
+            ]})
+            con.execute("INSERT INTO agent_runs VALUES ('r1', 'three-pm-specialist', '6', 'basketball', '2026/27', 'completed', '2026-12-19T22:00:00Z', ?)", (payload,))
+            con.commit()
+            con.close()
+
+            report = evaluate_frozen_three_pm_runs(db_path, season="2026/27")
+            self.assertEqual(report["settledPlayerGames"], 0)
+            self.assertEqual(report["exclusions"]["dnpOrMissingStat"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

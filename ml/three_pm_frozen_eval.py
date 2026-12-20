@@ -106,22 +106,28 @@ def evaluate_frozen_three_pm_runs(
 
         actual_rows = con.execute(
             """
-            SELECT pgl.game_id, pgl.player_id, pgl.played, pgl.minutes,
-                   CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS tpm
+            SELECT pgl.game_id, pgl.player_id, pgl.played, pgl.minutes, pgl.counts_json
             FROM player_game_lines pgl
             JOIN games g ON g.id = pgl.game_id
             WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
             """,
             (season,),
         ).fetchall()
-        actuals = {
-            (r["game_id"], r["player_id"]): {
+        actuals = {}
+        for r in actual_rows:
+            tpm_val: float | None = None
+            try:
+                counts = json.loads(r["counts_json"] or "{}")
+                raw_tpm = counts.get("tpm") if isinstance(counts, dict) else None
+                if isinstance(raw_tpm, (int, float)) and not isinstance(raw_tpm, bool) and math.isfinite(raw_tpm) and raw_tpm >= 0:
+                    tpm_val = float(raw_tpm)
+            except (json.JSONDecodeError, TypeError):
+                tpm_val = None
+            actuals[(r["game_id"], r["player_id"])] = {
                 "played": int(r["played"] or 0),
                 "minutes": float(r["minutes"] or 0.0),
-                "tpm": None if r["tpm"] is None else float(r["tpm"]),
+                "tpm": tpm_val,
             }
-            for r in actual_rows
-        }
     finally:
         con.close()
 
