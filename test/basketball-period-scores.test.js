@@ -41,3 +41,11 @@ test('imports historical basketball quarter scores as normalized result facts', 
   ]);
   db.close();
 });
+
+test('does not store missing period scores as zero', () => {
+  const db = openDb(':memory:');
+  const {normalizePeriodScores} = require('../server/basketball/period-scores');
+  assert.deepEqual(normalizePeriodScores({home: [null, 20], away: [18, '']}), []);
+  assert.deepEqual(normalizePeriodScores({home: [0, 20], away: [18, 21]}).map(row => [row.homePoints, row.awayPoints]), [[0, 18], [20, 21]]);
+  db.close();
+});

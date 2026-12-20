@@ -81,3 +81,16 @@ test('basketball SportyBet feed requests sport 2 and sends the public headers', 
   assert.match(requested[0].headers.referer, /sportybet\.com\/ng/);
   assert.equal(requestHeaders({country: 'ng'})['current-country'], 'NG');
 });
+
+test('does not turn a missing outcome line into zero when a later fallback exists', () => {
+  const quotes = normalizeSportyBetBasketballMarketQuotes({
+    ...event,
+    markets: [{id: '18', name: 'Over/Under', outcomes: [
+      {id: '12', desc: 'Over', line: null, points: '72.5', odds: '1.9'},
+      {id: '13', desc: 'Under', line: '', threshold: '72.5', odds: '1.9'},
+    ]}],
+  });
+  assert.equal(quotes.length, 2);
+  assert.equal(quotes[0].line, 72.5);
+  assert.equal(quotes[1].line, 72.5);
+});
