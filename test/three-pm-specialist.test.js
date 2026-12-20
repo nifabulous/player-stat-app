@@ -70,3 +70,18 @@ test('three-pm specialist flags buy-low cold streak and hot streak regression ri
   });
   assert.ok(hot.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'));
 });
+
+test('three-pm specialist separates push mass and returns stake on integer lines', () => {
+  const hist = Array.from({length: 10}, () => ({minutes: 30, tpa: 6, tpm: 2}));
+  const res = scoreThreePmPlayer(hist, {
+    leagueTpp: 0.355,
+    leagueTpaPerMin: 0.14,
+    line: 2,
+    overOdds: 2.0,
+    underOdds: 1.8,
+  });
+  assert.ok(res.pushProbability > 0);
+  assert.ok(Math.abs(res.overProbability + res.underProbability + res.pushProbability - 1) < 1e-5);
+  const expectedEv = res.overProbability * (2.0 - 1) - res.underProbability;
+  assert.ok(Math.abs(res.overExpectedValue - expectedEv) < 1e-4);
+});

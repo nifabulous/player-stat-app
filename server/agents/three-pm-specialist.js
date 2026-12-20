@@ -146,11 +146,17 @@ function scoreThreePmPlayer(history, {
   const expTpp = shrinkThreePointPct(totalTpm, totalTpa, leagueTpp, priorAttempts);
   const expTpm = expTpa * expTpp;
   const threshold = Math.floor(line) + 1;
+  const isIntegerLine = Number.isInteger(Number(line));
   const overProbability = negbinProbAtLeast(expTpm, threshold, phi);
-  const underProbability = clamp(1 - overProbability, 0, 1);
+  const pushProbability = isIntegerLine && Number(line) >= 0
+    ? clamp(negbinProbAtLeast(expTpm, Number(line), phi) - overProbability, 0, 1)
+    : 0;
+  const underProbability = clamp(1 - overProbability - pushProbability, 0, 1);
+  const nonPushMass = overProbability + underProbability;
+  const conditionalOverProbability = nonPushMass > 0 ? overProbability / nonPushMass : 0;
   const marketOverProbability = powerDevigOver(overOdds, underOdds);
-  const overEdge = marketOverProbability === null ? null : overProbability - marketOverProbability;
-  const overEv = overOdds > 1 ? (overProbability * overOdds) - 1 : null;
+  const overEdge = marketOverProbability === null ? null : conditionalOverProbability - marketOverProbability;
+  const overEv = overOdds > 1 ? (overProbability * (overOdds - 1)) - underProbability : null;
 
   const reasonCodes = [];
   if (games < 10) reasonCodes.push('LOW_SAMPLE_SIZE');
@@ -184,6 +190,7 @@ function scoreThreePmPlayer(history, {
     threshold,
     overProbability: round(overProbability, 6),
     underProbability: round(underProbability, 6),
+    pushProbability: round(pushProbability, 6),
     marketOverProbability: round(marketOverProbability, 6),
     overEdge: round(overEdge, 6),
     overExpectedValue: round(overEv, 6),
@@ -280,13 +287,14 @@ function loadUpcomingThreesLines(db, {season, gameId, asOf, horizonHours}) {
   `).all(...args);
 }
 
-function resolvePlayerTeamId(db, {gameId, playerId, homeTeamId, awayTeamId}) {
+function resolvePlayerTeamId(db, {gameId, playerId, homeTeamId, awayTeamId, season, asOf}) {
   const row = db.prepare(`
     SELECT pgl.team_id AS teamId FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE pgl.player_id = ? AND pgl.game_id != ?
-    ORDER BY g.scheduled_at DESC LIMIT 1
-  `).get(playerId, gameId);
+    WHERE g.sport = 'basketball' AND g.season = ? AND g.scheduled_at < ?
+      AND pgl.player_id = ? AND pgl.game_id != ?
+    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 1
+  `).get(season, asOf, playerId, gameId);
   if (row?.teamId === homeTeamId) return homeTeamId;
   if (row?.teamId === awayTeamId) return awayTeamId;
   return null;
@@ -327,7 +335,7 @@ function runThreePmSpecialist(db, {
 
       for (const row of lines) {
         const hist = ctx.playerHistory.get(row.playerId) || [];
-        const teamId = resolvePlayerTeamId(db, row);
+        const teamId = resolvePlayerTeamId(db, {...row, season, asOf});
         const oppTeamId = teamId === row.homeTeamId ? row.awayTeamId : teamId === row.awayTeamId ? row.homeTeamId : null;
         let oppFactor = 1;
         if (oppTeamId && ctx.leagueTeamTpaPerGame > 0) {

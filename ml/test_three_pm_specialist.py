@@ -107,6 +107,18 @@ class ThreePmSpecialistTests(unittest.TestCase):
         )
         self.assertIn("HOT_STREAK_REGRESSION_RISK", hot_pred["reasonCodes"])
 
+    def test_integer_line_separates_push_probability(self) -> None:
+        hist = [{"minutes": 30.0, "tpa": 6.0, "tpm": 2.0}] * 10
+        pred = predict_three_pm(
+            hist,
+            league_tpp=0.355,
+            league_tpa_per_min=0.14,
+            line=2.0,
+        )
+        self.assertGreater(pred["pushProbability"], 0.0)
+        total = pred["overProbability"] + pred["underProbability"] + pred["pushProbability"]
+        self.assertAlmostEqual(total, 1.0, places=5)
+
     def test_evaluate_three_pm_models_has_no_same_day_leakage(self) -> None:
         logs = []
         for day_i in range(1, 7):

@@ -187,7 +187,9 @@ def predict_three_pm(
 
     threshold = line_to_over_threshold(line)
     p_over = negbin_prob_at_least(exp_tpm, threshold, phi=phi)
-    p_under = _clamp(1.0 - p_over, 0.0, 1.0)
+    is_integer = float(line).is_integer() and float(line) >= 0.0
+    p_push = _clamp(negbin_prob_at_least(exp_tpm, int(line), phi=phi) - p_over, 0.0, 1.0) if is_integer else 0.0
+    p_under = _clamp(1.0 - p_over - p_push, 0.0, 1.0)
 
     # Reason codes highlighting volume vs shooting luck
     reason_codes: list[str] = []
@@ -224,6 +226,7 @@ def predict_three_pm(
         "threshold": threshold,
         "overProbability": round(p_over, 6),
         "underProbability": round(p_under, 6),
+        "pushProbability": round(p_push, 6),
         "l5Tpa": round(l5_tpa, 1),
         "l5Tpm": round(l5_tpm, 1),
         "l5Tpp": round(l5_tpp, 4) if l5_tpp is not None else None,
@@ -537,8 +540,10 @@ def evaluate_market_benchmark(
                 )
                 p_mkt_over = devig(float(r["over_odds"]), float(r["under_odds"]), "power")
                 y_over = 1.0 if float(r["actual"]) > float(r["line"]) else 0.0
+                non_push = pred["overProbability"] + pred["underProbability"]
+                p_spec_cond = (pred["overProbability"] / non_push) if non_push > 0.0 else 0.0
                 mkt_losses.append(_log_loss_binary(y_over, p_mkt_over))
-                spec_losses.append(_log_loss_binary(y_over, pred["overProbability"]))
+                spec_losses.append(_log_loss_binary(y_over, p_spec_cond))
                 scored_days.add(day)
 
         day_team_tpa: dict[tuple[str, str], float] = defaultdict(float)
