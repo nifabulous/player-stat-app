@@ -355,7 +355,7 @@ function loadLatestInjuryMap(db, {season, asOf, maxAgeHours = DEFAULT_INJURY_MAX
     if (!prev || Date.parse(row.observedAt) > Date.parse(prev.observedAt)) {
       byPlayer.set(row.playerId, {
         status,
-        reportedStatus: prev?.reportedStatus || status,
+        reportedStatus: status,
         shortComment: prev?.shortComment || null,
         source: row.source || 'availability-evidence',
         observedAt: row.observedAt,
@@ -485,7 +485,7 @@ function runThreePmSpecialist(db, {
           for (const item of teamItems) {
             if (outShooters.length && !item.reasonCodes.includes('INJURY_OUT') && item.expectedTpa >= 2.0) {
               item.beneficiaryOf = [...outShooters];
-              item.reasonCodes.push('TEAMMATE_3PA_BOOST');
+              item.reasonCodes.push('TEAMMATE_OUT_CONTEXT');
             }
             projections.push(item);
             evidenceItems.push({

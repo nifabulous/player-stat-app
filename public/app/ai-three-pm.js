@@ -11,9 +11,23 @@ function renderThreePmSection(){
   }
   const report = req.data;
   const result = report?.result || {};
-  const overCandidates = Array.isArray(result.overCandidates) ? result.overCandidates : [];
-  const hotWarnings = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
-  const injuryExcluded = Array.isArray(result.injuryExcluded) ? result.injuryExcluded : [];
+  const allOver = Array.isArray(result.overCandidates) ? result.overCandidates : [];
+  const allHot = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
+  const allExcluded = Array.isArray(result.injuryExcluded) ? result.injuryExcluded : [];
+  const query = String(state.insightsThreePmQuery || '').trim().toLowerCase();
+  const matches = (item, extra = '') => {
+    if (!query) return true;
+    const hay = [
+      item.playerName, item.playerId, item.matchup, item.teamName, item.opponentName,
+      ...(Array.isArray(item.reasonCodes) ? item.reasonCodes.map(c => c.replaceAll('_', ' ')) : []),
+      ...(Array.isArray(item.beneficiaryOf) ? item.beneficiaryOf : []),
+      extra,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(query);
+  };
+  const overCandidates = allOver.filter(item => matches(item));
+  const hotWarnings = allHot.filter(item => matches(item));
+  const injuryExcluded = allExcluded.filter(item => matches(item, `${item.injuryReport?.reportedStatus || item.injuryStatus || ''} ${item.injuryReport?.shortComment || ''}`));
   const busy = Boolean(req.running);
 
   const signalTags = codes => (Array.isArray(codes) && codes.length)
@@ -63,7 +77,10 @@ function renderThreePmSection(){
     <section class="card">
       <div class="cardhead">
         <h3>Over 3PM Specialist (odds-free, shadow only)</h3>
-        <button class="btn" type="button" data-insights-three-pm-run ${busy ? 'disabled' : ''}>${busy ? 'Running…' : 'Run 3PM Specialist'}</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input class="search" type="search" placeholder="Search player, team, or tag…" value="${esc(state.insightsThreePmQuery || '')}" data-insights-three-pm-search aria-label="Search 3PM projections">
+          <button class="btn" type="button" data-insights-three-pm-run ${busy ? 'disabled' : ''}>${busy ? 'Running…' : 'Run 3PM Specialist'}</button>
+        </div>
       </div>
       <div class="tiles">
         <div class="tile"><div class="l">Status</div><div class="v">${esc(report?.status || 'never-run')}</div></div>
@@ -151,4 +168,20 @@ function handleAiThreePmAction(d){
     return true;
   }
   return false;
+}
+
+if (typeof document !== 'undefined' && !window.__pslThreePmSearchBound) {
+  window.__pslThreePmSearchBound = true;
+  document.addEventListener('input', event => {
+    const target = event.target;
+    if (!(target && target.matches && target.matches('[data-insights-three-pm-search]'))) return;
+    const pos = target.selectionStart;
+    state.insightsThreePmQuery = target.value;
+    renderAiInsights();
+    const next = document.querySelector('[data-insights-three-pm-search]');
+    if (next) {
+      next.focus();
+      try { if (pos !== null) next.setSelectionRange(pos, pos); } catch {}
+    }
+  });
 }

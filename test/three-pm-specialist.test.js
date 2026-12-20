@@ -202,7 +202,7 @@ test('runThreePmSpecialist excludes out shooters and tags healthy teammates with
     assert.equal(out.result.injuryExcluded[0].playerId, 'p_out');
     assert.equal(out.result.overCandidates.length, 1);
     assert.equal(out.result.overCandidates[0].playerId, 'p_ok');
-    assert.ok(out.result.overCandidates[0].reasonCodes.includes('TEAMMATE_3PA_BOOST'));
+    assert.ok(out.result.overCandidates[0].reasonCodes.includes('TEAMMATE_OUT_CONTEXT'));
     assert.deepEqual(out.result.overCandidates[0].beneficiaryOf, ['Out Shooter']);
   } finally {
     db.close();
