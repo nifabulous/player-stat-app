@@ -1,0 +1,155 @@
+'use strict';
+
+const REGULATION_TEAM_MINUTES = 240;
+const MAX_PLAYER_MINUTES = 42;
+const RECENT_TEAM_GAME_WINDOW = 10;
+
+const ROLE_ELASTICITY = {
+  starter: 0.15,
+  rotation: 0.45,
+  bench: 1.0,
+};
+
+function clamp(value, low, high) {
+  return Math.max(low, Math.min(high, value));
+}
+
+function round(value, digits = 2) {
+  if (!Number.isFinite(value)) return 0;
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function computeParticipationProb(recentPlayedCount, teamRecentCount) {
+  if (!teamRecentCount || teamRecentCount <= 0) return 0.75;
+  return clamp((recentPlayedCount + 0.5) / (teamRecentCount + 1.0), 0.05, 0.99);
+}
+
+function weightForRole(role, participationProb) {
+  if (role === 'starter') return Math.max(0.92, participationProb);
+  if (role === 'rotation') return clamp(0.35 + 0.65 * participationProb, 0.35, 1.0);
+  return clamp(participationProb * 0.6, 0.05, 0.65);
+}
+
+function reconcileTeamMinutes(teamItems, {
+  targetMinutes = REGULATION_TEAM_MINUTES,
+  maxPlayerMinutes = MAX_PLAYER_MINUTES,
+  teamRecentGameIds = [],
+  playerPlayedGameIds = new Map(),
+  phi = 0.12,
+  negbinProbAtLeast,
+} = {}) {
+  const recentSet = new Set(teamRecentGameIds);
+  const teamRecentCount = recentSet.size;
+  const active = [];
+  let rawTotal = 0;
+  let outCount = 0;
+
+  for (const item of teamItems) {
+    const rawMin = Math.max(0, Number(item.expectedMinutes) || 0);
+    item.rawExpectedMinutes = round(rawMin, 2);
+    const isOut = Array.isArray(item.reasonCodes) && item.reasonCodes.includes('INJURY_OUT');
+    if (isOut) {
+      outCount += 1;
+      item.participationProb = 0;
+      item.rotationRole = 'out';
+      item.expectedMinutes = 0;
+      item.expectedTpa = 0;
+      item.expectedTpm = 0;
+      item.p1Plus = 0;
+      item.p2Plus = 0;
+      item.p3Plus = 0;
+      item.p4Plus = 0;
+      continue;
+    }
+    rawTotal += rawMin;
+    let playedRecent = 0;
+    const playedIds = playerPlayedGameIds.get(item.playerId);
+    if (playedIds && teamRecentCount > 0) {
+      for (const gid of recentSet) {
+        if (playedIds.has(gid)) playedRecent += 1;
+      }
+    }
+    const participationProb = computeParticipationProb(playedRecent, teamRecentCount);
+    item.participationProb = round(participationProb, 3);
+    active.push({
+      item,
+      rawMin,
+      participationProb,
+      sortScore: rawMin * (0.4 + 0.6 * participationProb),
+    });
+  }
+
+  active.sort((a, b) => b.sortScore - a.sortScore || (b.rawMin - a.rawMin));
+  const working = active.map((entry, idx) => {
+    const role = idx < 5 ? 'starter' : idx < 10 ? 'rotation' : 'bench';
+    const weighted = entry.rawMin * weightForRole(role, entry.participationProb);
+    const cap = Math.min(maxPlayerMinutes, Math.max(weighted * 1.25, entry.rawMin * 1.15, weighted + 4));
+    return {
+      ...entry,
+      role,
+      weighted,
+      minutes: clamp(weighted, 0, maxPlayerMinutes),
+      cap: Math.min(maxPlayerMinutes, cap),
+      elasticity: ROLE_ELASTICITY[role],
+    };
+  });
+
+  const weightedSum = working.reduce((sum, w) => sum + w.minutes, 0);
+  if (working.length && Math.abs(weightedSum - targetMinutes) > 1e-6) {
+    const scalingDown = weightedSum > targetMinutes;
+    for (let iter = 0; iter < 12; iter += 1) {
+      const current = working.reduce((sum, w) => sum + w.minutes, 0);
+      const diff = current - targetMinutes;
+      if (Math.abs(diff) <= 0.01) break;
+      const eligible = working.filter(w => (scalingDown ? w.minutes > 0 : w.minutes < w.cap));
+      if (!eligible.length) break;
+      const totalCapacity = eligible.reduce((sum, w) => sum + w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity), 0);
+      if (totalCapacity <= 0) break;
+      for (const w of eligible) {
+        const share = (w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity)) / totalCapacity;
+        const delta = diff * share;
+        w.minutes = clamp(w.minutes - delta, 0, w.cap);
+      }
+    }
+  }
+
+  let reconciledTotal = 0;
+  for (const w of working) {
+    const min = round(w.minutes, 2);
+    reconciledTotal += min;
+    const item = w.item;
+    item.rotationRole = w.role;
+    item.expectedMinutes = min;
+    const expTpa = Math.max(0, min * (Number(item.projectedTpaPerMin) || 0) * (Number(item.opponentFactor) || 1));
+    const expTpm = expTpa * (Number(item.expectedTpp) || 0);
+    item.expectedTpa = round(expTpa, 3);
+    item.expectedTpm = round(expTpm, 3);
+    if (typeof negbinProbAtLeast === 'function') {
+      item.p1Plus = round(negbinProbAtLeast(expTpm, 1, phi), 6);
+      item.p2Plus = round(negbinProbAtLeast(expTpm, 2, phi), 6);
+      item.p3Plus = round(negbinProbAtLeast(expTpm, 3, phi), 6);
+      item.p4Plus = round(negbinProbAtLeast(expTpm, 4, phi), 6);
+    }
+    if (Array.isArray(item.reasonCodes)) {
+      const hasLow = item.reasonCodes.includes('LOW_VOLUME');
+      if (expTpa < 2 && !hasLow) item.reasonCodes.push('LOW_VOLUME');
+      else if (expTpa >= 2 && hasLow) item.reasonCodes = item.reasonCodes.filter(c => c !== 'LOW_VOLUME');
+    }
+  }
+
+  return {
+    activeCount: active.length,
+    outCount,
+    rawTotal: round(rawTotal, 2),
+    reconciledTotal: round(reconciledTotal, 2),
+    targetMinutes,
+  };
+}
+
+module.exports = {
+  MAX_PLAYER_MINUTES,
+  RECENT_TEAM_GAME_WINDOW,
+  REGULATION_TEAM_MINUTES,
+  reconcileTeamMinutes,
+};
