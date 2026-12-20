@@ -22,6 +22,13 @@ test('compactPayloadObject strips redundant links/logos/headshot while preservin
       position: {abbreviation: 'C', displayName: 'Center'},
       links: Array.from({length: 12}, (_, i) => ({href: `https://example.com/p/${i}`})),
       headshot: {href: 'https://example.com/p.png'},
+      team: {
+        id: '1',
+        abbreviation: 'ATL',
+        displayName: 'Atlanta Hawks',
+        logos: Array.from({length: 10}, (_, i) => ({href: `https://example.com/at/${i}`})),
+        links: Array.from({length: 8}, (_, i) => ({href: `https://example.com/atl/${i}`})),
+      },
     },
     team: {
       id: '1',
@@ -44,6 +51,9 @@ test('compactPayloadObject strips redundant links/logos/headshot while preservin
   assert.equal(out.logos, undefined);
   assert.equal(out.headshot, undefined);
   assert.equal(out.athlete.links, undefined);
+  assert.equal(out.athlete.team.logos, undefined);
+  assert.equal(out.athlete.team.links, undefined);
+  assert.equal(out.athlete.team.abbreviation, 'ATL');
   assert.equal(out.team.logos, undefined);
   assert.ok(JSON.stringify(out).length < JSON.stringify(input).length);
 });
