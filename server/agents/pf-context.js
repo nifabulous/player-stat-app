@@ -32,14 +32,13 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
            pgl.minutes, pgl.started, pgl.counts_json AS countsJson
     FROM player_game_lines pgl JOIN games g ON g.id = pgl.game_id
     LEFT JOIN (
-      SELECT game_id, player_id,
-             MAX(CASE WHEN imported_at <= ? AND observed_at <= ? THEN imported_at END) AS eligibleImportedAt,
-             COUNT(*) AS observationCount
-      FROM personal_foul_observations GROUP BY game_id, player_id
+      SELECT game_id, player_id, MAX(imported_at) AS eligibleImportedAt
+      FROM personal_foul_observations
+      WHERE imported_at <= ? AND observed_at <= ?
+      GROUP BY game_id, player_id
     ) pfo ON pfo.game_id = pgl.game_id AND pfo.player_id = pgl.player_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
-      AND (pfo.observationCount IS NULL OR pfo.eligibleImportedAt IS NOT NULL)
       AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
     ORDER BY g.scheduled_at ASC, g.id ASC
   `).all(asOf, asOf, season, asOf, asOf, asOf);
@@ -59,11 +58,15 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   const teamGameCoverage = new Map();
   let leagueFouls = 0;
   let leagueMinutes = 0;
+  let totalPlayedMinutes = 0;
+  let totalPlayedRows = 0;
   let leagueGames = 0;
   const seenGames = new Set();
   for (const row of rows) {
     const minutes = finite(row.minutes);
     if (!(minutes > 0)) continue;
+    totalPlayedMinutes += minutes;
+    totalPlayedRows += 1;
     if (!seenGames.has(row.gameId)) { seenGames.add(row.gameId); leagueGames += 1; }
     if (!teamGames.has(row.teamId)) teamGames.set(row.teamId, []);
     if (!teamGames.get(row.teamId).includes(row.gameId)) teamGames.get(row.teamId).push(row.gameId);
@@ -126,7 +129,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   return {
     asOf: cutoff, games, rows, playerHistory, playerMissing, playerPlayedGameIds, teamGames,
     teamRecentGameIds, teamGameStats, rosterByTeam, injuryFor, opponentFactorFor,
-    leagueFoulRate, leagueMinutes: rows.length ? leagueMinutes / rows.length : 24,
+    leagueFoulRate, leagueMinutes: totalPlayedRows > 0 ? totalPlayedMinutes / totalPlayedRows : 24,
     leagueOppFoulsPerGame, coverage: {historyRows: rows.length, foulRows: Math.round(leagueFouls ? rows.filter(row => {
       const counts = parseCounts(row.countsJson); return finite(counts.pf ?? counts.personalFouls) !== null;
     }).length : 0)},
