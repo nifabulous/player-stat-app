@@ -155,7 +155,7 @@ function specialistPerformance(db, options = {}) {
       SELECT fs.id, fs.modelVersion, fs.expectedPersonalFouls, fs.probabilitiesJson, fs.reasonCodesJson, fs.status,
              rs.actual_personal_fouls AS actualPersonalFouls, rs.actual_played AS actualPlayed,
              rs.settlement_status AS settlementStatus,
-             ROW_NUMBER() OVER (PARTITION BY fs.gameId, fs.playerId ORDER BY fs.forecastAt DESC, fs.id DESC) AS forecastRank
+             ROW_NUMBER() OVER (PARTITION BY fs.gameId, fs.playerId, fs.modelVersion ORDER BY fs.forecastAt DESC, fs.id DESC) AS forecastRank
       FROM scoped_forecasts fs LEFT JOIN ranked_settlements rs ON rs.forecast_id = fs.id AND rs.settlementRank = 1
     )
     SELECT modelVersion, COUNT(*) AS forecasts,
