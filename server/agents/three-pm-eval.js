@@ -95,7 +95,7 @@ function marketMetrics(entries, includeBetting = true) {
     fLl += e.fLoss;
     mBr += (e.mProb - e.y) ** 2;
     fBr += (e.fProb - e.y) ** 2;
-    if (includeBetting && e.product !== 'sgm' && e.fProb * e.overOdds > 1) {
+    if (includeBetting && e.product === 'standalone' && e.fProb * e.overOdds > 1) {
       valueBets += 1;
       profit += e.y >= 1 ? e.overOdds - 1 : -1;
     }

@@ -42,7 +42,7 @@ test('evaluateFrozenThreePm splits versions, DNPs vs missing rows, and isolates 
     assert.equal(out.market.nonSgm.count, 1);
     assert.equal(out.market.sgm.count, 1);
     assert.equal(out.market.sgm.overValueBets, 0);
-    assert.equal(out.market.nonSgm.overValueBets, 1);
+    assert.equal(out.market.nonSgm.overValueBets, 0);
     assert.equal(out.byVersion['5'].settledPlayerGames, 1);
     assert.equal(out.byVersion['6'].settledPlayerGames, 1);
   } finally {
