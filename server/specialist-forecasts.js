@@ -146,16 +146,20 @@ function specialistPerformance(db, options = {}) {
              f.forecast_at AS forecastAt, f.data_cutoff AS dataCutoff, g.scheduled_at AS scheduledAt
       FROM specialist_forecasts f JOIN games g ON g.id = f.game_id
       WHERE ${clauses.join(' AND ')}
+    ), ranked_forecast_scope AS (
+      SELECT fs.*, ROW_NUMBER() OVER (PARTITION BY fs.gameId, fs.playerId, fs.modelVersion ORDER BY fs.forecastAt DESC, fs.id DESC) AS forecastRank
+      FROM forecast_scope fs
     ), scoped_forecasts AS (
-      SELECT * FROM forecast_scope ORDER BY forecastAt DESC, id ASC LIMIT ?
+      SELECT rfs.*, COUNT(*) OVER () AS totalUnique
+      FROM ranked_forecast_scope rfs WHERE rfs.forecastRank = 1
+      ORDER BY rfs.forecastAt DESC, rfs.id ASC LIMIT ?
     ), ranked_settlements AS (
       SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.forecast_id ORDER BY s.revision DESC) AS settlementRank
       FROM specialist_forecast_settlements s JOIN scoped_forecasts fs ON fs.id = s.forecast_id
     ), ranked_forecasts AS (
       SELECT fs.id, fs.modelVersion, fs.expectedPersonalFouls, fs.probabilitiesJson, fs.reasonCodesJson, fs.status,
              rs.actual_personal_fouls AS actualPersonalFouls, rs.actual_played AS actualPlayed,
-             rs.settlement_status AS settlementStatus,
-             ROW_NUMBER() OVER (PARTITION BY fs.gameId, fs.playerId, fs.modelVersion ORDER BY fs.forecastAt DESC, fs.id DESC) AS forecastRank
+             rs.settlement_status AS settlementStatus, fs.totalUnique
       FROM scoped_forecasts fs LEFT JOIN ranked_settlements rs ON rs.forecast_id = fs.id AND rs.settlementRank = 1
     )
     SELECT modelVersion, COUNT(*) AS forecasts,
@@ -167,9 +171,10 @@ function specialistPerformance(db, options = {}) {
       ${[1, 2, 3, 4, 5, 6].map(threshold => `
         SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN 1 ELSE 0 END) AS p${threshold}Count,
         SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) * (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) ELSE 0 END) AS p${threshold}BrierSum`).join(',')}
-    FROM ranked_forecasts WHERE forecastRank = 1 GROUP BY modelVersion ORDER BY modelVersion
+    FROM ranked_forecasts GROUP BY modelVersion ORDER BY modelVersion
   `).all(...args, maxForecasts);
   const byModelVersion = {};
+  const totalUnique = rows.length ? Number(rows[0].totalUnique || 0) : 0;
   for (const row of rows) {
     const settled = Number(row.settled || 0);
     const thresholds = {};
@@ -196,7 +201,7 @@ function specialistPerformance(db, options = {}) {
   const dnp = versions.reduce((sum, row) => sum + row.dnp, 0);
   const pending = versions.reduce((sum, row) => sum + row.pending, 0);
   const maeSum = versions.reduce((sum, row) => sum + (row.mae === null ? 0 : row.mae * row.settled), 0);
-  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts, settled, injuryExcluded, dnp, pending, mae: settled ? maeSum / settled : null, thresholds, byModelVersion, evaluationLimit: maxForecasts, truncated: forecasts >= maxForecasts};
+  return {agentName: options.agentName || 'pf-specialist', season: options.season || '2026/27', forecasts, settled, injuryExcluded, dnp, pending, mae: settled ? maeSum / settled : null, thresholds, byModelVersion, evaluationLimit: maxForecasts, totalUnique, truncated: totalUnique > maxForecasts};
 }
 
 module.exports = {listSpecialistForecasts, persistSpecialistForecasts, settleSpecialistForecasts, specialistPerformance};
