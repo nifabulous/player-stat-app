@@ -207,6 +207,7 @@ function scoreThreePmPlayer(history, {
     l5Tpa: round(l5Tpa, 1),
     l5Tpm: round(l5Tpm, 1),
     l5Tpp: round(l5Tpp, 4),
+    l5TpmGames: l5.map(r => r.tpm),
     reasonCodes,
   };
 }
@@ -374,7 +375,7 @@ function runThreePmSpecialist(db, {
   const scope = {gameId, asOf, horizonHours: hours(horizonHours), mode: 'odds-free'};
   return runAgent(db, {
     agentName: 'three-pm-specialist',
-    agentVersion: '3',
+    agentVersion: '4',
     sport,
     competition,
     season,
@@ -468,6 +469,7 @@ function runThreePmSpecialist(db, {
               l5Tpa: scored.l5Tpa,
               l5Tpm: scored.l5Tpm,
               l5Tpp: scored.l5Tpp,
+              l5TpmGames: scored.l5TpmGames,
               injuryStatus,
               injuryReport: injury ? {
                 reportedStatus: injury.reportedStatus,

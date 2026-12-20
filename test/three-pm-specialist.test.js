@@ -57,6 +57,7 @@ test('three-pm specialist flags buy-low cold streak and hot streak regression ri
   });
   assert.ok(cold.reasonCodes.includes('BUY_LOW_COLD_STREAK'));
   assert.ok(cold.reasonCodes.includes('OPPONENT_3PA_ALLOWANCE'));
+  assert.deepEqual(cold.l5TpmGames, [1, 0, 1, 1, 1]);
   assert.ok(Math.abs(cold.overProbability + cold.underProbability - 1) < 1e-5);
 
   const hotHist = [
