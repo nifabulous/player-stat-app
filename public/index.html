@@ -7,7 +7,7 @@
 <title>Player Stat Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <script>
 (function(){try{var t=localStorage.getItem('psl-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();
 (function(){try{var q=new URLSearchParams(location.search),s=q.get('sport'),v=q.get('view');window.__PSL_INITIAL_SPORT__=s==='basketball'||(v==='match'&&s!=='football')||(v==='predictions'&&s!=='football')?'basketball':'football';}catch(e){window.__PSL_INITIAL_SPORT__='football';}})();
@@ -15,64 +15,54 @@
 <link rel="stylesheet" href="/styles/theme.css">
 <link rel="stylesheet" href="/styles/app.css">
 <link rel="stylesheet" href="/styles/components.css">
+<link rel="stylesheet" href="/styles/shell.css">
 </head>
 <body>
 
-<header class="top">
-  <div class="wrap">
-    <div class="brand"><span class="mark" aria-hidden="true">PS</span><span>Player Stat Lab<small>Football and basketball, live and historical data</small></span></div>
-    <button type="button" class="cmdk" id="cmdk" aria-keyshortcuts="Control+K Meta+K"><span>Search players or clubs</span><kbd>⌘K</kbd></button>
-    <div class="spacer"></div>
-    <div class="seg" role="group" aria-label="Sport">
-      <button type="button" data-sport="football" aria-pressed="false">Football</button>
-      <button type="button" data-sport="basketball" aria-pressed="false">Basketball</button>
-    </div>
-    <label class="dataset-picker">Dataset
-      <select id="dataset" class="field" aria-label="Dataset" disabled><option>Loading datasets…</option></select>
-    </label>
-    <label class="competition-picker">Competition
-      <select id="competitionPicker" class="field" aria-label="Competition" disabled><option>Loading competitions…</option></select>
-    </label>
-    <label class="season-picker">Season
-      <select id="seasonPicker" class="field" aria-label="Season" disabled><option>Loading seasons…</option></select>
-    </label>
-    <span id="datasetMeta" class="dataset-meta"></span>
-    <label class="switch"><input type="checkbox" id="adv"> Advanced metrics</label>
-    <button type="button" class="btn theme-toggle" id="themeToggle" aria-pressed="false">Dark mode</button>
-  </div>
-</header>
-
-<nav class="tabs" aria-label="Sections">
-  <div class="wrap">
-    <div class="tabs-main" role="tablist">
-      <button type="button" role="tab" data-tab="players" aria-selected="true" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Players</button>
-      <button type="button" role="tab" data-tab="teams" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Teams</button>
-      <button type="button" role="tab" data-tab="compare" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Compare <span id="cmpCount"></span></button>
-      <button type="button" role="tab" data-tab="predictions" aria-selected="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>Predictions</button>
-      <button type="button" role="tab" class="tab-extra" data-tab="leaders" aria-selected="false">Leaders</button>
-      <button type="button" role="tab" class="tab-extra" data-tab="history" aria-selected="false">History compare</button>
-      <button type="button" role="tab" class="tab-extra" data-tab="match" aria-selected="false">Match Center</button>
-      <button type="button" role="tab" class="tab-extra" data-tab="insights" aria-selected="false">AI Insights</button>
-      <button type="button" role="tab" class="tab-extra" data-tab="health" aria-selected="false">Data health</button>
-      <div class="more">
-        <button type="button" data-more-toggle aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
-        <div id="moreMenu" class="more-menu" hidden>
-          <button type="button" data-tab="leaders">Leaders</button>
-          <button type="button" data-tab="history">History compare</button>
-          <button type="button" data-tab="match">Match Center</button>
-          <button type="button" data-tab="insights">AI Insights</button>
-          <button type="button" data-tab="health">Data health</button>
-        </div>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app" id="app" data-sidebar="expanded">
+  <aside class="sidebar" id="sidebar" aria-label="Application">
+    <div class="sidebar-head"><div class="brand"><span class="mark" aria-hidden="true">PS</span><span class="brand-name">Player Stat Lab</span></div></div>
+    <nav class="sidebar-nav" id="shellNav" aria-label="Primary"></nav>
+    <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-controls="shellNav"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="sidebar-toggle-label">Collapse</span></button>
+  </aside>
+  <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
+  <div class="app-main">
+    <header class="topbar">
+      <div class="brand topbar-brand"><span class="mark" aria-hidden="true">PS</span></div>
+      <div class="seg" role="group" aria-label="Sport">
+        <button type="button" data-sport="football" aria-pressed="false">Football</button>
+        <button type="button" data-sport="basketball" aria-pressed="false">Basketball</button>
       </div>
-    </div>
-  </div>
-</nav>
+      <select id="competitionPicker" class="field" aria-label="Competition" disabled><option>Loading competitions…</option></select>
+      <select id="seasonPicker" class="field" aria-label="Season" disabled><option>Loading seasons…</option></select>
+      <button type="button" class="cmdk" id="cmdk" aria-keyshortcuts="Control+K Meta+K"><span>Search players or clubs</span><kbd>⌘K</kbd></button>
+      <div class="topbar-end">
+        <div class="popover-host">
+          <button type="button" class="btn" id="settingsToggle" aria-haspopup="true" aria-expanded="false" aria-controls="settingsPanel">Settings</button>
+          <div class="popover" id="settingsPanel" role="group" aria-label="Settings" hidden>
+            <label class="dataset-picker">Dataset
+              <select id="dataset" class="field" aria-label="Dataset" disabled><option>Loading datasets…</option></select>
+            </label>
+            <label class="switch"><input type="checkbox" id="adv"> Advanced metrics</label>
+          </div>
+        </div>
+        <button type="button" class="btn theme-toggle" id="themeToggle" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+    <p id="datasetMeta" class="dataset-meta status-line" role="status" aria-live="polite"></p>
+    <p id="shellNotice" class="status-line notice" role="status" aria-live="polite" hidden></p>
 <script>
 (function(){var s=window.__PSL_INITIAL_SPORT__||'football';document.querySelectorAll('[data-sport]').forEach(function(button){button.setAttribute('aria-pressed',String(button.dataset.sport===s));});})();
 </script>
 
-<main>
+    <main id="main" tabindex="-1">
   <div class="wrap">
+    <header class="page-head" id="pageHead">
+      <h1 id="pageTitle" tabindex="-1">Player Stat Lab</h1>
+      <p class="page-summary" id="pageSummary"></p>
+      <nav class="section-nav" id="sectionNav" aria-label="Sections" hidden></nav>
+    </header>
 
     <section id="view-players">
       <section id="highlights" class="highlights" aria-label="Season highlights" hidden></section>
@@ -132,7 +122,7 @@
         </div>
         <button type="button" class="btn" data-predictions-retry>Refresh</button>
       </div>
-      <nav class="prediction-sections" role="tablist" aria-label="Prediction sections">
+      <nav class="prediction-sections legacy-hidden" role="tablist" aria-label="Prediction sections">
         <button type="button" role="tab" data-prediction-section="today" aria-selected="true">Today</button>
         <button type="button" role="tab" data-prediction-section="forecasts" aria-selected="false">Forecasts</button>
         <button type="button" role="tab" data-prediction-section="accuracy" aria-selected="false">Accuracy</button>
@@ -243,7 +233,7 @@
         </div>
         <button type="button" class="btn" data-insights-retry>Refresh</button>
       </div>
-      <nav class="prediction-sections" role="tablist" aria-label="AI Insights sections">
+      <nav class="prediction-sections legacy-hidden" role="tablist" aria-label="AI Insights sections">
         <button type="button" role="tab" data-insights-section="overview" aria-selected="true">Overview</button>
         <button type="button" role="tab" data-insights-section="activity" aria-selected="false">Agent Activity</button>
         <button type="button" role="tab" data-insights-section="research" aria-selected="false">Research</button>
@@ -259,14 +249,18 @@
     </section>
 
   </div>
-</main>
-
-<footer>
-  <div class="wrap" id="foot"></div>
-</footer>
+    </main>
+    <footer>
+      <div class="wrap" id="foot"></div>
+    </footer>
+  </div>
+  <nav class="phone-bar" id="phoneBar" aria-label="Primary"></nav>
+  <div class="more-sheet" id="moreSheet" role="group" aria-label="More destinations" hidden></div>
+</div>
 
 <script src="/prediction-sort.js" defer></script>
 <script src="/view-state.js" defer></script>
+<script src="/shell-nav.js" defer></script>
 <script src="/player-views.js" defer></script>
 <script src="/controls.js" defer></script>
 <script src="/motion.js" defer></script>
@@ -278,6 +272,7 @@
 <script src="/app/views.js" defer></script>
 <script src="/app/module-loader.js" defer></script>
 <script src="/app/runtime.js" defer></script>
+<script src="/shell.js" defer></script>
 <script src="/app/bootstrap.js" defer></script>
 </body>
 </html>

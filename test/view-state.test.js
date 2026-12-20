@@ -191,3 +191,10 @@ test('preserves History Compare and football match list filters in navigation st
   assert.match(footballQuery, /fmq=United/);
   assert.match(footballQuery, /fmdate=2026-11-26/);
 });
+
+test('specialist sections survive a round trip through the URL', () => {
+  for (const id of ['three-pm', 'pf']) {
+    assert.equal(parseViewState(`?view=insights&isec=${id}`).insightsSection, id);
+    assert.match(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: id}), new RegExp(`isec=${id}`));
+  }
+});

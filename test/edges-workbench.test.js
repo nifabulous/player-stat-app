@@ -421,3 +421,10 @@ test('winningPath filter restricts NBA edges to 70-90%, non-bleeders, and blende
   assert.equal(response.body.counts.basketball, 2);
   assert.deepEqual(response.body.edges.map(e => e.market), ['personalFouls', 'turnovers']);
 });
+
+test('the edge workbench panel tolerates a slip price that was never typed', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'app', 'edges-panel.js'), 'utf8');
+  // state.edgeWorkbench starts without a quote, so reading .trim() on it threw and aborted the whole Predictions render.
+  assert.doesNotMatch(source, /wb\.quote\.trim\(\)\s*\?/);
+  assert.match(source, /String\(wb\.quote \?\? ''\)\.trim\(\)/);
+});

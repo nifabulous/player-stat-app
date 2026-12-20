@@ -74,30 +74,13 @@ function renderAll({syncUrl = true} = {}){
     const predictionAvailable = (state.sport === 'basketball' && state.dataset.basketball === 'live')
       || (state.sport === 'football' && state.dataset.football === 'live');
     const footballPredictionView = state.view === 'predictions' && state.sport === 'football';
-  // Match Center appears twice: as a desktop tab and in the More menu on small screens.
-  document.querySelectorAll('[data-tab="match"]').forEach(matchTab => {
-    matchTab.hidden = !matchAvailable;
-    matchTab.disabled = !matchAvailable;
-  });
-  const predictionTab = document.querySelector('[data-tab="predictions"]');
-  if (predictionTab) {
-    // Keep the entry point visible across sports. The active sport owns its prediction surface.
-    predictionTab.hidden = false;
-    predictionTab.disabled = false;
-    predictionTab.title = predictionAvailable ? '' : 'Predictions require the live dataset';
-  }
   if (!matchAvailable && state.view === 'match') state.view = 'players';
   if (!predictionAvailable && state.view === 'predictions') state.view = 'players';
+  // The shell may also move state.view when a destination is unavailable, so it runs before the URL and views sync.
+  window.PSLShell?.sync();
   syncViewUrl();
   document.querySelectorAll('[data-sport]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sport === state.sport)));
-  const activeTab = state.view === 'player' ? 'players' : state.view;
-  document.querySelectorAll('[data-tab]').forEach(b => {
-    const on = b.dataset.tab === activeTab;
-    if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', String(on));
-    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  });
   for (const v of ['players','teams','leaders','player','compare','history','match','predictions','health','insights']) $('#view-' + v).hidden = state.view !== v;
-  $('#cmpCount').textContent = state.compare.length ? `(${state.compare.length})` : '';
   $('#adv').checked = state.adv;
   renderDatasetPicker();
   const predictionTitle = $('#predictionTitle');
@@ -153,6 +136,11 @@ function renderAll({syncUrl = true} = {}){
     if (state.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') {
       const staleSt = state.aiStrategy.season !== targetSeason;
       if (staleSt || (!state.aiStrategy.loading && !state.aiStrategy.data && !state.aiStrategy.error)) void loadAiStrategy();
+    }
+    // A deep link straight to the 3PM section has no click to trigger the load, so it loads here.
+    if (state.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') {
+      const threePm = state.aiThreePm || {};
+      if (threePm.season !== targetSeason || (!threePm.loading && !threePm.data && !threePm.error)) void loadAiThreePm();
     }
     if (state.insightsSection === 'pf') { const loadPf = typeof ensurePfModule === 'function' ? ensurePfModule() : Promise.resolve(); void loadPf.then(() => { const stalePf = state.aiPf.season !== targetSeason; if (stalePf || (!state.aiPf.loading && !state.aiPf.data && !state.aiPf.error)) void loadAiPf(); }); }
   }
@@ -385,16 +373,6 @@ document.addEventListener('click', e => {
   if (!t.disabled) MOTION?.animateControl(t.matches('input[type="checkbox"]') ? (t.closest('label') || t) : t);
   const d = t.dataset;
   if (d.sport) { setSport(d.sport); return; }
-  if (d.tab) {
-    if (d.tab === 'predictions' && state.sport === 'basketball' && state.dataset.basketball !== 'live') {
-      void ensureSportLoaded('basketball').then(() => {
-        if (state.dataset.basketball !== 'live') return setDataset('live', {historyMode:'replace'}).then(() => showView('predictions'));
-        showView('predictions');
-      }).catch(error => { $('#datasetMeta').textContent = `Could not load Basketball: ${error.message}`; });
-      return;
-    }
-    showView(d.tab); return;
-  }
   if (d.tabGo) { showView(d.tabGo, {scrollTop:true}); return; }
   if (d.openGame) { state.match = {gameId:d.openGame, fromPlayerId:state.selected, data:null, loading:false, error:null, lineupPlayerId:null}; showView('match', {scrollTop:true}); return; }
   if (d.streakTeam) { state.teamSel = d.streakTeam; showView('teams', {scrollTop:true}); return; }

@@ -62,7 +62,7 @@ function renderEdgeWorkbench(){
     const checked = selected.has(item.id) ? ' checked' : '';
     return `<tr><td><input type="checkbox" data-edges-pick="${esc(item.id)}"${checked} aria-label="Select edge"></td><td class="l">${esc(item.playerName || item.fixture)}<small>${esc(item.sport)} : ${esc(item.fixture)}</small></td><td>${esc(edgeMarketLabel(item.market))} ${esc(item.side || '')} ${item.line ?? ''}</td><td>${edgeNumber(item.odds)} <small>open ${item.openingOdds == null ? 'n/a' : edgeNumber(item.openingOdds)} (${clv})</small></td><td>${edgePercent(item.modelProbability)}</td><td>${edgePercent(item.edge)}</td><td>${item.sport === 'basketball' ? 'Withheld' : edgePercent(item.expectedValue)}</td><td>${item.sport === 'basketball' ? 'Withheld' : edgeNumber(item.quarterKelly?.units) + 'u'}</td></tr>`;
   }).join('') || '<tr><td colspan="8" class="l">No positive-edge picks available before kickoff or tipoff.</td></tr>';
-  const quoteInvalid = wb.quote.trim() && (!Number.isFinite(Number(wb.quote)) || Number(wb.quote) <= 1);
+  const quoteInvalid = String(wb.quote ?? '').trim() && (!Number.isFinite(Number(wb.quote)) || Number(wb.quote) <= 1);
   el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Unified edge screener</h3><p class="note">Cross-sport +EV feed with opening-to-latest line movement and quarter-Kelly sizing.</p></div><div class="filters">${controls}<label>Full slip decimal odds <input type="number" step="any" min="1.01" placeholder="Optional" data-slip-price value="${esc(wb.quote || '')}"></label><button type="button" class="btn btn-quiet" data-edges-xray${!selected.size || selected.size > 12 || wb.loading || wb.xrayLoading || quoteInvalid ? ' disabled' : ''}>Audit slip (${fmtInt(selected.size)})</button><button type="button" class="btn btn-quiet" data-edges-refresh>Refresh</button></div></div><div class="tableWrap"><table class="grid-table"><thead><tr><th>Pick</th><th class="l">Target</th><th>Market</th><th>Odds (open)</th><th>Model prob</th><th>Edge</th><th>EV</th><th>0.25 Kelly</th></tr></thead><tbody>${rows}</tbody></table></div><div class="gap"><h4>Slip X-Ray audit</h4><p class="note">Select 1 to 12 picks. Enter the bookmaker price for this exact slip to see its expected value. Changing picks clears the price.</p><div data-slip-result>${renderSlipXRayResult()}</div></div></section>`;
 }
 
@@ -103,7 +103,7 @@ async function runSlipXRay(){
   const all = wb.data?.edges || [];
   const legs = all.slice(0, 30).filter(item => wb.selectedIds.includes(item.id));
   if (!legs.length || legs.length > 12 || wb.loading) return;
-  const quotedOdds = wb.quote.trim() ? Number(wb.quote) : null;
+  const quotedOdds = String(wb.quote ?? '').trim() ? Number(wb.quote) : null;
   if (quotedOdds !== null && (!Number.isFinite(quotedOdds) || quotedOdds <= 1)) {
     wb.xrayLoading = false;
     wb.xrayError = 'Enter decimal odds greater than 1.';
