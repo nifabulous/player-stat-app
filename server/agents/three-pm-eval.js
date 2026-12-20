@@ -164,6 +164,7 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
       const entry = {
         runId: run.id,
         agentVersion: String(run.agentVersion),
+        completedMs: run.completedMs,
         scheduledDay: new Date(game.scheduledMs).toISOString().slice(0, 10),
         isShortlisted: shortlisted.has(`${item.gameId}:${item.playerId}`),
         item,
@@ -265,13 +266,15 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     const mkey = `${q.provider}:${product}:${q.gameId}:${q.playerId}:${line}`;
     const prev = latestQuotes.get(mkey);
     if (!prev || capMs > prev.capMs || (capMs === prev.capMs && String(q.id) > String(prev.id))) {
-      latestQuotes.set(mkey, {...q, line, overOdds, underOdds, product, capMs});
+      latestQuotes.set(mkey, {...q, line, overOdds, underOdds, product, capMs, impMs});
     }
   }
 
   const mktNonSgm = [];
   const mktSgm = [];
   let pendingQuotes = 0;
+  let sameCutoffQuotes = 0;
+  let postForecastPreTipoffQuotes = 0;
   for (const q of latestQuotes.values()) {
     const fkey = `${q.gameId}:${q.playerId}`;
     const game = games.get(q.gameId);
@@ -282,6 +285,8 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     const fentry = frozen.get(fkey);
     const fprob = fentry.item[field];
     if (typeof fprob !== 'number' || !Number.isFinite(fprob)) continue;
+    if (q.capMs <= fentry.completedMs && q.impMs <= fentry.completedMs) sameCutoffQuotes += 1;
+    else postForecastPreTipoffQuotes += 1;
     const fprobC = clamp(fprob, 0, 1);
     const mprob = clamp(powerDevigOver(q.overOdds, q.underOdds), 0, 1);
     const y = actual.tpm >= k ? 1 : 0;
@@ -320,6 +325,8 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     byVersion,
     market: {
       benchmark: 'closing-pre-tipoff-market',
+      sameCutoffQuotes,
+      postForecastPreTipoffQuotes,
       pendingQuotes,
       nonSgm: marketMetrics(mktNonSgm, true),
       sgm: marketMetrics(mktSgm, false),

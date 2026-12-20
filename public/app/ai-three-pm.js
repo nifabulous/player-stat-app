@@ -205,23 +205,23 @@ async function loadAiThreePm({force = false} = {}){
     state.aiThreePmAbortController?.abort();
     if (prev.season !== season) state.aiThreePmEval = null;
   }
-  state.aiThreePmAbortController = new AbortController();
+  const controller = new AbortController();
+  state.aiThreePmAbortController = controller;
   state.aiThreePm = {...prev, season, loading: true, error: null};
   renderAiInsights();
   try {
     if (typeof loadPlayerPhotos === 'function' && typeof PLAYER_PHOTOS === 'object' && !Object.keys(PLAYER_PHOTOS).length) {
       void loadPlayerPhotos();
     }
-    const response = await fetch(`/api/agents/three-pm?sport=basketball&season=${encodeURIComponent(season)}`, {signal: state.aiThreePmAbortController.signal});
+    const response = await fetch(`/api/agents/three-pm?sport=basketball&season=${encodeURIComponent(season)}`, {signal: controller.signal});
     const body = await response.json();
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
-    if (state.sport !== 'basketball') return;
+    if (state.sport !== 'basketball' || state.aiThreePmAbortController !== controller) return;
     state.aiThreePm = {season, data: body, loading: false, running: false, error: null};
-    const evalSignal = state.aiThreePmAbortController.signal;
-    fetch(`/api/agents/three-pm/eval?sport=basketball&season=${encodeURIComponent(season)}`, {signal: evalSignal})
+    fetch(`/api/agents/three-pm/eval?sport=basketball&season=${encodeURIComponent(season)}`, {signal: controller.signal})
       .then(r => (r.ok ? r.json() : null))
       .then(evalBody => {
-        if (evalBody && state.sport === 'basketball' && state.aiThreePm?.season === season && evalBody.season === season) {
+        if (evalBody && state.sport === 'basketball' && state.aiThreePmAbortController === controller && evalBody.season === season) {
           state.aiThreePmEval = evalBody;
           renderAiInsights();
         }
