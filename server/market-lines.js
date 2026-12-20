@@ -55,9 +55,13 @@ function validateRow(db, row, index) {
   const isFresh = typeof row.isFresh === 'boolean' ? row.isFresh : null;
   const observed = typeof row.observed === 'boolean' ? row.observed : null;
   const estimated = row.estimated === true;
+  const metadata = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+    ? row.metadata
+    : null;
   return {
     gameId, playerId, teamId, scope, selection, market, line, odds, overOdds, underOdds,
     sourceUrl: row.sourceUrl ? String(row.sourceUrl) : null,
+    ...(metadata ? {metadata} : {}),
     ...(product ? {product} : {}),
     ...(isFresh !== null ? {isFresh} : {}),
     ...(observed !== null ? {observed} : {}),
@@ -91,6 +95,7 @@ function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows
       const observed = row.estimated === true ? false : (typeof row.observed === 'boolean' ? row.observed : true);
       const payload = {
         ...row,
+        ...(row.metadata && typeof row.metadata === 'object' ? row.metadata : {}),
         ...(normalizedCaptureWindow ? {captureWindow: normalizedCaptureWindow} : {}),
         ...(product ? {product} : {}),
         isFresh,
@@ -130,6 +135,10 @@ function marketRow(row, {cutoffAt = null, maxAgeHours = DEFAULT_MARKET_MAX_AGE_H
     overOdds: row.overOdds,
     underOdds: row.underOdds,
     sourceUrl: row.sourceUrl,
+    period: payload?.metadata?.period || payload?.period || null,
+    includesOvertime: typeof payload?.metadata?.includesOvertime === 'boolean'
+      ? payload.metadata.includesOvertime
+      : typeof payload?.includesOvertime === 'boolean' ? payload.includesOvertime : null,
     captureWindow: row.captureWindow || payload?.captureWindow || null,
     product: row.product || payload?.product || null,
     observed: payload?.estimated === true ? false : (typeof payload?.observed === 'boolean' ? payload.observed : true),

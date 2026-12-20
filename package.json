@@ -62,6 +62,8 @@
     "market-capture-cycle": "node --disable-warning=ExperimentalWarning server/market-capture-cycle.js",
     "football-market-capture-cycle": "node --disable-warning=ExperimentalWarning server/football-market-capture-cycle.js",
     "sportybet-football-capture": "node --disable-warning=ExperimentalWarning server/sportybet-football-capture.js",
+    "sportybet-basketball-capture": "node --disable-warning=ExperimentalWarning server/sportybet-basketball-capture.js",
+    "import-basketball-results": "node --disable-warning=ExperimentalWarning server/import-basketball-results.js",
     "replay-predictions": "node --disable-warning=ExperimentalWarning server/replay-predictions.js",
     "replay-football": "node --disable-warning=ExperimentalWarning server/replay-football-predictions.js",
     "repair-player-identity": "node --disable-warning=ExperimentalWarning scripts/repair-player-identity.js",

@@ -148,6 +148,31 @@ and remains retryable instead of being marked complete.
 The in-process loop skips overlapping runs and disables itself when no Stake credential is configured; the one-hour lead
 time is a selection rule, not a fixed clock time. External cron/systemd/container scheduling is still supported.
 
+### Non-NBA basketball SportyBet markets and results
+
+Non-NBA basketball uses match and team totals instead of player props. The direct SportyBet basketball capture normalizes
+full-game, regulation-time, first-half, second-half, and quarter over/under lines. It also keeps the period and overtime
+scope in the stored market payload. Enable the five-minute scheduler with `PSL_SPORTYBET_BASKETBALL_DIRECT=true`:
+
+```sh
+npm run sportybet-basketball-capture -- --competition EuroLeague --season 2026/27 --capture-window t1
+npm run sportybet-basketball-capture -- --competition "Spanish Liga ACB" --season 2026/27 --dry-run
+```
+
+The capture matches SportyBet events to scheduled canonical basketball games by UTC tipoff and normalized home and away
+team names. It writes the resulting two-sided lines to `market_lines`, so the existing market routes can read them.
+
+Historical basketball imports focus on results. A Flashscore basketball capture can be imported without odds:
+
+```sh
+npm run import-basketball-results -- --file ./basketball-capture.json \
+  --league EuroLeague --season 2026/27
+npm run import-basketball-results -- --provider euroleague --season 2026/27
+```
+
+Final scores and quarter scores are stored separately in `basketball_period_scores`. Missing period scores remain missing;
+the importer never derives them from a final score.
+
 ## Over 3PM Specialist and AI Insights
 
 The Over 3PM Specialist (`v6`) generates odds-free, shadow-only `3PM` projections for upcoming NBA games with
@@ -880,7 +905,8 @@ pattern used by the adapter.
 | `PSL_FOOTBALL_ODDS_COMPETITION` | `Premier League` | Football competition captured by the automatic odds loop |
 | `PSL_FOOTBALL_ODDS_PROVIDER` | `sportybet` | Preferred football odds source; SportyBet direct feed, then saved capture, then Stake |
 | `PSL_SPORTYBET_DIRECT` | `true` | Enable the read-only public SportyBet football feed |
-| `PSL_SPORTYBET_BASE_URL` | `https://www.sportybet.com/api/ng` | SportyBet public football feed base URL |
+| `PSL_SPORTYBET_BASKETBALL_DIRECT` | `false` | Enable direct SportyBet basketball market capture in the five-minute scheduler |
+| `PSL_SPORTYBET_BASE_URL` | `https://www.sportybet.com/api/ng` | SportyBet public feed base URL |
 | `PSL_SPORTYBET_COUNTRY` | `NG` | Country header used for the SportyBet feed |
 | `PSL_SPORTYBET_OPER_ID` | `2` | Public web client operation id |
 | `PSL_SPORTYBET_TIMELINE_HOURS` | `24` | Upcoming-hour horizon fetched by the automatic cycle |

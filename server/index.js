@@ -36,6 +36,7 @@ const {handleEdgesRequest} = require('./edges-route');
 const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
+const {runSportyBetBasketballCaptureCycle} = require('./sportybet-basketball-capture');
 const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
@@ -629,7 +630,10 @@ if (require.main === module) {
   const port = Number(env.PORT || 3000);
   const db = openDb(file);
   ensureSeeded(db);
-  const server = createServer({db, env}), marketCaptureScheduler = createMarketCaptureScheduler({db, env, runFootballCycle: runFootballMarketCaptureCycle});
+  const server = createServer({db, env}), marketCaptureScheduler = createMarketCaptureScheduler({
+    db, env, runFootballCycle: runFootballMarketCaptureCycle,
+    runSportyBetBasketballCycle: runSportyBetBasketballCaptureCycle,
+  });
   const shutdown = () => { marketCaptureScheduler.stop(); server.close(() => db.close()); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
   server.listen(port, '127.0.0.1', () => {

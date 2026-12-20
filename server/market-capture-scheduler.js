@@ -15,7 +15,8 @@ function credentialsConfigured(env = process.env) {
   const sportyBetDirect = String(env.PSL_SPORTYBET_DIRECT || '').toLowerCase() === 'true'
     || (String(env.PSL_FOOTBALL_ODDS_PROVIDER || '').toLowerCase() === 'sportybet'
       && String(env.PSL_SPORTYBET_DIRECT || 'true').toLowerCase() !== 'false');
-  return Boolean(stake || sportyBet || sportyBetDirect);
+  const sportyBetBasketball = String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true';
+  return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball);
 }
 
 function createMarketCaptureScheduler({
@@ -24,6 +25,7 @@ function createMarketCaptureScheduler({
   intervalMs = positiveInteger(env.PSL_MARKET_CAPTURE_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS),
   runCycle = runMarketCaptureCycle,
   runFootballCycle = null,
+  runSportyBetBasketballCycle = null,
   now = () => new Date().toISOString(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -49,11 +51,21 @@ function createMarketCaptureScheduler({
         now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       });
+      const sportyBetBasketball = typeof runSportyBetBasketballCycle === 'function'
+        && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true'
+        ? await runSportyBetBasketballCycle({
+          db, env, now: typeof now === 'function' ? now() : now,
+          toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
+        })
+        : null;
       const football = typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
-      const combined = football ? {...result, status: football.status === 'completed-with-warnings' ? 'completed-with-warnings' : result.status, football} : result;
+      const warning = [sportyBetBasketball, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const combined = (sportyBetBasketball || football)
+        ? {...result, status: warning ? 'completed-with-warnings' : result.status, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(football ? {football} : {})}
+        : result;
       if (result.playerPrices?.missing.length) {
         const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
         logger.warn?.('Missing two-sided NBA player prices for ' + gaps.join(', '));

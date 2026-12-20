@@ -1,0 +1,81 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {listMarketLines} = require('../server/market-lines');
+const {runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
+
+function response(body, status = 200) {
+  return {ok: status >= 200 && status < 300, status, json: async () => body};
+}
+
+function fixture(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('euro-home', 'basketball', 'EuroLeague', 'Anadolu Efes SK', 1),
+      ('euro-away', 'basketball', 'EuroLeague', 'Olimpia Milano', 1);
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('euro-game', 'basketball', 'EuroLeague', '2026/27', '2026-12-05T11:00:00.000Z', 'scheduled',
+        'euro-home', 'euro-away', 'fixture', '2026-12-05T09:00:00.000Z');
+  `);
+}
+
+const detail = {
+  eventId: 'sr:match:bb-1',
+  estimateStartTime: 1796473800000,
+  tournamentName: 'Euroleague',
+  homeTeamName: 'Anadolu Efes SK',
+  awayTeamName: 'Olimpia Milano',
+  markets: [
+    {id: '18', name: 'Over/Under (incl. overtime)', specifier: 'total=165.5', outcomes: [
+      {id: '12', desc: 'Over 165.5', odds: '1.90'},
+      {id: '13', desc: 'Under 165.5', odds: '1.90'},
+    ]},
+    {id: '18', name: 'Anadolu Efes SK Over/Under (incl. overtime)', specifier: 'total=84.5', outcomes: [
+      {id: '12', desc: 'Over 84.5', odds: '1.88'},
+      {id: '13', desc: 'Under 84.5', odds: '1.92'},
+    ]},
+    {id: '18', name: '1st quarter - Over/Under', specifier: 'total=40.5', outcomes: [
+      {id: '12', desc: 'Over 40.5', odds: '1.80'},
+      {id: '13', desc: 'Under 40.5', odds: '2.00'},
+    ]},
+  ],
+};
+
+test('captures direct SportyBet basketball quotes into canonical game market lines', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/pcUpcomingEvents')) {
+      return response({bizCode: 10000, data: {totalNum: 1, tournaments: [{
+        id: 'sr:tournament:138', name: 'Euroleague', events: [{...detail, markets: []}],
+      }]}});
+    }
+    if (parsed.pathname.endsWith('/event')) return response({bizCode: 10000, data: detail});
+    throw new Error(`unexpected URL ${url}`);
+  };
+  const result = await runSportyBetBasketballCapture({
+    db,
+    env: {PSL_SPORTYBET_BASE_URL: 'https://www.sportybet.com/api/ng'},
+    options: {competition: 'EuroLeague', season: '2026/27', now: '2026-12-05T10:00:00.000Z', captureWindow: 't1'},
+    fetchImpl,
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.matched, 1);
+  assert.equal(result.written, 3);
+  const rows = listMarketLines(db, {gameId: 'euro-game', provider: 'sportybet', limit: null});
+  assert.equal(rows.length, 3);
+  const total = rows.find(row => row.market === 'points');
+  assert.equal(total.scope, 'game');
+  assert.equal(total.selection, 'match');
+  assert.equal(total.overOdds, 1.9);
+  assert.equal(total.payload.period, 'ft');
+  const team = rows.find(row => row.market === 'team_points');
+  assert.equal(team.teamId, 'euro-home');
+  const quarter = rows.find(row => row.market === 'points_q1');
+  assert.equal(quarter.payload.period, 'q1');
+  db.close();
+});

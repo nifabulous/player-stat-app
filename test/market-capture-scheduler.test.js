@@ -94,3 +94,17 @@ test('surfaces a football capture warning in the scheduler result', async () => 
   assert.equal(result.status, 'completed-with-warnings');
   scheduler.stop();
 });
+
+test('runs the optional direct SportyBet basketball cycle after NBA markets', async () => {
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_SPORTYBET_BASKETBALL_DIRECT: 'true'},
+    runCycle: async options => { calls.push(['nba', options]); return {status: 'succeeded'}; },
+    runSportyBetBasketballCycle: async options => { calls.push(['sportybet-basketball', options]); return {status: 'succeeded'}; },
+    now: () => '2026-12-04T00:00:00.000Z',
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  await scheduler.start();
+  assert.deepEqual(calls.map(([sport]) => sport), ['nba', 'sportybet-basketball']);
+  scheduler.stop();
+});
