@@ -119,6 +119,32 @@ class ThreePmSpecialistTests(unittest.TestCase):
         total = pred["overProbability"] + pred["underProbability"] + pred["pushProbability"]
         self.assertAlmostEqual(total, 1.0, places=5)
 
+    def test_evaluate_excludes_rows_updated_after_day_cutoff(self) -> None:
+        logs = [
+            {
+                "game_id": "g1", "game_day": "2026-11-01", "scheduled_at": "2026-11-01T00:00:00Z",
+                "game_updated_at": "2026-11-01T03:00:00Z", "line_updated_at": "2026-11-01T03:00:00Z",
+                "player_id": "p1", "team_id": "t1", "opp_team_id": "t2",
+                "minutes": 30.0, "tpa": 6.0, "tpm": 2.0,
+            },
+            # Corrected after 2026-11-02 cutoff -> must NOT be available to score 2026-11-02
+            {
+                "game_id": "g2", "game_day": "2026-11-01", "scheduled_at": "2026-11-01T00:00:00Z",
+                "game_updated_at": "2026-11-01T03:00:00Z", "line_updated_at": "2026-11-03T12:00:00Z",
+                "player_id": "p2", "team_id": "t2", "opp_team_id": "t1",
+                "minutes": 30.0, "tpa": 6.0, "tpm": 2.0,
+            },
+            {
+                "game_id": "g3", "game_day": "2026-11-02", "scheduled_at": "2026-11-02T00:00:00Z",
+                "game_updated_at": "2026-11-02T03:00:00Z", "line_updated_at": "2026-11-02T03:00:00Z",
+                "player_id": "p2", "team_id": "t2", "opp_team_id": "t1",
+                "minutes": 30.0, "tpa": 6.0, "tpm": 2.0,
+            },
+        ]
+        report = evaluate_three_pm_models(logs, warmup_days=1)
+        self.assertEqual(report["observationCutoffMode"], "observation-timestamp-bounded")
+        self.assertEqual(report["evaluatedPlayerGames"], 0)
+
     def test_evaluate_three_pm_models_has_no_same_day_leakage(self) -> None:
         logs = []
         for day_i in range(1, 7):

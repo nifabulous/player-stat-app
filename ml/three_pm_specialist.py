@@ -311,6 +311,34 @@ def load_nba_three_pm_logs(db_path: str | Path) -> list[dict[str, Any]]:
     return logs
 
 
+def _row_available_at(row: dict[str, Any]) -> str:
+    base = str(row.get("scheduled_at") or f"{row['game_day']}T00:00:00Z")
+    return max(base, str(row.get("game_updated_at") or ""), str(row.get("line_updated_at") or ""))
+
+
+def _advance_history(day, pending_logs, pending_idx, ready_buffer, player_hist, team_allowed_tpa, team_allowed_games, seen_team_games):
+    cutoff_ts = f"{day}T00:00:00Z"
+    while pending_idx < len(pending_logs) and _row_available_at(pending_logs[pending_idx]) <= cutoff_ts:
+        ready_buffer.append(pending_logs[pending_idx])
+        pending_idx += 1
+    still_waiting, add_tpa, add_tpm, add_min, add_games = [], 0.0, 0.0, 0.0, 0
+    for lr in ready_buffer:
+        if lr["game_day"] >= day:
+            still_waiting.append(lr)
+            continue
+        player_hist[lr["player_id"]].append({"minutes": lr["minutes"], "tpa": lr["tpa"], "tpm": lr["tpm"]})
+        add_tpa += lr["tpa"]
+        add_tpm += lr["tpm"]
+        add_min += lr["minutes"]
+        team_allowed_tpa[lr["opp_team_id"]] += lr["tpa"]
+        tg_key = (lr["game_id"], lr["opp_team_id"])
+        if tg_key not in seen_team_games:
+            seen_team_games.add(tg_key)
+            team_allowed_games[lr["opp_team_id"]] += 1
+            add_games += 1
+    return pending_idx, still_waiting, add_tpa, add_tpm, add_min, add_games
+
+
 def evaluate_three_pm_models(
     logs: list[dict[str, Any]],
     *,
@@ -334,23 +362,38 @@ def evaluate_three_pm_models(
     league_min = 0.0
     league_games = 0  # team-game count
 
+    day_team_tpa_by_day: dict[str, list[dict[str, Any]]] = by_day
+    available_days = sorted(day_team_tpa_by_day.keys())
+
     models = ("two_stage_negbin", "season_poisson", "rolling_10_poisson")
     losses: dict[str, list[float]] = {m: [] for m in models}
     briers: dict[str, list[float]] = {m: [] for m in models}
     cal_pairs: dict[str, list[tuple[float, float]]] = {m: [] for m in models}
     by_line_loss: dict[str, dict[str, list[float]]] = {m: {str(l): [] for l in eval_lines} for m in models}
 
+    pending_logs = sorted(logs, key=_row_available_at)
+    pending_idx = 0
+    ready_buffer: list[dict[str, Any]] = []
+    seen_team_games: set[tuple[str, str]] = set()
     evaluated_player_games = 0
     evaluated_days = 0
 
-    for day_idx, day in enumerate(days):
-        day_rows = by_day[day]
-        # Score strictly using information accumulated before `day`.
+    for day_idx, day in enumerate(available_days):
+        day_rows = day_team_tpa_by_day[day]
+        pending_idx, ready_buffer, d_tpa, d_tpm, d_min, d_games = _advance_history(
+            day, pending_logs, pending_idx, ready_buffer, player_hist,
+            team_allowed_tpa, team_allowed_games, seen_team_games,
+        )
+        league_tpa += d_tpa
+        league_tpm += d_tpm
+        league_min += d_min
+        league_games += d_games
+
         if day_idx >= warmup_days and league_tpa > 0.0 and league_min > 0.0 and league_games > 0:
             evaluated_days += 1
             lg_tpp = league_tpm / league_tpa
             lg_tpa_per_min = league_tpa / league_min
-            lg_team_tpa_pg = league_tpa / league_games
+            lg_team_tpa_pg = league_tpa / max(1, league_games)
             lg_min_pg = league_min / max(1, sum(len(v) for v in player_hist.values()))
 
             for r in day_rows:
@@ -394,21 +437,6 @@ def evaluate_three_pm_models(
                         cal_pairs[m].append((y, pm))
                         by_line_loss[m][str(line)].append(ll)
 
-        # Now update histories after scoring the whole day.
-        day_team_tpa: dict[tuple[str, str], float] = defaultdict(float)
-        for r in day_rows:
-            player_hist[r["player_id"]].append(
-                {"minutes": r["minutes"], "tpa": r["tpa"], "tpm": r["tpm"]}
-            )
-            league_tpa += r["tpa"]
-            league_tpm += r["tpm"]
-            league_min += r["minutes"]
-            day_team_tpa[(r["game_id"], r["opp_team_id"])] += r["tpa"]
-        for (_, defending_team_id), allowed_tpa in day_team_tpa.items():
-            team_allowed_tpa[defending_team_id] += allowed_tpa
-            team_allowed_games[defending_team_id] += 1
-            league_games += 1
-
     metrics: dict[str, Any] = {}
     for m in models:
         n = len(losses[m])
@@ -429,7 +457,7 @@ def evaluate_three_pm_models(
         "evaluatedDays": evaluated_days,
         "evaluatedPlayerGames": evaluated_player_games,
         "warmupDays": warmup_days,
-        "observationCutoffMode": "final-db-snapshot",
+        "observationCutoffMode": "observation-timestamp-bounded",
         "evalLines": list(eval_lines),
         "params": {
             "priorAttempts": prior_attempts,
@@ -515,13 +543,26 @@ def evaluate_market_benchmark(
     for r in threes_rows:
         rows_by_day[str(r["day"])].append(r)
 
-    all_days = sorted(set(by_day.keys()) | set(rows_by_day.keys()))
+    pending_logs = sorted(logs, key=_row_available_at)
+    pending_idx = 0
+    ready_buffer: list[dict[str, Any]] = []
+    seen_team_games: set[tuple[str, str]] = set()
+    all_days = sorted(rows_by_day.keys())
     mkt_losses: list[float] = []
     spec_losses: list[float] = []
     scored_days: set[str] = set()
 
     for day in all_days:
-        if day in rows_by_day and league_tpa > 0 and league_min > 0 and league_games > 0:
+        pending_idx, ready_buffer, d_tpa, d_tpm, d_min, d_games = _advance_history(
+            day, pending_logs, pending_idx, ready_buffer, player_hist,
+            team_allowed_tpa, team_allowed_games, seen_team_games,
+        )
+        league_tpa += d_tpa
+        league_tpm += d_tpm
+        league_min += d_min
+        league_games += d_games
+
+        if league_tpa > 0 and league_min > 0 and league_games > 0:
             lg_tpp = league_tpm / league_tpa
             lg_tpa_per_min = league_tpa / league_min
             lg_team_tpa_pg = league_tpa / league_games
@@ -554,20 +595,6 @@ def evaluate_market_benchmark(
                 mkt_losses.append(_log_loss_binary(y_over, p_mkt_over))
                 spec_losses.append(_log_loss_binary(y_over, p_spec_cond))
                 scored_days.add(day)
-
-        day_team_tpa: dict[tuple[str, str], float] = defaultdict(float)
-        for lr in by_day.get(day, []):
-            player_hist[lr["player_id"]].append(
-                {"minutes": lr["minutes"], "tpa": lr["tpa"], "tpm": lr["tpm"]}
-            )
-            league_tpa += lr["tpa"]
-            league_tpm += lr["tpm"]
-            league_min += lr["minutes"]
-            day_team_tpa[(lr["game_id"], lr["opp_team_id"])] += lr["tpa"]
-        for (_, defending_team_id), allowed_tpa in day_team_tpa.items():
-            team_allowed_tpa[defending_team_id] += allowed_tpa
-            team_allowed_games[defending_team_id] += 1
-            league_games += 1
 
     n = len(mkt_losses)
     if n == 0:
