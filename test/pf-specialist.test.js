@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
-const {runPfSpecialist, getPfReportByRunId, settlePfForecasts} = require('../server/agents/pf-specialist');
+const {runPfSpecialist, getPfReportByRunId, getPfPerformance, settlePfForecasts} = require('../server/agents/pf-specialist');
 const {runAgents} = require('../server/run-agents');
 const {runAgentShadowWorkflow} = require('../server/agent-operationalisation');
 
@@ -89,5 +89,49 @@ test('PF specialist keeps an excluded player conditional estimate separate from 
     assert.ok(player.expectedPersonalFoulsIfPlaying > 0);
     assert.equal(player.p1Plus, 0);
     assert.equal(player.projectionCondition, 'excluded');
+  } finally { db.close(); }
+});
+
+test('PF settlement corrects a DNP void when a later box score confirms the player played', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    db.exec(`UPDATE games SET status = 'final', home_score = 100, away_score = 90, updated_at = '2026-12-20T05:00:00Z' WHERE id = 'pf-next';
+      INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at)
+      VALUES ('pf-next', 'pf-p1', 'pf-t1', 'fixture', 0, 0, 0, '{}', '2026-12-20T05:00:00Z');`);
+    const voided = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T06:00:00Z'});
+    assert.equal(voided.void, 1);
+    db.prepare("UPDATE player_game_lines SET played = 1, minutes = 30, counts_json = '{\"pf\":2}', updated_at = '2026-12-20T07:00:00Z' WHERE game_id = 'pf-next' AND player_id = 'pf-p1'").run();
+    const corrected = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T08:00:00Z'});
+    assert.equal(corrected.revised, 1);
+    const rows = db.prepare('SELECT settlement_status AS status, actual_personal_fouls AS pf FROM specialist_forecast_settlements WHERE forecast_id = (SELECT id FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = \'pf-p1\') ORDER BY revision').all(run.id);
+    assert.deepEqual(rows.map(row => ({status: row.status, pf: row.pf})), [{status: 'void', pf: null}, {status: 'settled', pf: 2}]);
+  } finally { db.close(); }
+});
+
+test('PF performance keeps model-version metrics independent for the same player-game', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    const source = db.prepare('SELECT * FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = ? LIMIT 1').get(run.id, 'pf-p1');
+    db.prepare(`INSERT INTO agent_runs
+      (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json)
+      VALUES ('pf-version-2-run', 'pf-specialist', '2', 'basketball', '2026/27', '{}', 'pf-version-2-hash', 'completed', 'deterministic', 'rules', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', '{}')`).run();
+    db.prepare(`INSERT INTO specialist_forecasts
+      (id, agent_run_id, agent_name, model_version, sport, league, season, game_id, player_id, forecast_at, data_cutoff,
+       expected_minutes, foul_rate_per_minute, expected_personal_fouls, probabilities_json, opponent_factor,
+       injury_status, reason_codes_json, input_evidence_json, status, created_at)
+      VALUES ('pf-version-2-forecast', 'pf-version-2-run', 'pf-specialist', '2', 'basketball', 'NBA', '2026/27', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`).run(
+      source.game_id, source.player_id, source.forecast_at, source.data_cutoff, source.expected_minutes,
+      source.foul_rate_per_minute, source.expected_personal_fouls, source.probabilities_json, source.opponent_factor,
+      source.injury_status, source.reason_codes_json, source.input_evidence_json, source.created_at);
+    const performance = getPfPerformance(db, {season: '2026/27', maxForecasts: 100});
+    assert.equal(performance.byModelVersion['1'].forecasts, 2);
+    assert.equal(performance.byModelVersion['2'].forecasts, 1);
+    const limited = getPfPerformance(db, {season: '2026/27', maxForecasts: 1});
+    assert.equal(limited.totalUnique, 3);
+    assert.equal(limited.truncated, true);
   } finally { db.close(); }
 });

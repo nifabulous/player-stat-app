@@ -103,7 +103,7 @@ function dataReliability(games, missing) {
   return 'Low';
 }
 
-function reasonCodesFor({games, missing, foulRate, leagueRate, recent, expectedMinutes, baseMinutes, opponentFactor, history, position}) {
+function reasonCodesFor({games, missing, foulRate, leagueRate, recent, expectedMinutes, baseMinutes, opponentFactor, history, position, defensiveRoleChangeSupported = false}) {
   const codes = [];
   if (games < DEFAULTS.lowSampleThreshold) codes.push('LOW_SAMPLE_SIZE');
   if (missing > 0) codes.push('MISSING_PF_HISTORY');
@@ -118,7 +118,7 @@ function reasonCodesFor({games, missing, foulRate, leagueRate, recent, expectedM
   const foulOuts = history.filter(row => Number(row.pf) >= 6).length;
   const foulTrouble = history.some(row => Number(row.pf) >= 5) || foulOuts >= 1;
   if (foulTrouble) codes.push('FOUL_TROUBLE_RISK');
-  if (position && ['C', 'PF'].includes(String(position).toUpperCase()) && opponentFactor >= 1.03) codes.push('DEFENSIVE_ROLE_CHANGE');
+  if (defensiveRoleChangeSupported && position && ['C', 'PF'].includes(String(position).toUpperCase()) && opponentFactor >= 1.03) codes.push('DEFENSIVE_ROLE_CHANGE');
   return [...new Set(codes.filter(code => SIGNALS.includes(code)))];
 }
 
@@ -138,6 +138,7 @@ function scorePfPlayer(history = [], {
   model = 'bounded-negative-binomial',
   missingGames = 0,
   position = null,
+  defensiveRoleChangeSupported = false,
 } = {}) {
   const rawHistory = Array.isArray(history) ? history : [];
   const rows = validHistory(rawHistory);
@@ -156,7 +157,7 @@ function scorePfPlayer(history = [], {
     : tailProbabilities(rawExpected, {model, phi: overdispersionPhi, maxCount: maxFouls});
   const recent = recentRate(rows, recentFormWindow);
   const codes = reasonCodesFor({games: rows.length, missing, foulRate: rate, leagueRate: leagueFoulRate,
-    recent, expectedMinutes: minutes, baseMinutes: baselineMinutes, opponentFactor: opponent, history: rows, position});
+    recent, expectedMinutes: minutes, baseMinutes: baselineMinutes, opponentFactor: opponent, history: rows, position, defensiveRoleChangeSupported});
   const result = {
     games: rows.length,
     missingGames: missing,
