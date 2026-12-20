@@ -580,6 +580,7 @@ test('importBasketballBatch imports EuroLeague history, skips finals incremental
 test('resolveBasketballPlayer fails closed on unversioned birth dates when draft tables are absent', () => {
   const db = openDb(':memory:');
   try {
+    db.exec('DROP TABLE basketball_player_alias_observations');
     db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active)
       VALUES ('t-no-draft', 'basketball', 'EuroLeague', 'Test Club', 1)`).run();
     db.prepare(`INSERT INTO canonical_players (id, sport, display_name, birth_date, created_at)
