@@ -221,9 +221,18 @@ def load_nba_pf_logs(db_path: str | Path) -> list[dict[str, Any]]:
         rows = con.execute("""
             SELECT g.id AS game_id, substr(g.scheduled_at, 1, 10) AS game_day, g.scheduled_at,
                    g.updated_at AS game_updated_at, pgl.updated_at AS line_updated_at,
+                   pgl.personal_fouls_imported_at AS pf_line_imported_at,
+                   pgl.personal_fouls_observed_at AS pf_line_observed_at,
+                   pfo.latest_imported_at AS pf_imported_at, pfo.latest_observed_at AS pf_observed_at,
                    pgl.player_id, pgl.team_id, pgl.minutes,
                    CAST(json_extract(pgl.counts_json, '$.pf') AS REAL) AS pf
             FROM player_game_lines pgl JOIN games g ON g.id = pgl.game_id
+            LEFT JOIN (
+                SELECT game_id, player_id, MAX(imported_at) AS latest_imported_at,
+                       MAX(observed_at) AS latest_observed_at
+                FROM personal_foul_observations
+                GROUP BY game_id, player_id
+            ) pfo ON pfo.game_id = pgl.game_id AND pfo.player_id = pgl.player_id
             WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.status = 'final'
               AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
               AND json_extract(pgl.counts_json, '$.pf') IS NOT NULL
@@ -246,7 +255,7 @@ def _timestamp_ms(value: Any) -> float:
 
 
 def _available_at(row: dict[str, Any]) -> float:
-    return max(_timestamp_ms(row.get(key)) for key in ("scheduled_at", "game_updated_at", "line_updated_at"))
+    return max(_timestamp_ms(row.get(key)) for key in ("scheduled_at", "game_updated_at", "line_updated_at", "pf_line_imported_at", "pf_line_observed_at", "pf_imported_at", "pf_observed_at"))
 
 
 def evaluate_chronological(logs: list[dict[str, Any]], *, warmup_days: int = 20) -> dict[str, Any]:
@@ -271,7 +280,9 @@ def evaluate_chronological(logs: list[dict[str, Any]], *, warmup_days: int = 20)
             histories[row["player_id"]].append({
                 "minutes": float(row["minutes"]), "pf": float(row["pf"]),
                 "scheduled_at": row.get("scheduled_at"), "game_updated_at": row.get("game_updated_at"),
-                "line_updated_at": row.get("line_updated_at"),
+                "line_updated_at": row.get("line_updated_at"), "pf_imported_at": row.get("pf_imported_at"),
+                "pf_observed_at": row.get("pf_observed_at"), "pf_line_imported_at": row.get("pf_line_imported_at"),
+                "pf_line_observed_at": row.get("pf_line_observed_at"),
             })
     if not results:
         return {"warmupDays": warmup_days, "evaluatedDays": 0, "evaluatedPlayerGames": 0, "mae": None, "rmse": None, "thresholds": {}}

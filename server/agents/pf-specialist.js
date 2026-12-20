@@ -198,7 +198,9 @@ function runPfSpecialist(db, {
       const storage = persistSpecialistForecasts(db, {agentRunId: id, agentName: AGENT_NAME, modelVersion: AGENT_VERSION, season, forecastAt: asOf, dataCutoff: asOf, projections});
       projections.sort((left, right) => (right.expectedPersonalFouls || 0) - (left.expectedPersonalFouls || 0) || String(left.playerName).localeCompare(String(right.playerName)));
       const injuryExcluded = projections.filter(item => item.reasonCodes.includes('INJURY_OUT'));
-      const highFoulCandidates = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p4Plus || 0) >= THRESHOLDS.highFoulShortlistP4Plus);
+      const highFoulSignals = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p4Plus || 0) >= THRESHOLDS.highFoulShortlistP4Plus);
+      const highFoulCandidates = highFoulSignals.filter(item => item.shortlistEligibility?.eligible);
+      const highFoulShortlistExcluded = highFoulSignals.filter(item => !item.shortlistEligibility?.eligible);
       const lowFoulCandidates = projections.filter(item => item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= THRESHOLDS.lowFoulShortlistP2Plus);
       const lowFoulShortlistExcluded = projections.filter(item => !item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= THRESHOLDS.lowFoulShortlistP2Plus);
       const questionableCandidates = projections.filter(item => item.reasonCodes.includes('INJURY_QUESTIONABLE'));
@@ -206,7 +208,8 @@ function runPfSpecialist(db, {
         status: 'completed', shadowOnly: true, oddsFree: true, injuryAware: true, modelVersion: AGENT_VERSION,
         rosterSource: 'latest-pre-cutoff-game', asOf, dataCutoff: asOf, horizonHours: horizon,
         gamesCount: context.games.length, analyzed: projections.length,
-        highFoulCandidatesCount: highFoulCandidates.length, lowFoulCandidatesCount: lowFoulCandidates.length,
+        highFoulCandidatesCount: highFoulCandidates.length, highFoulCandidatesAllCount: highFoulSignals.length,
+        highFoulShortlistExcludedCount: highFoulShortlistExcluded.length, lowFoulCandidatesCount: lowFoulCandidates.length,
         lowFoulShortlistExcludedCount: lowFoulShortlistExcluded.length, questionableCount: questionableCandidates.length,
         injuryExcludedCount: injuryExcluded.length, storage, coverage: context.coverage, teamMinutesSummary, thresholds: THRESHOLDS,
         highFoulCandidates, lowFoulCandidates, injuryExcluded, projections,
