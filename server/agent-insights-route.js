@@ -9,9 +9,19 @@ const {getModelImprovementReport} = require('./agents/model-improvement');
 const {analyzeTicket, getTicketAnalysisReport} = require('./agents/ticket-analysis');
 const {getDailyBriefingReport, runDailyBriefingAgent} = require('./agents/daily-briefing');
 const {getLatestThreePmReport, getThreePmReportByRunId, runThreePmSpecialist} = require('./agents/three-pm-specialist');
+const {evaluateFrozenThreePm} = require('./agents/three-pm-eval');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
+  if (url.pathname === '/api/agents/three-pm/eval') {
+    if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/three-pm/eval'});
+    const reqSport = url.searchParams.get('sport') || 'basketball';
+    if (reqSport !== 'basketball') return send(400, {error: '3PM evaluation currently supports basketball only'});
+    const seasonText = url.searchParams.get('season');
+    if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
+    const ver = url.searchParams.get('agentVersion');
+    return send(200, evaluateFrozenThreePm(db, {season: seasonText || '2026/27', ...(ver ? {agentVersion: ver} : {})}));
+  }
   if (url.pathname === '/api/agents/three-pm') {
     if (req?.method === 'POST') {
       let body;

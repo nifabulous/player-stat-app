@@ -5,6 +5,7 @@ function renderThreePmSection(){
     return '<div class="empty">The 3PM Specialist currently supports basketball only. Switch to Basketball to view Over 3PM projections.</div>';
   }
   const req = state.aiThreePm || {};
+  const evalData = state.aiThreePmEval || null;
   if (req.loading && !req.data) return '<div class="empty">Loading 3PM Specialist report…</div>';
   if (req.error && !req.data) {
     return `<div class="empty">Could not load 3PM Specialist: ${esc(req.error)} <button class="btn" type="button" data-insights-retry>Retry</button></div>`;
@@ -161,6 +162,32 @@ function renderThreePmSection(){
       </table></div>
     </section>
     <section class="card gap">
+      <div class="cardhead"><h3>Frozen performance by version</h3><span class="dataset-meta">auto-evaluated</span></div>
+      ${evalData ? (() => {
+        const verEntries = Object.entries(evalData.byVersion || {});
+        const verRows = verEntries.length
+          ? verEntries.map(([ver, v]) => `<tr>
+              <td class="l">v${esc(ver)}</td>
+              <td>${insightInt(v.settledPlayerGames)}</td>
+              <td>${insightInt(v.pendingPlayerGames)}</td>
+              <td>${insightInt(v.uniqueGames)} / ${insightInt(v.uniqueGameDays)}</td>
+              <td>${insightInt(v.exclusions?.confirmedDnp ?? 0)}</td>
+              <td>${insightInt(v.exclusions?.missingPlayerGameRecord ?? 0)}</td>
+              <td>${v.overall?.observedRate === null ? 'n/a' : insightPct(v.overall.observedRate)}</td>
+              <td>${v.overall?.meanPredicted === null ? 'n/a' : insightPct(v.overall.meanPredicted)}</td>
+              <td>${v.overall?.logLoss === null ? 'n/a' : insightNum(v.overall.logLoss, 4)}</td>
+            </tr>`).join('')
+          : '<tr><td colspan="9" class="empty">No frozen runs recorded yet.</td></tr>';
+        const mkt = evalData.market?.nonSgm || {};
+        const sgm = evalData.market?.sgm || {};
+        return `<div class="tableWrap"><table class="grid-table">
+          <thead><tr><th class="l">Version</th><th>Settled</th><th>Pending</th><th>Games / days</th><th>DNP</th><th>Missing row</th><th>Observed</th><th>Predicted</th><th>Log loss</th></tr></thead>
+          <tbody>${verRows}</tbody>
+        </table></div>
+        <p class="note">Non-SGM vs closing pre-tipoff market: ${insightInt(mkt.count ?? 0)} settled (${insightInt(evalData.market?.pendingQuotes ?? 0)} pending), market LL ${mkt.marketLogLoss === null || mkt.marketLogLoss === undefined ? 'n/a' : insightNum(mkt.marketLogLoss, 4)}, frozen LL ${mkt.frozenLogLoss === null || mkt.frozenLogLoss === undefined ? 'n/a' : insightNum(mkt.frozenLogLoss, 4)}, simulated over ROI ${mkt.overSimulatedRoi === null || mkt.overSimulatedRoi === undefined ? 'n/a' : insightPct(mkt.overSimulatedRoi)}. SGM tracked separately: ${insightInt(sgm.count ?? 0)} settled.</p>`;
+      })() : '<p class="note">Performance summary loads automatically with the 3PM report.</p>'}
+    </section>
+    <section class="card gap">
       <div class="cardhead"><h3>All projected players</h3><span class="dataset-meta">${query ? `${fmtInt(filteredProjections.length)} of ${fmtInt(allProjections.length)} players` : `${fmtInt(allProjections.length)} players`}</span></div>
       <div class="tableWrap"><table class="grid-table">
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Min</th><th>Proj 3PA</th><th>Shrunk 3P%</th><th>Proj 3PM</th><th>1+</th><th>2+</th><th>3+</th><th>4+</th><th class="l">Signals</th></tr></thead>
@@ -174,19 +201,32 @@ async function loadAiThreePm({force = false} = {}){
   const season = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
   const prev = state.aiThreePm || {};
   if (prev.loading && prev.season === season && !force) return;
-  if (force || prev.season !== season) state.aiThreePmAbortController?.abort();
-  state.aiThreePmAbortController = new AbortController();
+  if (force || prev.season !== season) {
+    state.aiThreePmAbortController?.abort();
+    if (prev.season !== season) state.aiThreePmEval = null;
+  }
+  const controller = new AbortController();
+  state.aiThreePmAbortController = controller;
   state.aiThreePm = {...prev, season, loading: true, error: null};
   renderAiInsights();
   try {
     if (typeof loadPlayerPhotos === 'function' && typeof PLAYER_PHOTOS === 'object' && !Object.keys(PLAYER_PHOTOS).length) {
       void loadPlayerPhotos();
     }
-    const response = await fetch(`/api/agents/three-pm?sport=basketball&season=${encodeURIComponent(season)}`, {signal: state.aiThreePmAbortController.signal});
+    const response = await fetch(`/api/agents/three-pm?sport=basketball&season=${encodeURIComponent(season)}`, {signal: controller.signal});
     const body = await response.json();
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
-    if (state.sport !== 'basketball') return;
+    if (state.sport !== 'basketball' || state.aiThreePmAbortController !== controller) return;
     state.aiThreePm = {season, data: body, loading: false, running: false, error: null};
+    fetch(`/api/agents/three-pm/eval?sport=basketball&season=${encodeURIComponent(season)}`, {signal: controller.signal})
+      .then(r => (r.ok ? r.json() : null))
+      .then(evalBody => {
+        if (evalBody && state.sport === 'basketball' && state.aiThreePmAbortController === controller && evalBody.season === season) {
+          state.aiThreePmEval = evalBody;
+          renderAiInsights();
+        }
+      })
+      .catch(() => {});
   } catch (error) {
     if (error.name === 'AbortError' || state.sport !== 'basketball') return;
     state.aiThreePm = {...(state.aiThreePm || {}), season, loading: false, running: false, error: error.message};

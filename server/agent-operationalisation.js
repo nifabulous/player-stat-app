@@ -3,6 +3,7 @@
 const {runHeadAnalyst} = require('./agents/head-analyst');
 const {runPostGameAnalyst} = require('./agents/post-game');
 const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
+const {runThreePmEval} = require('./agents/three-pm-eval');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
 function latestPredictionRun(db, {sport = 'basketball', competition = 'global', season = '2026/27', now} = {}) {
@@ -31,9 +32,12 @@ function runAgentShadowWorkflow(db, {sport = 'basketball', competition = 'global
   const threePm = supportsAgent(adapter, 'three-pm')
     ? runThreePmSpecialist(db, {sport: adapter.sport, competition: adapter.competition, season, now, horizonHours})
     : skippedAgentResult(adapter, 'three-pm');
-  const status = [head.status, postgame.status, threePm.status].includes('failed') ? 'failed'
+  const threePmEval = supportsAgent(adapter, 'three-pm')
+    ? runThreePmEval(db, {sport: adapter.sport, competition: adapter.competition, season, now})
+    : skippedAgentResult(adapter, 'three-pm-eval');
+  const status = [head.status, postgame.status, threePm.status, threePmEval.status].includes('failed') ? 'failed'
     : [head.status, postgame.status].includes('blocked') ? 'blocked' : 'completed';
-  return {status, head, postgame, threePm, shadowMode: true};
+  return {status, head, postgame, threePm, threePmEval, shadowMode: true};
 }
 
 module.exports = {latestPredictionRun, runAgentShadowWorkflow};
