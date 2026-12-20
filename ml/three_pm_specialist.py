@@ -422,20 +422,23 @@ def evaluate_three_pm_models(
                 rolling10_mean = sum(h["tpm"] for h in last10) / len(last10)
 
                 for line in eval_lines:
-                    k = line_to_over_threshold(line)
+                    if float(r["tpm"]) == float(line):
+                        continue
+                    k, is_int = line_to_over_threshold(line), float(line).is_integer() and float(line) >= 0.0
                     y = 1.0 if r["tpm"] >= k else 0.0
+                    def _cp(fn, m_val):
+                        po = fn(m_val, k)
+                        return po if not is_int else (po / max(1e-9, 1.0 - _clamp(fn(m_val, int(line)) - po, 0.0, 1.0)))
                     p_map = {
-                        "two_stage_negbin": negbin_prob_at_least(pred["expectedTpm"], k, phi=phi),
-                        "season_poisson": poisson_prob_at_least(season_mean, k),
-                        "rolling_10_poisson": poisson_prob_at_least(rolling10_mean, k),
+                        "two_stage_negbin": _cp(lambda mv, kv: negbin_prob_at_least(mv, kv, phi=phi), pred["expectedTpm"]),
+                        "season_poisson": _cp(poisson_prob_at_least, season_mean),
+                        "rolling_10_poisson": _cp(poisson_prob_at_least, rolling10_mean),
                     }
                     for m in models:
                         pm = p_map[m]
                         ll = _log_loss_binary(y, pm)
-                        losses[m].append(ll)
-                        briers[m].append(_brier_binary(y, pm))
-                        cal_pairs[m].append((y, pm))
-                        by_line_loss[m][str(line)].append(ll)
+                        losses[m].append(ll); briers[m].append(_brier_binary(y, pm))
+                        cal_pairs[m].append((y, pm)); by_line_loss[m][str(line)].append(ll)
 
     metrics: dict[str, Any] = {}
     for m in models:
@@ -626,20 +629,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     logs = load_nba_three_pm_logs(args.db)
-    evaluation = evaluate_three_pm_models(
-        logs,
-        warmup_days=args.warmup_days,
-        prior_attempts=args.prior_attempts,
-        prior_minutes=args.prior_minutes,
-        phi=args.phi,
-    )
-    market = evaluate_market_benchmark(
-        args.db,
-        logs,
-        prior_attempts=args.prior_attempts,
-        prior_minutes=args.prior_minutes,
-        phi=args.phi,
-    )
+    evaluation = evaluate_three_pm_models(logs, warmup_days=args.warmup_days, prior_attempts=args.prior_attempts, prior_minutes=args.prior_minutes, phi=args.phi)
+    market = evaluate_market_benchmark(args.db, logs, prior_attempts=args.prior_attempts, prior_minutes=args.prior_minutes, phi=args.phi)
     output = {"shadowOnly": True, "totalLogs": len(logs), "evaluation": evaluation, "marketBenchmark": market}
     print(json.dumps(output, indent=2 if not args.json else None))
     return 0
