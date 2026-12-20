@@ -69,6 +69,12 @@ function selectionSide(outcome) {
   return null;
 }
 
+function inactiveOutcome(outcome) {
+  if (outcome?.isActive === false || outcome?.isActive === 0) return true;
+  const status = String(outcome?.isActive ?? outcome?.status ?? '').trim().toLowerCase();
+  return ['0', 'false', 'inactive', 'closed', 'suspended'].includes(status);
+}
+
 function normalizeSportyBetBasketballMarketQuotes(event) {
   const quotes = [];
   for (const market of Array.isArray(event?.markets) ? event.markets : []) {
@@ -84,7 +90,7 @@ function normalizeSportyBetBasketballMarketQuotes(event) {
     for (const outcome of Array.isArray(market?.outcomes) ? market.outcomes : []) {
       const odds = number(outcome?.odds ?? outcome?.price);
       const selection = selectionSide(outcome);
-      if (outcome?.isActive === 0 || odds === null || odds <= 1 || !selection) continue;
+      if (inactiveOutcome(outcome) || odds === null || odds <= 1 || !selection) continue;
       const label = String(outcome?.desc || outcome?.name || outcome?.label || '').trim();
       const line = parseSpecifierNumber(market?.specifier, 'total') ?? outcomeLine(outcome, label);
       if (line === null) continue;
@@ -138,6 +144,7 @@ module.exports = {
   fetchSportyBetBasketballEventMarkets,
   fetchSportyBetBasketballEvents,
   includesOvertime,
+  inactiveOutcome,
   marketKey,
   normalizeSportyBetBasketballMarketQuotes,
   outcomeLine,

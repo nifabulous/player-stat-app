@@ -79,3 +79,18 @@ test('captures direct SportyBet basketball quotes into canonical game market lin
   assert.equal(quarter.payload.period, 'q1');
   db.close();
 });
+
+test('reports no-matches when the feed has no canonical event or usable market', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const fetchImpl = async () => response({bizCode: 10000, data: {totalNum: 0, tournaments: []}});
+  const result = await runSportyBetBasketballCapture({
+    db,
+    env: {PSL_SPORTYBET_BASE_URL: 'https://www.sportybet.com/api/ng'},
+    options: {competition: 'EuroLeague', season: '2026/27', now: '2026-12-05T10:00:00.000Z'},
+    fetchImpl,
+  });
+  assert.equal(result.status, 'no-matches');
+  assert.equal(result.written, 0);
+  db.close();
+});

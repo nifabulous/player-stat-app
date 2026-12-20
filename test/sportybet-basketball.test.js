@@ -94,3 +94,14 @@ test('does not turn a missing outcome line into zero when a later fallback exist
   assert.equal(quotes[0].line, 72.5);
   assert.equal(quotes[1].line, 72.5);
 });
+
+test('skips inactive outcomes represented by boolean false', () => {
+  const quotes = normalizeSportyBetBasketballMarketQuotes({
+    ...event,
+    markets: [{id: '18', name: 'Over/Under', specifier: 'total=72.5', outcomes: [
+      {id: '12', desc: 'Over 72.5', odds: '1.9', isActive: false},
+      {id: '13', desc: 'Under 72.5', odds: '1.9', isActive: true},
+    ]}],
+  });
+  assert.deepEqual(quotes.map(quote => quote.selection), ['under']);
+});

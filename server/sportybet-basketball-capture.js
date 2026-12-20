@@ -162,7 +162,8 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
       captures.push({competition: game.league, gameId: game.gameId, eventId: event.eventId, rows: rows.length});
     }
   }
-  return {status: options.dryRun ? 'dry-run' : 'succeeded', sport: 'basketball', provider: 'sportybet',
+  const status = written > 0 ? (options.dryRun ? 'dry-run' : 'succeeded') : 'no-matches';
+  return {status, sport: 'basketball', provider: 'sportybet',
     season, now, availableEvents: feed.events.length, requests: feed.requests, cacheHits: feed.cacheHits,
     matched, written, skipped, captures};
 }
