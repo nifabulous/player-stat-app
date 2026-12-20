@@ -270,9 +270,9 @@ function loadUpcomingGames(db, {season, gameId, asOf, horizonHours}) {
   const end = new Date(Date.parse(asOf) + hours(horizonHours) * 60 * 60 * 1000).toISOString();
   const clauses = [
     "g.sport = 'basketball'", "g.league = 'NBA'", 'g.season = ?', "g.status = 'scheduled'",
-    'g.scheduled_at >= ?', 'g.scheduled_at < ?',
+    'g.scheduled_at >= ?', 'g.scheduled_at < ?', 'g.updated_at <= ?',
   ];
-  const args = [season, asOf, end];
+  const args = [season, asOf, end, asOf];
   if (gameId) { clauses.push('g.id = ?'); args.push(gameId); }
   return db.prepare(`
     SELECT g.id AS gameId, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
