@@ -20,16 +20,19 @@ function round(value, digits = 2) {
   return Math.round(value * factor) / factor;
 }
 
-function computeParticipationProb(recentPlayedCount, teamRecentCount) {
-  if (!teamRecentCount || teamRecentCount <= 0) return null;
+function computeParticipationProb(recentPlayedCount, teamRecentCount, hasPlayerTeamHistory) {
+  if (!teamRecentCount || teamRecentCount <= 0 || !hasPlayerTeamHistory) return null;
   return clamp(recentPlayedCount / teamRecentCount, 0, 1);
 }
 
+// Role identification uses observed team appearance rate. Once a player qualifies
+// as a starter and is not marked out, keep their conditional minutes un-discounted
+// rather than multiplying by appearance rate (which double-discounts returning starters).
 function weightForRole(role, participationProb) {
-  const p = participationProb === null ? 0.5 : participationProb;
-  if (role === 'starter') return clamp(p, 0, 1);
-  if (role === 'rotation') return clamp(0.25 + 0.75 * p, 0, 1);
-  return clamp(p * 0.6, 0, 0.65);
+  if (role === 'starter') return 1.0;
+  if (participationProb === null) return 0.5;
+  if (role === 'rotation') return clamp(0.6 + 0.4 * participationProb, 0.6, 1.0);
+  return clamp(participationProb * 0.6, 0, 0.6);
 }
 
 function reconcileTeamMinutes(teamItems, {
@@ -68,12 +71,13 @@ function reconcileTeamMinutes(teamItems, {
     let playedRecent = 0;
     const lookupKey = teamId ? `${teamId}:${item.playerId}` : item.playerId;
     const playedIds = playerPlayedGameIds.get(lookupKey);
+    const hasPlayerTeamHistory = Boolean(playedIds && playedIds.size > 0);
     if (playedIds && teamRecentCount > 0) {
       for (const gid of recentSet) {
         if (playedIds.has(gid)) playedRecent += 1;
       }
     }
-    const participationProb = computeParticipationProb(playedRecent, teamRecentCount);
+    const participationProb = computeParticipationProb(playedRecent, teamRecentCount, hasPlayerTeamHistory);
     item.participationProb = participationProb === null ? null : round(participationProb, 3);
     const scoreWeight = participationProb === null ? 0.5 : participationProb;
     active.push({

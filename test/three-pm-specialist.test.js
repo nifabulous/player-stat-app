@@ -376,6 +376,7 @@ test('reconcileTeamMinutes discounts high-minute players with zero recent appear
     ...Array.from({length: 5}, (_, i) => makePlayer(`s${i}`, 32, 10)),
     ...Array.from({length: 5}, (_, i) => makePlayer(`r${i}`, 20, 8)),
   ];
+  playerPlayedGameIds.set('absent_star', new Set(['g_old']));
 
   reconcileTeamMinutes(teamItems, {
     teamRecentGameIds: recentGames,
@@ -390,20 +391,27 @@ test('reconcileTeamMinutes discounts high-minute players with zero recent appear
   assert.equal(absent.expectedMinutes, 0);
 });
 
-test('reconcileTeamMinutes isolates appearances by teamId and does not assign starter when team history is missing', () => {
+test('reconcileTeamMinutes isolates appearances by teamId and distinguishes missing history from zero appearances', () => {
   const recentGames = ['g1', 'g2', 'g3', 'g4'];
   const playerPlayedGameIds = new Map([
     ['t_opp:p_traded', new Set(['g1', 'g2', 'g3', 'g4'])],
     ['t_home:p_home', new Set(['g1', 'g2', 'g3', 'g4'])],
+    ['t_home:p_returning', new Set(['g1', 'g2'])],
   ]);
   const teamItems = [
     {playerId: 'p_traded', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
     {playerId: 'p_home', expectedMinutes: 28, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
+    {playerId: 'p_returning', expectedMinutes: 34, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []},
   ];
   reconcileTeamMinutes(teamItems, {teamId: 't_home', teamRecentGameIds: recentGames, playerPlayedGameIds, negbinProbAtLeast});
   const traded = teamItems.find(p => p.playerId === 'p_traded');
-  assert.equal(traded.participationProb, 0);
-  assert.equal(traded.rotationRole, 'bench');
+  assert.equal(traded.participationProb, null);
+  assert.notEqual(traded.rotationRole, 'starter');
+  assert.ok(traded.expectedMinutes > 0, 'unobserved player on new team should not be zeroed out');
+
+  const returning = teamItems.find(p => p.playerId === 'p_returning');
+  assert.equal(returning.rotationRole, 'starter');
+  assert.ok(returning.expectedMinutes >= 30, `returning starter should not be halved, got ${returning.expectedMinutes}`);
 
   const noHistory = [{playerId: 'p_new', expectedMinutes: 30, projectedTpaPerMin: 0.2, opponentFactor: 1, expectedTpp: 0.35, reasonCodes: []}];
   reconcileTeamMinutes(noHistory, {teamId: 't_new', teamRecentGameIds: [], playerPlayedGameIds: new Map(), negbinProbAtLeast});
