@@ -43,10 +43,10 @@ main .phead{justify-content:flex-end;margin-bottom:12px}
 .select-trigger{border-radius:var(--radius-control)}
 .select-menu{border-radius:var(--radius-card)}
 .select-option{border-radius:6px}
-.topbar .select-shell{flex:0 1 auto}
+.topbar .select-shell,.topbar .seg{flex:0 0 auto}
 .topbar .select-trigger{min-width:0;min-height:36px;gap:12px;padding:0 34px 0 12px;font-size:13px}
 .topbar .btn{min-height:36px;padding:0 14px}
-.topbar .cmdk{flex:0 1 260px;min-width:0;height:36px;border-radius:var(--radius-control)}
+.topbar .cmdk{flex:1 1 140px;max-width:260px;min-width:0;height:36px;border-radius:var(--radius-control)}
 .topbar-end{margin-left:auto;display:flex;align-items:center;gap:8px}
 .popover-host{position:relative}
 .popover{position:absolute;right:0;top:calc(100% + 8px);z-index:50;min-width:300px;display:grid;gap:14px;padding:16px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card)}
