@@ -86,6 +86,16 @@ function countOrZero(value) {
   return number === null ? 0 : number;
 }
 
+function normalizedPosition(playerRaw) {
+  const text = String(playerRaw?.positionName || playerRaw?.position || '').trim().toLowerCase();
+  if (text === 'center' || text === 'c') return 'C';
+  if (text === 'power forward' || text === 'pf') return 'PF';
+  if (text === 'small forward' || text === 'sf') return 'SF';
+  if (text === 'shooting guard' || text === 'sg') return 'SG';
+  if (text === 'point guard' || text === 'pg') return 'PG';
+  return null;
+}
+
 function normalizeGameStatus(raw) {
   if (raw === true || String(raw).toLowerCase() === 'final' || String(raw).toLowerCase() === 'played') return 'final';
   const text = String(raw ?? '').trim().toLowerCase();
@@ -219,7 +229,7 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
     played,
     availabilityStatus: played ? 'played' : 'did-not-play',
     started: stats.startFive === true || stats.isStarter === true ? true : stats.startFive === false || stats.isStarter === false ? false : null,
-    rawPosition: playerRaw.position || playerRaw.person?.position || null,
+    rawPosition: normalizedPosition(row) || normalizedPosition(playerRaw) || normalizedPosition(playerRaw.person) || null,
     positionEvidence: null,
     minutes: minutes ?? 0,
     points: finiteOrNull(stats.points ?? stats.pts) ?? (played ? 0 : 0),

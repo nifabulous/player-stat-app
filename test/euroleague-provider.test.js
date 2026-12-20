@@ -316,6 +316,7 @@ test('parses the current EuroLeague API team and stats shapes', () => {
   const lines = euroleague.parseEuroLeagueBoxscore({
     local: {players: [{
       player: {person: {code: '007553', name: 'BALCEROWSKI, OLEK'}},
+      positionName: 'Center',
       stats: {timePlayed: 951, points: 20, fieldGoalsMade2: 9, fieldGoalsAttempted2: 9,
         fieldGoalsMade3: 0, fieldGoalsAttempted3: 0, freeThrowsMade: 2, freeThrowsAttempted: 2,
         totalRebounds: 3, assistances: 0, steals: 0, turnovers: 1, blocksFavour: 1, foulsCommited: 3,
@@ -328,6 +329,7 @@ test('parses the current EuroLeague API team and stats shapes', () => {
   assert.equal(lines[0].points, 20);
   assert.equal(lines[0].started, true);
   assert.equal(lines[0].counts.pf, 3);
+  assert.equal(lines[0].rawPosition, 'C');
 
   const sixtySecondLines = euroleague.parseEuroLeagueBoxscore({
     local: {players: [{player: {person: {code: '007554', name: 'ONE SECOND'}}, stats: {timePlayed: 60, points: 0}}]},
