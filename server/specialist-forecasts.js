@@ -45,8 +45,9 @@ function settleSpecialistForecasts(db, {
   sport = 'basketball',
   season = '2026/27',
   now = new Date().toISOString(),
+  batchSize = 2000,
 } = {}) {
-  const forecasts = db.prepare(`
+  const selectForecasts = db.prepare(`
     SELECT f.id, f.game_id AS gameId, f.player_id AS playerId, f.status,
            g.scheduled_at AS scheduledAt, l.played, l.counts_json AS countsJson,
            l.updated_at AS lineUpdatedAt
@@ -54,17 +55,24 @@ function settleSpecialistForecasts(db, {
     LEFT JOIN player_game_lines l ON l.game_id = f.game_id AND l.player_id = f.player_id
     WHERE f.agent_name = ? AND f.sport = ? AND f.season = ?
       AND f.status IN ('pending', 'settled', 'corrected', 'void') AND g.status = 'final'
-    ORDER BY g.scheduled_at ASC, f.id ASC
-  `).all(agentName, sport, season);
+      AND (? IS NULL OR g.scheduled_at > ? OR (g.scheduled_at = ? AND f.id > ?))
+    ORDER BY g.scheduled_at ASC, f.id ASC LIMIT ?
+  `);
   const latestSettlement = db.prepare('SELECT * FROM specialist_forecast_settlements WHERE forecast_id = ? ORDER BY revision DESC LIMIT 1');
   const insertSettlement = db.prepare(`INSERT INTO specialist_forecast_settlements
     (id, forecast_id, actual_personal_fouls, actual_played, settlement_status, source, observed_at, revision, settled_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const updateForecast = db.prepare('UPDATE specialist_forecasts SET status = ?, settled_at = ? WHERE id = ?');
   const result = {settled: 0, void: 0, revised: 0, pending: 0};
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    for (const row of forecasts) {
+  const size = Math.max(1, Math.min(5000, Number(batchSize) || 2000));
+  let lastScheduledAt = null;
+  let lastId = '';
+  for (;;) {
+    const forecasts = selectForecasts.all(agentName, sport, season, lastScheduledAt, lastScheduledAt, lastScheduledAt, lastId, size);
+    if (!forecasts.length) break;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const row of forecasts) {
       const played = row.played === null || row.played === undefined ? true : Boolean(row.played);
       const pf = personalFoulsFromCounts(row.countsJson);
       if (!played) {
@@ -86,9 +94,14 @@ function settleSpecialistForecasts(db, {
         if (existing) result.revised += 1; else result.settled += 1;
       }
       updateForecast.run(existing && changed ? 'corrected' : row.status === 'corrected' ? 'corrected' : 'settled', now, row.id);
-    }
-    db.exec('COMMIT');
-  } catch (error) { db.exec('ROLLBACK'); throw error; }
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    const last = forecasts[forecasts.length - 1];
+    lastScheduledAt = last.scheduledAt;
+    lastId = last.id;
+    if (forecasts.length < size) break;
+  }
   return result;
 }
 
@@ -99,7 +112,7 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
   if (gameId) { clauses.push('f.game_id = ?'); args.push(gameId); }
   if (status) { clauses.push('f.status = ?'); args.push(status); }
   if (modelVersion) { clauses.push('f.model_version = ?'); args.push(modelVersion); }
-  const ranked = latestOnly ? `, ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank` : '';
+  const ranked = latestOnly ? `, ROW_NUMBER() OVER (PARTITION BY f.game_id, f.player_id, f.model_version ORDER BY f.forecast_at DESC, f.id DESC) AS forecastRank` : '';
   const latestClause = latestOnly ? ' AND forecastRank = 1' : '';
   const limitClause = ' LIMIT ? OFFSET ?';
   args.push(Math.max(1, Math.min(2000, Number(limit) || 500)), Math.max(0, Number(offset) || 0));
@@ -110,7 +123,7 @@ function listSpecialistForecasts(db, {agentName = 'pf-specialist', sport = 'bask
       f.probabilities_json AS probabilitiesJson, f.opponent_factor AS opponentFactor, f.injury_status AS injuryStatus,
       f.reason_codes_json AS reasonCodesJson, f.status, f.settled_at AS settledAt,
       s.actual_personal_fouls AS actualPersonalFouls, s.actual_played AS actualPlayed, s.settlement_status AS settlementStatus,
-      s.revision AS settlementRevision, s.observed_at AS settlementObservedAt
+      s.revision AS settlementRevision, s.observed_at AS settlementObservedAt,
       g.scheduled_at AS scheduledAt,
       f.created_at AS createdAt${ranked}
     FROM specialist_forecasts f JOIN canonical_players p ON p.id = f.player_id JOIN games g ON g.id = f.game_id
