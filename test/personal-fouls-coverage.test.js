@@ -40,3 +40,23 @@ test('personal foul coverage and idempotent backfill update only pf', () => {
     assert.equal(after.gamesWithCompletePersonalFouls, 1);
   } finally { db.close(); }
 });
+
+test('matchProviderGames matches canonical games by team names within window', () => {
+  const {matchProviderGames} = require('../server/personal-fouls-espn-source');
+  const missing = [
+    {gameId: 'c1', home: 'boston celtics', away: 'miami heat', scheduledAt: '2026-11-10T00:00:00Z'},
+  ];
+  const batches = [{
+    teams: [{providerTeamId: '1', name: 'Boston Celtics'}, {providerTeamId: '2', name: 'Miami Heat'}],
+    games: [
+      {providerGameId: 'e_far', homeProviderTeamId: '1', awayProviderTeamId: '2', scheduledAt: '2026-11-20T00:00:00Z'},
+      {providerGameId: 'e_hit', homeProviderTeamId: '1', awayProviderTeamId: '2', scheduledAt: '2026-11-10T04:00:00Z'},
+    ],
+  }];
+  const res = matchProviderGames(missing, batches);
+  assert.equal(res.matched.length, 1);
+  assert.equal(res.matched[0].canonicalGameId, 'c1');
+  assert.equal(res.matched[0].providerGameId, 'e_hit');
+  assert.equal(res.unmatchedProviderGames, 1);
+  assert.equal(res.unmatchedCanonicalGames, 0);
+});
