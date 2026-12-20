@@ -14,6 +14,18 @@ function renderThreePmSection(){
   const allOver = Array.isArray(result.overCandidates) ? result.overCandidates : [];
   const allHot = Array.isArray(result.avoidHotStreaks) ? result.avoidHotStreaks : [];
   const allExcluded = Array.isArray(result.injuryExcluded) ? result.injuryExcluded : [];
+  const allProjections = Array.isArray(result.projections) && result.projections.length
+    ? result.projections
+    : [...new Map([...allOver, ...allHot, ...allExcluded].map(item => [`${item.gameId || ''}:${item.playerId || ''}`, item])).values()];
+  const topShooterKeys = new Set(allOver.map(item => `${item.gameId || ''}:${item.playerId || ''}`));
+  const projectionStatus = item => {
+    const codes = Array.isArray(item.reasonCodes) ? item.reasonCodes : [];
+    if (codes.includes('INJURY_OUT')) return {label: 'Injury out', cls: 'bad'};
+    if (codes.includes('HOT_STREAK_REGRESSION_RISK')) return {label: 'Hot streak', cls: 'warn'};
+    if (topShooterKeys.has(`${item.gameId || ''}:${item.playerId || ''}`)) return {label: 'Top shooter', cls: 'ok'};
+    if (Number(item.expectedTpa) < 3.0) return {label: 'Low volume', cls: ''};
+    return {label: 'Projected', cls: ''};
+  };
   const query = String(state.insightsThreePmQuery || '').trim().toLowerCase();
   const matches = (item, extra = '') => {
     if (!query) return true;
@@ -28,6 +40,7 @@ function renderThreePmSection(){
   const overCandidates = allOver.filter(item => matches(item));
   const hotWarnings = allHot.filter(item => matches(item));
   const injuryExcluded = allExcluded.filter(item => matches(item, `${item.injuryReport?.reportedStatus || item.injuryStatus || ''} ${item.injuryReport?.shortComment || ''}`));
+  const filteredProjections = allProjections.filter(item => matches(item, `${projectionStatus(item).label} ${item.injuryReport?.reportedStatus || item.injuryStatus || ''} ${item.injuryReport?.shortComment || ''}`));
   const busy = Boolean(req.running);
 
   const signalTags = codes => (Array.isArray(codes) && codes.length)
@@ -81,6 +94,29 @@ function renderThreePmSection(){
       </tr>`).join('')
     : '<tr><td colspan="6" class="empty">No players excluded by the injury report in the latest run.</td></tr>';
 
+  const allPlayerRows = filteredProjections.length
+    ? filteredProjections.map(item => {
+        const status = projectionStatus(item);
+        const statusBadge = status.cls
+          ? `<span class="health-status ${status.cls}">${esc(status.label)}</span>`
+          : `<span class="tag">${esc(status.label)}</span>`;
+        return `<tr>
+          <td class="l">${playerCell(item)}</td>
+          <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
+          <td>${statusBadge}</td>
+          <td>${insightNum(item.expectedMinutes, 1)}</td>
+          <td>${insightNum(item.expectedTpa, 2)}</td>
+          <td>${insightPct(item.expectedTpp)}</td>
+          <td><strong>${insightNum(item.expectedTpm, 2)}</strong></td>
+          <td>${insightPct(item.p1Plus)}</td>
+          <td>${insightPct(item.p2Plus)}</td>
+          <td>${insightPct(item.p3Plus)}</td>
+          <td>${insightPct(item.p4Plus)}</td>
+          <td class="l">${signalTags(item.reasonCodes)}</td>
+        </tr>`;
+      }).join('')
+    : `<tr><td colspan="12" class="empty">${query ? 'No projected players match your search.' : (report?.hasRun ? 'No projected players found in the latest run.' : 'Run the 3PM Specialist to project every upcoming NBA player.')}</td></tr>`;
+
   return `
     <section class="card">
       <div class="cardhead">
@@ -122,6 +158,13 @@ function renderThreePmSection(){
       <div class="tableWrap"><table class="grid-table">
         <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Proj 3PA</th><th>Proj 3PM</th><th class="l">Report note</th></tr></thead>
         <tbody>${injuryRows}</tbody>
+      </table></div>
+    </section>
+    <section class="card gap">
+      <div class="cardhead"><h3>All projected players</h3><span class="dataset-meta">${query ? `${fmtInt(filteredProjections.length)} of ${fmtInt(allProjections.length)} players` : `${fmtInt(allProjections.length)} players`}</span></div>
+      <div class="tableWrap"><table class="grid-table">
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Status</th><th>Min</th><th>Proj 3PA</th><th>Shrunk 3P%</th><th>Proj 3PM</th><th>1+</th><th>2+</th><th>3+</th><th>4+</th><th class="l">Signals</th></tr></thead>
+        <tbody>${allPlayerRows}</tbody>
       </table></div>
     </section>`;
 }

@@ -16,7 +16,6 @@ const DEFAULT_RATE_HALF_LIFE = 30;
 const DEFAULT_MIN_HALF_LIFE = 4;
 const DEFAULT_OPPONENT_PRIOR_GAMES = 10;
 const DEFAULT_OVERDISPERSION_PHI = 0.12;
-const DEFAULT_INJURY_MAX_AGE_HOURS = 36;
 const DEFAULT_MIN_EV = 0;
 
 function parseJson(value, fallback = {}) {
@@ -288,6 +287,8 @@ function loadUpcomingGames(db, {season, gameId, asOf, horizonHours}) {
   `).all(...args);
 }
 
+const {loadGameInjuryResolver} = require('./three-pm-injury');
+
 function loadLatestRosterByTeam(db, {season, asOf}) {
   const rows = db.prepare(`
     WITH ranked AS (
@@ -310,60 +311,6 @@ function loadLatestRosterByTeam(db, {season, asOf}) {
     byTeam.get(row.teamId).push({playerId: row.playerId, playerName: row.playerName});
   }
   return byTeam;
-}
-
-function loadLatestInjuryMap(db, {season, asOf, maxAgeHours = DEFAULT_INJURY_MAX_AGE_HOURS}) {
-  const minObserved = new Date(Date.parse(asOf) - maxAgeHours * 60 * 60 * 1000).toISOString();
-  const byPlayer = new Map();
-  const reportRows = db.prepare(`
-    WITH ranked AS (
-      SELECT canonical_player_id AS playerId, availability_status AS status,
-             reported_status AS reportedStatus, short_comment AS shortComment,
-             provider AS source, observed_at AS observedAt,
-             ROW_NUMBER() OVER (PARTITION BY canonical_player_id ORDER BY observed_at DESC, id DESC) AS rn
-      FROM player_injury_reports
-      WHERE sport = 'basketball' AND league = 'NBA' AND season = ?
-        AND canonical_player_id IS NOT NULL
-        AND observed_at <= ? AND observed_at >= ?
-    )
-    SELECT playerId, status, reportedStatus, shortComment, source, observedAt
-    FROM ranked WHERE rn = 1
-  `).all(season, asOf, minObserved);
-  for (const row of reportRows) {
-    const status = String(row.status || '').trim().toLowerCase();
-    if (!status) continue;
-    byPlayer.set(row.playerId, {
-      status,
-      reportedStatus: row.reportedStatus || row.status,
-      shortComment: row.shortComment || null,
-      source: row.source || 'injury-report',
-      observedAt: row.observedAt,
-    });
-  }
-  const evRows = db.prepare(`
-    WITH ranked AS (
-      SELECT player_id AS playerId, status, source, observed_at AS observedAt,
-             ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY observed_at DESC, id DESC) AS rn
-      FROM player_availability_evidence
-      WHERE player_id IS NOT NULL AND observed_at <= ? AND observed_at >= ?
-    )
-    SELECT playerId, status, source, observedAt FROM ranked WHERE rn = 1
-  `).all(asOf, minObserved);
-  for (const row of evRows) {
-    const status = String(row.status || '').trim().toLowerCase();
-    if (!status || status === 'unknown') continue;
-    const prev = byPlayer.get(row.playerId);
-    if (!prev || Date.parse(row.observedAt) > Date.parse(prev.observedAt)) {
-      byPlayer.set(row.playerId, {
-        status,
-        reportedStatus: status,
-        shortComment: prev?.shortComment || null,
-        source: row.source || 'availability-evidence',
-        observedAt: row.observedAt,
-      });
-    }
-  }
-  return byPlayer;
 }
 
 function runThreePmSpecialist(db, {
@@ -404,7 +351,7 @@ function runThreePmSpecialist(db, {
       }
       const ctx = loadPriorContext(db, {season, asOf});
       const rosterByTeam = loadLatestRosterByTeam(db, {season, asOf});
-      const injuryByPlayer = loadLatestInjuryMap(db, {season, asOf});
+      const injuryFor = loadGameInjuryResolver(db, {season, asOf, gameIds: games.map(g => g.gameId)});
       const projections = [];
       const evidenceItems = [];
       const findings = [];
@@ -439,7 +386,7 @@ function runThreePmSpecialist(db, {
               oppFactor,
               line: 1.5,
             });
-            const injury = injuryByPlayer.get(player.playerId) || null;
+            const injury = injuryFor(game.gameId, player.playerId);
             const injuryStatus = injury?.status || null;
             const isOut = injuryStatus === 'out' || injuryStatus === 'doubtful';
             const isQuestionable = injuryStatus === 'questionable';
@@ -564,15 +511,7 @@ function runThreePmSpecialist(db, {
   });
 }
 
-function getLatestThreePmReport(db, {sport = 'basketball', season = '2026/27'} = {}) {
-  const row = db.prepare(`
-    SELECT id, sport, season, status, started_at AS startedAt, completed_at AS completedAt,
-           error_message AS errorMessage, scope_json AS scopeJson, result_json AS resultJson
-    FROM agent_runs
-    WHERE agent_name = 'three-pm-specialist' AND sport = ? AND season = ?
-    ORDER BY started_at DESC, id DESC
-    LIMIT 1
-  `).get(sport, season);
+function formatThreePmReport(row, {sport, season}) {
   if (!row) {
     return {
       sport,
@@ -609,6 +548,31 @@ function getLatestThreePmReport(db, {sport = 'basketball', season = '2026/27'} =
   };
 }
 
+function getThreePmReportByRunId(db, {runId, sport = 'basketball', season = '2026/27'} = {}) {
+  const id = String(runId || '').trim();
+  if (!id) return null;
+  const row = db.prepare(`
+    SELECT id, sport, season, status, started_at AS startedAt, completed_at AS completedAt,
+           error_message AS errorMessage, scope_json AS scopeJson, result_json AS resultJson
+    FROM agent_runs
+    WHERE agent_name = 'three-pm-specialist' AND id = ? AND sport = ? AND season = ?
+    LIMIT 1
+  `).get(id, sport, season);
+  return row ? formatThreePmReport(row, {sport, season}) : null;
+}
+
+function getLatestThreePmReport(db, {sport = 'basketball', season = '2026/27'} = {}) {
+  const row = db.prepare(`
+    SELECT id, sport, season, status, started_at AS startedAt, completed_at AS completedAt,
+           error_message AS errorMessage, scope_json AS scopeJson, result_json AS resultJson
+    FROM agent_runs
+    WHERE agent_name = 'three-pm-specialist' AND sport = ? AND season = ?
+    ORDER BY started_at DESC, id DESC
+    LIMIT 1
+  `).get(sport, season);
+  return formatThreePmReport(row, {sport, season});
+}
+
 function main() {
   loadDotEnv(path.join(__dirname, '..', '..', '.env'));
   const db = openDb(process.env.PSL_DB || path.join(__dirname, '..', '..', 'data', 'app.db'));
@@ -627,6 +591,7 @@ if (require.main === module) {
 
 module.exports = {
   getLatestThreePmReport,
+  getThreePmReportByRunId,
   negbinProbAtLeast,
   poissonProbAtLeast,
   powerDevigOver,

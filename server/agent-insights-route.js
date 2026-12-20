@@ -8,7 +8,7 @@ const {getStrategyReport} = require('./agents/strategy-research');
 const {getModelImprovementReport} = require('./agents/model-improvement');
 const {analyzeTicket, getTicketAnalysisReport} = require('./agents/ticket-analysis');
 const {getDailyBriefingReport, runDailyBriefingAgent} = require('./agents/daily-briefing');
-const {getLatestThreePmReport, runThreePmSpecialist} = require('./agents/three-pm-specialist');
+const {getLatestThreePmReport, getThreePmReportByRunId, runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
@@ -31,14 +31,15 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
         if (parsedNowMs > Date.now()) return send(400, {error: 'now cannot be in the future'});
       }
       try {
-        runThreePmSpecialist(db, {
+        const run = runThreePmSpecialist(db, {
           sport: reqSport,
           season: reqSeason,
           horizonHours,
           ...(body?.gameId ? {gameId: String(body.gameId)} : {}),
           ...(body?.now ? {now: body.now} : {}),
         });
-        return send(200, getLatestThreePmReport(db, {sport: reqSport, season: reqSeason}));
+        const report = getThreePmReportByRunId(db, {runId: run.id, sport: reqSport, season: reqSeason});
+        return report ? send(200, report) : send(404, {error: '3PM specialist run not found'});
       } catch (error) {
         return send(400, {error: error.message});
       }
@@ -48,7 +49,17 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     if (reqSport !== 'basketball') return send(400, {error: '3PM specialist currently supports basketball only'});
     const seasonText = url.searchParams.get('season');
     if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
-    return send(200, getLatestThreePmReport(db, {sport: reqSport, season: seasonText || '2026/27'}));
+    const season = seasonText || '2026/27';
+    const runIdParam = url.searchParams.get('runId');
+    if (runIdParam !== null) {
+      const trimmedRunId = runIdParam.trim();
+      if (!trimmedRunId || trimmedRunId.length > 200 || !/^[A-Za-z0-9._-]+$/.test(trimmedRunId)) {
+        return send(400, {error: 'runId must be a valid run identifier'});
+      }
+      const report = getThreePmReportByRunId(db, {runId: trimmedRunId, sport: reqSport, season});
+      return report ? send(200, report) : send(404, {error: '3PM specialist run not found'});
+    }
+    return send(200, getLatestThreePmReport(db, {sport: reqSport, season}));
   }
   if (url.pathname === '/api/agents/chat') {
     if (req?.method !== 'POST') return send(405, {error: 'use POST for /api/agents/chat'});
