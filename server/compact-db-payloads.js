@@ -11,22 +11,18 @@ function compactPayloadObject(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const out = {...raw};
   if (out.athlete && typeof out.athlete === 'object' && !Array.isArray(out.athlete)) {
-    const a = out.athlete;
-    out.athlete = {
-      ...(a.id !== undefined ? {id: a.id} : {}),
-      ...(a.displayName !== undefined ? {displayName: a.displayName} : {}),
-      ...(a.shortName !== undefined ? {shortName: a.shortName} : {}),
-      ...(a.position?.abbreviation ? {position: {abbreviation: a.position.abbreviation}} : {}),
-    };
+    const a = {...out.athlete};
+    delete a.links;
+    delete a.logos;
+    delete a.headshot;
+    out.athlete = a;
   }
   if (out.team && typeof out.team === 'object' && !Array.isArray(out.team)) {
-    const t = out.team;
-    out.team = {
-      ...(t.id !== undefined ? {id: t.id} : {}),
-      ...(t.abbreviation !== undefined ? {abbreviation: t.abbreviation} : {}),
-      ...(t.displayName !== undefined ? {displayName: t.displayName} : {}),
-      ...(t.name !== undefined ? {name: t.name} : {}),
-    };
+    const t = {...out.team};
+    delete t.links;
+    delete t.logos;
+    delete t.headshot;
+    out.team = t;
   }
   delete out.links;
   delete out.logos;
@@ -61,9 +57,11 @@ function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BAT
       let parsed;
       try { parsed = JSON.parse(original); } catch { continue; }
       const compacted = JSON.stringify(compactPayloadObject(parsed));
-      if (compacted.length < original.length) {
-        bytesBefore += original.length;
-        bytesAfter += compacted.length;
+      const origBytes = Buffer.byteLength(original, 'utf8');
+      const compBytes = Buffer.byteLength(compacted, 'utf8');
+      if (compBytes < origBytes) {
+        bytesBefore += origBytes;
+        bytesAfter += compBytes;
         changed++;
         if (!dryRun) updates.push([compacted, row.id, original]);
       }

@@ -38,6 +38,7 @@ test('compactPayloadObject strips redundant links/logos/headshot while preservin
   assert.equal(out.longComment, 'Will miss Sunday.');
   assert.equal(out.date, '2026-11-21T22:12Z');
   assert.equal(out.athlete.displayName, 'Jock Landale');
+  assert.equal(out.athlete.position.displayName, 'Center');
   assert.equal(out.team.abbreviation, 'ATL');
   assert.equal(out.links, undefined);
   assert.equal(out.logos, undefined);
