@@ -53,7 +53,7 @@ function parseMinutes(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return null;
-    return Math.round(raw > 60 ? raw / 60 : raw);
+    return Math.round(raw / 60);
   }
   const text = String(raw).trim();
   if (!text || text === '-' || text.toUpperCase() === 'DNP') return 0;

@@ -30,15 +30,25 @@ function isTeamMarketKey(market) {
   return TEAM_MARKET_KEYS.has(key) || Boolean(periodMarketDefinition(key));
 }
 
-function periodActualValue(periodScores, {period, teamSide = null} = {}) {
+function periodActualValue(periodScores, {period, teamSide = null, finalHome = null, finalAway = null} = {}) {
   const rows = new Map((Array.isArray(periodScores) ? periodScores : []).map(row => [row.periodKey, row]));
   const quarterKeys = period === 'h1' ? ['q1', 'q2']
     : period === 'h2' || period === 'h2_ot' ? ['q3', 'q4']
       : period === 'regulation' ? ['q1', 'q2', 'q3', 'q4']
         : /^q[1-4]$/.test(period) ? [period] : [];
   if (!quarterKeys.length || quarterKeys.some(key => !rows.has(key))) return null;
-  const keys = period === 'h2_ot' ? [...quarterKeys, ...[...rows.keys()].filter(key => /^ot\d+$/.test(key))] : quarterKeys;
-  if (period === 'h2_ot' && keys.length === quarterKeys.length) return null;
+  const overtimeKeys = [...rows.keys()].filter(key => /^ot\d+$/.test(key));
+  if (period === 'h2_ot' && !overtimeKeys.length) {
+    const regulationKeys = ['q1', 'q2', 'q3', 'q4'];
+    if (regulationKeys.some(key => !rows.has(key))) return null;
+    const regulationHome = regulationKeys.reduce((sum, key) => sum + finite(rows.get(key).homePoints), 0);
+    const regulationAway = regulationKeys.reduce((sum, key) => sum + finite(rows.get(key).awayPoints), 0);
+    const numericFinalHome = finite(finalHome);
+    const numericFinalAway = finite(finalAway);
+    if (numericFinalHome !== null && numericFinalAway !== null
+      && (numericFinalHome !== regulationHome || numericFinalAway !== regulationAway)) return null;
+  }
+  const keys = period === 'h2_ot' ? [...quarterKeys, ...overtimeKeys] : quarterKeys;
   return keys.reduce((sum, key) => {
     const row = rows.get(key);
     if (!row) return sum;
@@ -93,6 +103,8 @@ function settleTeamMarketSelection(sel, {periodScores = []} = {}) {
     const actualValue = periodActualValue(periodScores, {
       period: periodMarket.period,
       teamSide: periodMarket.team ? (isHome ? 'home' : 'away') : null,
+      finalHome: sel.homeScore,
+      finalAway: sel.awayScore,
     });
     if (actualValue === null) return {status: null, actualValue: null, notes: 'missing-period-scores'};
     const status = settleSideVsLine(actualValue, sel.side, sel.line);
@@ -195,6 +207,7 @@ function settleBasketballSelections(db, {
   let settled = 0;
   let voided = 0;
   let skipped = 0;
+  const periodScoresByGame = new Map();
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -236,7 +249,12 @@ function settleBasketballSelections(db, {
           notes = `${sel.league}:settled`;
         }
       } else {
-        const periodScores = listBasketballPeriodScores(db, {gameId: sel.gameId});
+        const needsPeriodScores = Boolean(periodMarketDefinition(sel.market));
+        let periodScores = [];
+        if (needsPeriodScores) {
+          if (!periodScoresByGame.has(sel.gameId)) periodScoresByGame.set(sel.gameId, listBasketballPeriodScores(db, {gameId: sel.gameId}));
+          periodScores = periodScoresByGame.get(sel.gameId);
+        }
         const teamResult = settleTeamMarketSelection(sel, {periodScores});
         if (!teamResult.status) {
           skipped += 1;
@@ -301,6 +319,8 @@ function settleBasketballSelections(db, {
 
 module.exports = {
   actualPlayerMetric,
+  periodActualValue,
+  periodMarketDefinition,
   settleSideVsLine,
   settleBasketballSelections,
 };
