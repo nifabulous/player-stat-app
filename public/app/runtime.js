@@ -151,6 +151,7 @@ function renderAll({syncUrl = true} = {}){
   if (state.view === 'predictions' && predictionAvailable && !state.predictionEvaluation.loading && !state.predictionEvaluation.data && !state.predictionEvaluation.error) void loadPredictionEvaluation();
   if (state.view === 'predictions' && predictionAvailable && !state.predictionInjuries.loading && !state.predictionInjuries.data && !state.predictionInjuries.error) void loadPredictionInjuries();
   if (state.view === 'predictions' && predictionAvailable && state.predictionSection === 'streaks' && !state.predictionStreaks.loading && !state.predictionStreaks.data && !state.predictionStreaks.error) void loadPredictionStreaks();
+    window.PSLShell?.afterRender();
   } finally {
     suppressUrlSync = previousSuppression;
   }

@@ -102,7 +102,8 @@ test('a sport change holds the page content busy until the app has switched spor
   void manager.load('basketball');
   assert.deepEqual(awaited, ['basketball']);
   const shell = fs.readFileSync('public/shell.js', 'utf8');
-  assert.match(shell, /if \(pendingSport && state\.sport === pendingSport\) root\.requestAnimationFrame\(releaseSport\)/);
+  assert.match(shell, /pendingSport && state\.sport === pendingSport && SOURCE\[pendingSport\]\) releaseSport\(\)/);
+  assert.match(fs.readFileSync('public/app/runtime.js', 'utf8'), /window\.PSLShell\?\.afterRender\(\)/);
 });
 
 test('a failed catalog request keeps the cached competitions and reports the error', async () => {

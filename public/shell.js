@@ -92,8 +92,6 @@
   // Called from renderAll(). It may change state.view when the current location is not available
   // (for example a specialist link under EuroLeague), so it must run before views are shown.
   function sync() {
-    // renderAll() is synchronous, so releasing on the next frame means the new sport's rows are on screen first.
-    if (pendingSport && state.sport === pendingSport) root.requestAnimationFrame(releaseSport);
     const caps = currentCaps();
     let active = Nav.resolve(locationOf(), caps);
     if (!active.available) {
@@ -207,6 +205,11 @@
     root.clearTimeout(pendingTimer);
     setBusy(false);
   }
+  // Called by renderAll() once the views have been rendered. The hold ends only when the app is on the new
+  // sport and that sport's dataset is present, so rows from the previous sport can no longer be on screen.
+  function afterRender() {
+    if (pendingSport && state.sport === pendingSport && SOURCE[pendingSport]) releaseSport();
+  }
   function awaitSport(sport) {
     if (state.sport === sport) return;
     releaseSport();
@@ -253,5 +256,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy, awaitSport};
+  root.PSLShell = {sync, go, setBusy, awaitSport, afterRender};
 })(window);
