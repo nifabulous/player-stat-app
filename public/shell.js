@@ -216,6 +216,16 @@
   compactQuery.addEventListener('change', () => setSidebar(compactQuery.matches ? 'collapsed' : savedSidebar()));
   setSidebar(compactQuery.matches ? 'collapsed' : savedSidebar());
 
+  // On a phone the top bar has no room for the theme button, so it moves into the Settings panel.
+  const phoneQuery = root.matchMedia('(max-width: 639px)');
+  function placeThemeToggle() {
+    const toggle = byId('themeToggle');
+    const host = phoneQuery.matches ? byId('settingsPanel') : doc.querySelector('.topbar-end');
+    if (toggle && host && toggle.parentElement !== host) host.appendChild(toggle);
+  }
+  phoneQuery.addEventListener('change', placeThemeToggle);
+  placeThemeToggle();
+
   // First paint comes from the URL's sport, before any data request has returned.
   const initialSport = root.__PSL_INITIAL_SPORT__ === 'basketball' ? 'basketball' : 'football';
   const initialCaps = Nav.capabilities({sport: initialSport, competition: null, matchAvailable: true, pfRegistered: Boolean(doc.querySelector('[data-insights-section="pf"]'))});

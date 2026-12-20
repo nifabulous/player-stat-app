@@ -19,7 +19,7 @@
   const destination = (id, group, label, summary, sections) => Object.freeze({id, group, label, summary, sections: Object.freeze(sections)});
 
   const DESTINATIONS = Object.freeze([
-    destination('today', 'workspace', 'Today', 'Games on the chosen day with player forecasts and the injury report.', [
+    destination('today', 'workspace', 'Today', 'The daily research slate for the chosen day.', [
       section('slate', 'Slate', {view: 'predictions', predictionSection: 'today'}, ['basketball']),
     ]),
     destination('matches', 'workspace', 'Matches', 'Fixtures, results and match analysis.', [

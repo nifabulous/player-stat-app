@@ -451,6 +451,9 @@ test('fingerprinted static assets receive long immutable caching', () => withSer
   const page = await (await fetch(`${base}/`)).text();
   const match = page.match(/<script src="\/app\/core\.js\?v=([^"]+)"/);
   assert.ok(match, 'page should fingerprint app assets');
+  assert.match(page, /<script src="\/shell\.js\?v=[^"]+"/, 'the shell script is fingerprinted');
+  assert.match(page, /<script src="\/shell-nav\.js\?v=[^"]+"/, 'the navigation model is fingerprinted');
+  assert.match(page, /href="\/styles\/shell\.css\?v=[^"]+"/, 'the shell stylesheet is fingerprinted');
   const versioned = await fetch(`${base}/app/core.js?v=${encodeURIComponent(match[1])}`);
   assert.match(versioned.headers.get('cache-control'), /max-age=31536000/);
   assert.match(versioned.headers.get('cache-control'), /immutable/);
@@ -696,6 +699,7 @@ test('the page includes a colour theme toggle that remembers the choice', () => 
 test('the app bar has the search shortcut and keeps the sport, dataset and advanced controls', () => withServer(seeded, async base => {
   const text = await pageSource(base);
   assert.match(text, /id="cmdk"/);
+  for (const id of ['datasetMeta', 'competitionPicker', 'seasonPicker', 'settingsToggle']) assert.match(text, new RegExp(`id="${id}"`), id);
   assert.match(text, /data-sport="football"/);
   assert.match(text, /id="dataset"/);
   assert.match(text, /id="adv"/);

@@ -44,3 +44,7 @@ test('the first-paint sport guess follows the same view rules as the app', () =>
   assert.equal(guess('?sport=basketball&view=players'), 'basketball');
   assert.equal(guess(''), 'football');
 });
+
+test('opening the 3PM section by link loads its data without needing a click', () => {
+  assert.match(runtime, /state\.insightsSection === 'three-pm'[\s\S]{0,260}void loadAiThreePm\(\)/);
+});

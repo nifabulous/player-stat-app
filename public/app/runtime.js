@@ -137,6 +137,11 @@ function renderAll({syncUrl = true} = {}){
       const staleSt = state.aiStrategy.season !== targetSeason;
       if (staleSt || (!state.aiStrategy.loading && !state.aiStrategy.data && !state.aiStrategy.error)) void loadAiStrategy();
     }
+    // A deep link straight to the 3PM section has no click to trigger the load, so it loads here.
+    if (state.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') {
+      const threePm = state.aiThreePm || {};
+      if (threePm.season !== targetSeason || (!threePm.loading && !threePm.data && !threePm.error)) void loadAiThreePm();
+    }
   }
   if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
   if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
