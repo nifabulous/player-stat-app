@@ -184,7 +184,7 @@ function renderThreePmSection(){
           <thead><tr><th class="l">Version</th><th>Settled</th><th>Pending</th><th>Games / days</th><th>DNP</th><th>Missing row</th><th>Observed</th><th>Predicted</th><th>Log loss</th></tr></thead>
           <tbody>${verRows}</tbody>
         </table></div>
-        <p class="note">Non-SGM vs market: ${insightInt(mkt.count ?? 0)} settled (${insightInt(evalData.market?.pendingQuotes ?? 0)} pending), market LL ${mkt.marketLogLoss === null || mkt.marketLogLoss === undefined ? 'n/a' : insightNum(mkt.marketLogLoss, 4)}, frozen LL ${mkt.frozenLogLoss === null || mkt.frozenLogLoss === undefined ? 'n/a' : insightNum(mkt.frozenLogLoss, 4)}, simulated over ROI ${mkt.overSimulatedRoi === null || mkt.overSimulatedRoi === undefined ? 'n/a' : insightPct(mkt.overSimulatedRoi)}. SGM tracked separately: ${insightInt(sgm.count ?? 0)} settled.</p>`;
+        <p class="note">Non-SGM vs closing pre-tipoff market: ${insightInt(mkt.count ?? 0)} settled (${insightInt(evalData.market?.pendingQuotes ?? 0)} pending), market LL ${mkt.marketLogLoss === null || mkt.marketLogLoss === undefined ? 'n/a' : insightNum(mkt.marketLogLoss, 4)}, frozen LL ${mkt.frozenLogLoss === null || mkt.frozenLogLoss === undefined ? 'n/a' : insightNum(mkt.frozenLogLoss, 4)}, simulated over ROI ${mkt.overSimulatedRoi === null || mkt.overSimulatedRoi === undefined ? 'n/a' : insightPct(mkt.overSimulatedRoi)}. SGM tracked separately: ${insightInt(sgm.count ?? 0)} settled.</p>`;
       })() : '<p class="note">Performance summary loads automatically with the 3PM report.</p>'}
     </section>
     <section class="card gap">
@@ -201,7 +201,10 @@ async function loadAiThreePm({force = false} = {}){
   const season = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
   const prev = state.aiThreePm || {};
   if (prev.loading && prev.season === season && !force) return;
-  if (force || prev.season !== season) state.aiThreePmAbortController?.abort();
+  if (force || prev.season !== season) {
+    state.aiThreePmAbortController?.abort();
+    if (prev.season !== season) state.aiThreePmEval = null;
+  }
   state.aiThreePmAbortController = new AbortController();
   state.aiThreePm = {...prev, season, loading: true, error: null};
   renderAiInsights();
@@ -214,9 +217,15 @@ async function loadAiThreePm({force = false} = {}){
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
     if (state.sport !== 'basketball') return;
     state.aiThreePm = {season, data: body, loading: false, running: false, error: null};
-    fetch(`/api/agents/three-pm/eval?sport=basketball&season=${encodeURIComponent(season)}`)
+    const evalSignal = state.aiThreePmAbortController.signal;
+    fetch(`/api/agents/three-pm/eval?sport=basketball&season=${encodeURIComponent(season)}`, {signal: evalSignal})
       .then(r => (r.ok ? r.json() : null))
-      .then(evalBody => { if (evalBody && state.sport === 'basketball') { state.aiThreePmEval = evalBody; renderAiInsights(); } })
+      .then(evalBody => {
+        if (evalBody && state.sport === 'basketball' && state.aiThreePm?.season === season && evalBody.season === season) {
+          state.aiThreePmEval = evalBody;
+          renderAiInsights();
+        }
+      })
       .catch(() => {});
   } catch (error) {
     if (error.name === 'AbortError' || state.sport !== 'basketball') return;

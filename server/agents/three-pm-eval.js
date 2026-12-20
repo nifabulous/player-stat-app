@@ -152,6 +152,7 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
   }
 
   const frozen = new Map();
+  const frozenByVersion = new Map();
   let postTipoff = 0;
   for (const run of parsedRuns) {
     const payload = parseJson(run.resultJson, {});
@@ -160,13 +161,15 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
       const game = games.get(item.gameId);
       if (!item.gameId || !item.playerId || !game || game.scheduledMs === null) continue;
       if (run.completedMs >= game.scheduledMs) { postTipoff += 1; continue; }
-      frozen.set(`${item.gameId}:${item.playerId}`, {
+      const entry = {
         runId: run.id,
         agentVersion: String(run.agentVersion),
         scheduledDay: new Date(game.scheduledMs).toISOString().slice(0, 10),
         isShortlisted: shortlisted.has(`${item.gameId}:${item.playerId}`),
         item,
-      });
+      };
+      frozen.set(`${item.gameId}:${item.playerId}`, entry);
+      frozenByVersion.set(`${entry.agentVersion}:${item.gameId}:${item.playerId}`, entry);
     }
   }
 
@@ -191,13 +194,12 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
   const shortlistedPairs = [];
 
   for (const [key, entry] of frozen.entries()) {
-    const vb = getVer(entry.agentVersion);
     const game = games.get(entry.item.gameId);
-    if (game.status !== 'final') { pendingPlayerGames += 1; vb.pendingPlayerGames += 1; continue; }
+    if (game.status !== 'final') { pendingPlayerGames += 1; continue; }
     const actual = actuals.get(key);
-    if (!actual) { missingPlayerGameRecord += 1; vb.missingPlayerGameRecord += 1; continue; }
-    if (actual.played !== 1 || actual.minutes <= 0) { confirmedDnp += 1; vb.confirmedDnp += 1; continue; }
-    if (actual.tpm === null) { malformedOrMissingTpm += 1; vb.malformedOrMissingTpm += 1; continue; }
+    if (!actual) { missingPlayerGameRecord += 1; continue; }
+    if (actual.played !== 1 || actual.minutes <= 0) { confirmedDnp += 1; continue; }
+    if (actual.tpm === null) { malformedOrMissingTpm += 1; continue; }
 
     let hasAny = false;
     for (const [k, field] of THRESHOLDS) {
@@ -206,11 +208,29 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
       hasAny = true;
       const pair = [actual.tpm >= k ? 1 : 0, clamp(prob, 0, 1)];
       allPairs.push(pair);
+      if (entry.isShortlisted) shortlistedPairs.push(pair);
+    }
+    if (hasAny) settledPlayerGames += 1;
+  }
+
+  for (const entry of frozenByVersion.values()) {
+    const vb = getVer(entry.agentVersion);
+    const game = games.get(entry.item.gameId);
+    if (game.status !== 'final') { vb.pendingPlayerGames += 1; continue; }
+    const actual = actuals.get(`${entry.item.gameId}:${entry.item.playerId}`);
+    if (!actual) { vb.missingPlayerGameRecord += 1; continue; }
+    if (actual.played !== 1 || actual.minutes <= 0) { vb.confirmedDnp += 1; continue; }
+    if (actual.tpm === null) { vb.malformedOrMissingTpm += 1; continue; }
+    let hasAny = false;
+    for (const [k, field] of THRESHOLDS) {
+      const prob = entry.item[field];
+      if (typeof prob !== 'number' || !Number.isFinite(prob)) continue;
+      hasAny = true;
+      const pair = [actual.tpm >= k ? 1 : 0, clamp(prob, 0, 1)];
       vb.pairs.push(pair);
-      if (entry.isShortlisted) { shortlistedPairs.push(pair); vb.shortlistedPairs.push(pair); }
+      if (entry.isShortlisted) vb.shortlistedPairs.push(pair);
     }
     if (hasAny) {
-      settledPlayerGames += 1;
       vb.settledPlayerGames += 1;
       vb.games.add(entry.item.gameId);
       vb.gameDays.add(entry.scheduledDay);
@@ -299,6 +319,7 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     byCohort: {all: probMetrics(allPairs), shortlisted: probMetrics(shortlistedPairs)},
     byVersion,
     market: {
+      benchmark: 'closing-pre-tipoff-market',
       pendingQuotes,
       nonSgm: marketMetrics(mktNonSgm, true),
       sgm: marketMetrics(mktSgm, false),

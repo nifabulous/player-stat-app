@@ -26,6 +26,7 @@ test('evaluateFrozenThreePm splits versions, DNPs vs missing rows, and isolates 
         {gameId: 'g1', playerId: 'p_miss', p1Plus: 0.5, p2Plus: 0.2, p3Plus: 0.1, p4Plus: 0.05},
       ],
     });
+    db.prepare("INSERT INTO agent_runs (id, agent_name, agent_version, sport, competition, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json) VALUES ('r0', 'three-pm-specialist', '5', 'basketball', 'global', '2026/27', '{}', 'h0', 'completed', 'deterministic', 'rules', '2026-12-18T19:00:00.000Z', '2026-12-18T19:01:00.000Z', ?)").run(payload);
     db.prepare("INSERT INTO agent_runs (id, agent_name, agent_version, sport, competition, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json) VALUES ('r1', 'three-pm-specialist', '6', 'basketball', 'global', '2026/27', '{}', 'h1', 'completed', 'deterministic', 'rules', '2026-12-18T21:00:00.000Z', '2026-12-18T21:01:00.000Z', ?)").run(payload);
     db.prepare("INSERT INTO market_lines (id, game_id, player_id, team_id, provider, market, scope, line, over_odds, under_odds, captured_at, imported_at, source_url, payload_json) VALUES ('q1', 'g1', 'p1', 't1', 'stake-sportsbook', 'threes', 'player', 1.5, 1.9, 1.9, '2026-12-18T22:00:00.000Z', '2026-12-18T22:01:00.000Z', 'https://stake.com/match', '{}')").run();
     db.prepare("INSERT INTO market_lines (id, game_id, player_id, team_id, provider, market, scope, line, over_odds, under_odds, captured_at, imported_at, source_url, payload_json) VALUES ('q2', 'g1', 'p1', 't1', 'stake-sportsbook', 'threes', 'player', 0.5, 1.5, 2.5, '2026-12-18T22:00:00.000Z', '2026-12-18T22:01:00.000Z', 'https://stake.com/sgm/x', '{\"product\":\"sgm\"}')").run();
@@ -34,11 +35,13 @@ test('evaluateFrozenThreePm splits versions, DNPs vs missing rows, and isolates 
     assert.equal(out.settledPlayerGames, 1);
     assert.equal(out.exclusions.confirmedDnp, 1);
     assert.equal(out.exclusions.missingPlayerGameRecord, 1);
+    assert.equal(out.market.benchmark, 'closing-pre-tipoff-market');
     assert.equal(out.market.nonSgm.count, 1);
     assert.equal(out.market.sgm.count, 1);
     assert.equal(out.market.sgm.overValueBets, 0);
     assert.equal(out.market.nonSgm.overValueBets, 1);
-    assert.ok(out.byVersion['6']);
+    assert.equal(out.byVersion['5'].settledPlayerGames, 1);
+    assert.equal(out.byVersion['6'].settledPlayerGames, 1);
   } finally {
     db.close();
   }
