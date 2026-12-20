@@ -127,6 +127,7 @@ function fetchApiBackfill({db, env = process.env, season, now, gameIds = [], lim
 
 async function runBackfill({db, season = '2026/27', source = null, provider = 'api-nba', input = null, rows = null, dryRun = false,
   gameIds = [], limit = null, now = new Date().toISOString(), observedAt = now, importedAt = now, fetchImpl = globalThis.fetch} = {}) {
+  if (Date.parse(importedAt) < Date.parse(now)) throw new Error('importedAt cannot be backdated before the actual import time');
   const before = coverageReport(db, {season});
   let flattened;
   if (Array.isArray(rows)) flattened = {rows, games: []};
