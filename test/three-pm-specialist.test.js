@@ -432,3 +432,19 @@ test('reconcileTeamMinutes allows a five-player rotation to reach 240 regulation
     assert.ok(p.expectedMinutes <= 48 && p.expectedMinutes >= 47.9);
   }
 });
+
+test('reconcileTeamMinutes reaches 240 for a six-player rotation with no history', () => {
+  const six = Array.from({length: 6}, (_, i) => ({
+    playerId: `p${i}`,
+    expectedMinutes: 30,
+    projectedTpaPerMin: 0.2,
+    opponentFactor: 1,
+    expectedTpp: 0.36,
+    reasonCodes: [],
+  }));
+  const summary = reconcileTeamMinutes(six, {teamId: 't_six', negbinProbAtLeast});
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `expected 240, got ${summary.reconciledTotal}`);
+  for (const p of six) {
+    assert.ok(p.expectedMinutes <= 42);
+  }
+});

@@ -121,18 +121,27 @@ function reconcileTeamMinutes(teamItems, {
   const weightedSum = working.reduce((sum, w) => sum + w.minutes, 0);
   if (working.length && Math.abs(weightedSum - targetMinutes) > 1e-6) {
     const scalingDown = weightedSum > targetMinutes;
-    for (let iter = 0; iter < 12; iter += 1) {
-      const current = working.reduce((sum, w) => sum + w.minutes, 0);
-      const diff = current - targetMinutes;
-      if (Math.abs(diff) <= 0.01) break;
-      const eligible = working.filter(w => (scalingDown ? w.minutes > 0 : w.minutes < w.cap));
-      if (!eligible.length) break;
-      const totalCapacity = eligible.reduce((sum, w) => sum + w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity), 0);
-      if (totalCapacity <= 0) break;
-      for (const w of eligible) {
-        const share = (w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity)) / totalCapacity;
-        const delta = diff * share;
-        w.minutes = clamp(w.minutes - delta, 0, w.cap);
+    const redistribute = (capFn) => {
+      for (let iter = 0; iter < 12; iter += 1) {
+        const current = working.reduce((sum, w) => sum + w.minutes, 0);
+        const diff = current - targetMinutes;
+        if (Math.abs(diff) <= 0.01) break;
+        const eligible = working.filter(w => (scalingDown ? w.minutes > 0 : w.minutes < capFn(w)));
+        if (!eligible.length) break;
+        const totalCapacity = eligible.reduce((sum, w) => sum + w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity), 0);
+        if (totalCapacity <= 0) break;
+        for (const w of eligible) {
+          const share = (w.minutes * w.elasticity + (scalingDown ? 0 : 0.1 * w.elasticity)) / totalCapacity;
+          w.minutes = clamp(w.minutes - diff * share, 0, capFn(w));
+        }
+      }
+    };
+    redistribute(w => w.cap);
+    if (!scalingDown && working.length >= 5) {
+      const afterFirst = working.reduce((sum, w) => sum + w.minutes, 0);
+      if (targetMinutes - afterFirst > 0.01) {
+        const relaxedCap = Math.min(MAX_REGULATION_PLAYER_MINUTES, Math.max(feasibleCap, targetMinutes / working.length));
+        redistribute(() => Math.max(relaxedCap, maxPlayerMinutes));
       }
     }
   }
