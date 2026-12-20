@@ -12,6 +12,7 @@ const {getLatestThreePmReport, getThreePmReportByRunId, runThreePmSpecialist} = 
 const {evaluateFrozenThreePm} = require('./agents/three-pm-eval');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {handlePfRequest} = require('./agents/pf-route');
+const {getSpecialistChanges, AGENTS: SPECIALIST_AGENTS} = require('./agents/specialist-changes');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   if (url.pathname === '/api/agents/three-pm/eval') {
@@ -22,6 +23,18 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
     const ver = url.searchParams.get('agentVersion');
     return send(200, evaluateFrozenThreePm(db, {season: seasonText || '2026/27', ...(ver ? {agentVersion: ver} : {})}));
+  }
+  if (url.pathname === '/api/agents/specialist-changes') {
+    if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/specialist-changes'});
+    const agent = url.searchParams.get('agent');
+    if (!Object.prototype.hasOwnProperty.call(SPECIALIST_AGENTS, agent || '')) return send(400, {error: 'agent must be three-pm or pf'});
+    const reqSport = url.searchParams.get('sport') || 'basketball';
+    if (reqSport !== 'basketball') return send(400, {error: 'specialist changes currently support basketball only'});
+    const seasonText = url.searchParams.get('season');
+    if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
+    const baseRunId = url.searchParams.get('baseRunId');
+    if (baseRunId !== null && (baseRunId.length > 200 || !/^[A-Za-z0-9._-]+$/.test(baseRunId))) return send(400, {error: 'baseRunId is invalid'});
+    return send(200, getSpecialistChanges(db, {agent, sport: reqSport, season: seasonText || '2026/27', baseRunId}));
   }
   if (url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/')) {
     return handlePfRequest({db, url, req, readJsonBody, send});
