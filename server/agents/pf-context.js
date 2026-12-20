@@ -54,6 +54,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   const opponentDraw = new Map();
   const opponentDrawGames = new Map();
   const teamGameStats = new Map();
+  const teamGameCoverage = new Map();
   let leagueFouls = 0;
   let leagueMinutes = 0;
   let leagueGames = 0;
@@ -69,9 +70,15 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
     const playerKey = `${row.teamId}:${row.playerId}`;
     if (!playerPlayedGameIds.has(playerKey)) playerPlayedGameIds.set(playerKey, new Set());
     playerPlayedGameIds.get(playerKey).add(row.gameId);
+    const coverageKey = `${row.teamId}:${row.gameId}`;
+    if (!teamGameCoverage.has(coverageKey)) teamGameCoverage.set(coverageKey, {teamId: row.teamId, gameId: row.gameId, playedRows: 0, validRows: 0, foulTotal: 0});
+    const coverage = teamGameCoverage.get(coverageKey);
+    coverage.playedRows += 1;
     if (!playerHistory.has(row.playerId)) playerHistory.set(row.playerId, []);
     if (!playerMissing.has(row.playerId)) playerMissing.set(row.playerId, 0);
     if (pf === null || pf < 0) { playerMissing.set(row.playerId, playerMissing.get(row.playerId) + 1); continue; }
+    coverage.validRows += 1;
+    coverage.foulTotal += pf;
     const history = playerHistory.get(row.playerId);
     history.push({gameId: row.gameId, scheduledAt: row.scheduledAt, minutes, pf, started: row.started === 1, home: row.teamId === row.homeTeamId, teamId: row.teamId});
     leagueFouls += pf;
@@ -82,12 +89,18 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   }
   // The personal fouls committed by the defence in a game approximate the
   // opponent's contact pressure.  Null PF rows are excluded rather than read as 0.
-  for (const [key, stats] of teamGameStats) {
-    const [teamId, gameId] = key.split(':');
-    const game = rows.find(row => row.gameId === gameId);
+  const gameById = new Map(rows.map(row => [row.gameId, row]));
+  let completeTeamGames = 0;
+  let completeOpponentFouls = 0;
+  for (const coverage of teamGameCoverage.values()) {
+    if (!coverage.playedRows || coverage.validRows / coverage.playedRows < 0.9) continue;
+    completeTeamGames += 1;
+    completeOpponentFouls += coverage.foulTotal;
+    const {teamId, gameId} = coverage;
+    const game = gameById.get(gameId);
     if (!game) continue;
     const opponentId = teamId === game.homeTeamId ? game.awayTeamId : game.homeTeamId;
-    const total = [...stats.values()].reduce((sum, value) => sum + value.pf, 0);
+    const total = coverage.foulTotal;
     opponentDraw.set(opponentId, (opponentDraw.get(opponentId) || 0) + total);
     opponentDrawGames.set(opponentId, (opponentDrawGames.get(opponentId) || 0) + 1);
   }
@@ -95,8 +108,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   const leagueFoulRate = leagueMinutes > 0 ? leagueFouls / leagueMinutes : 3 / 36;
   // opponentDraw is measured per defending team-game, so the league prior must
   // use the same denominator rather than both teams' fouls per fixture.
-  const leagueTeamGames = teamGameStats.size;
-  const leagueOppFoulsPerGame = leagueTeamGames > 0 ? leagueFouls / leagueTeamGames : 20;
+  const leagueOppFoulsPerGame = completeTeamGames > 0 ? completeOpponentFouls / completeTeamGames : 20;
   const opponentFactorFor = opponentId => {
     const gamesCount = opponentDrawGames.get(opponentId) || 0;
     const total = opponentDraw.get(opponentId) || 0;

@@ -28,6 +28,11 @@ class PfSpecialistTests(unittest.TestCase):
         raw_mean = result["rawExpectedPersonalFouls"]
         self.assertAlmostEqual(result["p2Plus"], poisson_prob_at_least(raw_mean, 2), places=6)
 
+    def test_poisson_matches_shared_cross_language_parity_vector(self) -> None:
+        fixture = json.loads(Path(__file__).resolve().parents[1].joinpath("test/fixtures/pf-poisson-parity.json").read_text())
+        for row in fixture:
+            self.assertAlmostEqual(poisson_prob_at_least(row["mean"], row["threshold"]), row["probability"], places=15)
+
     def test_missing_fouls_are_not_zero(self) -> None:
         result = score_pf_player([{"minutes": 30.0, "pf": 0.0}, {"minutes": 30.0}], missing_games=1)
         self.assertEqual(result["lastFiveFouls"], [0.0])

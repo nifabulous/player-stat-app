@@ -1,0 +1,14 @@
+[
+  {"mean": 0.6, "threshold": 1, "probability": 0.4511883639059735},
+  {"mean": 0.6, "threshold": 2, "probability": 0.1219013822495576},
+  {"mean": 0.6, "threshold": 3, "probability": 0.02311528775263283},
+  {"mean": 0.6, "threshold": 6, "probability": 0.00003885607815123926},
+  {"mean": 1.8, "threshold": 1, "probability": 0.8347011117784134},
+  {"mean": 1.8, "threshold": 2, "probability": 0.5371631129795577},
+  {"mean": 1.8, "threshold": 3, "probability": 0.26937891406058745},
+  {"mean": 1.8, "threshold": 6, "probability": 0.010378036866159457},
+  {"mean": 3.2, "threshold": 1, "probability": 0.9592377960216338},
+  {"mean": 3.2, "threshold": 2, "probability": 0.8287987432908619},
+  {"mean": 3.2, "threshold": 3, "probability": 0.620096258921627},
+  {"mean": 3.2, "threshold": 6, "probability": 0.10540810546917756}
+]

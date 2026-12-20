@@ -34,6 +34,10 @@ function stableCodes(codes = []) { return [...new Set(codes.filter(Boolean))]; }
 
 function cleanProjection(item) {
   const output = {...item};
+  output.expectedMinutesIfPlaying = output.expectedMinutes;
+  output.expectedPersonalFoulsIfPlaying = output.expectedPersonalFouls;
+  output.projectionCondition = output.reasonCodes?.includes('INJURY_OUT') ? 'excluded' : 'conditional-on-playing';
+  output.availabilityConditional = output.injuryStatus === 'questionable';
   delete output._history;
   delete output._modelOptions;
   return output;
@@ -47,11 +51,19 @@ function applyFinalMinutes(item, minutes) {
     item.expectedFouls = 0;
     item.probabilities = {p1Plus: 0, p2Plus: 0, p3Plus: 0, p4Plus: 0, p5Plus: 0, p6Plus: 0};
     for (const key of ['p1Plus', 'p2Plus', 'p3Plus', 'p4Plus', 'p5Plus', 'p6Plus']) item[key] = 0;
+    item.expectedMinutesIfPlaying = 0;
+    item.expectedPersonalFoulsIfPlaying = 0;
+    item.projectionCondition = 'excluded';
+    item.availabilityConditional = false;
     return;
   }
   const scored = scorePfPlayer(item._history, {...item._modelOptions, expectedMinutes: minutes, baseMinutes: item.conditionalMinutes});
   const contextCodes = item.reasonCodes.filter(code => ['INJURY_QUESTIONABLE', 'INJURY_OUT', 'TEAMMATE_OUT_CONTEXT'].includes(code));
   Object.assign(item, scored, {expectedMinutes: round(minutes, 2), reasonCodes: stableCodes([...scored.reasonCodes, ...contextCodes])});
+  item.expectedMinutesIfPlaying = item.expectedMinutes;
+  item.expectedPersonalFoulsIfPlaying = item.expectedPersonalFouls;
+  item.projectionCondition = 'conditional-on-playing';
+  item.availabilityConditional = item.injuryStatus === 'questionable';
 }
 
 function formatInjury(injury) {

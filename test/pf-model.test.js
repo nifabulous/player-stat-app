@@ -38,3 +38,8 @@ test('PF JS scorer matches the shared Python parity fixture', () => {
     assert.ok(Math.abs(actual - expected) < 0.000002, `${key}: ${actual} != ${expected}`);
   }
 });
+
+test('PF Poisson tails match the shared cross-language parity vector', () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'pf-poisson-parity.json'), 'utf8'));
+  for (const row of fixture) assert.ok(Math.abs(poissonProbabilityAtLeast(row.mean, row.threshold) - row.probability) < 1e-15);
+});
