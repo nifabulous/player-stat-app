@@ -710,6 +710,7 @@ test('the shell has a sidebar, a phone bar and a More sheet, and its destination
   for (const id of ['shellNav', 'sidebarToggle', 'phoneBar', 'moreSheet', 'pageTitle', 'sectionNav', 'settingsPanel', 'shellNotice']) assert.match(text, new RegExp(`id="${id}"`), id);
   assert.match(text, /class="skip-link" href="#main"/);
   for (const view of ['players', 'teams', 'leaders', 'compare', 'history', 'match', 'predictions', 'health', 'insights']) assert.match(text, new RegExp(`view: '${view}'`), view);
+  assert.match(text, /selected to compare[\s\S]{0,260}nav-badge/, 'the compare count stays visible on the Players item from every destination');
   assert.doesNotMatch(text, /class="tabs"/);
   assert.doesNotMatch(text, /id="moreMenu"/);
 }));

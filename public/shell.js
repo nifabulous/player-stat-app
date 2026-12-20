@@ -46,7 +46,11 @@
 
   function navItem(item, activeId) {
     const current = item.id === activeId ? ' aria-current="page"' : '';
-    return `<button type="button" class="nav-item" data-shell-dest="${item.id}" title="${escapeHtml(item.label)}"${current}>${icon(item.id)}<span class="nav-label">${escapeHtml(item.label)}</span></button>`;
+    // The number of players picked for comparison stays visible from every destination.
+    const picked = item.id === 'players' ? state.compare.length : 0;
+    const name = picked ? `${item.label}, ${picked} selected to compare` : item.label;
+    const badge = picked ? `<span class="nav-badge" aria-hidden="true">${picked}</span>` : '';
+    return `<button type="button" class="nav-item" data-shell-dest="${item.id}" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>${icon(item.id)}<span class="nav-label">${escapeHtml(item.label)}</span>${badge}</button>`;
   }
 
   function renderSidebar(model, activeId) {
