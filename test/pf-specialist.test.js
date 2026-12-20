@@ -71,3 +71,23 @@ test('PF specialist settlements remain immutable and record corrected box scores
     assert.deepEqual(revisions.map(row => ({pf: row.pf, revision: row.revision})), [{pf: 2, revision: 1}, {pf: 3, revision: 2}]);
   } finally { db.close(); }
 });
+
+test('PF specialist keeps an excluded player conditional estimate separate from zeroed active fields', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    db.prepare(`INSERT INTO player_injury_reports
+      (sport, league, season, provider, provider_injury_id, provider_player_id, canonical_player_id, canonical_team_id,
+       player_name, team_name, reported_status, availability_status, short_comment, observed_at, payload_json)
+      VALUES ('basketball', 'NBA', '2026/27', 'fixture', 'pf-injury', 'pf-p1', 'pf-p1', 'pf-t1',
+        'PF Starter', 'PF Team A', 'out', 'out', 'ankle', '2026-12-19T23:00:00Z', '{}')`).run();
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    const player = run.result.projections.find(item => item.playerId === 'pf-p1');
+    assert.equal(player.expectedMinutes, 0);
+    assert.equal(player.expectedPersonalFouls, 0);
+    assert.ok(player.expectedMinutesIfPlaying > 0);
+    assert.ok(player.expectedPersonalFoulsIfPlaying > 0);
+    assert.equal(player.p1Plus, 0);
+    assert.equal(player.projectionCondition, 'excluded');
+  } finally { db.close(); }
+});

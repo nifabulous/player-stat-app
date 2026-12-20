@@ -34,8 +34,8 @@ function stableCodes(codes = []) { return [...new Set(codes.filter(Boolean))]; }
 
 function cleanProjection(item) {
   const output = {...item};
-  output.expectedMinutesIfPlaying = output.expectedMinutes;
-  output.expectedPersonalFoulsIfPlaying = output.expectedPersonalFouls;
+  output.expectedMinutesIfPlaying = output.expectedMinutesIfPlaying ?? output.expectedMinutes;
+  output.expectedPersonalFoulsIfPlaying = output.expectedPersonalFoulsIfPlaying ?? output.expectedPersonalFouls;
   output.projectionCondition = output.reasonCodes?.includes('INJURY_OUT') ? 'excluded' : 'conditional-on-playing';
   output.availabilityConditional = output.injuryStatus === 'questionable';
   delete output._history;
@@ -45,14 +45,16 @@ function cleanProjection(item) {
 
 function applyFinalMinutes(item, minutes) {
   if (item.reasonCodes.includes('INJURY_OUT')) {
+    const conditionalMinutes = item.conditionalMinutes ?? item.expectedMinutes;
+    const conditionalFouls = item.rawExpectedPersonalFouls ?? item.expectedPersonalFouls;
     item.expectedMinutes = 0;
     item.rawExpectedPersonalFouls = 0;
     item.expectedPersonalFouls = 0;
     item.expectedFouls = 0;
     item.probabilities = {p1Plus: 0, p2Plus: 0, p3Plus: 0, p4Plus: 0, p5Plus: 0, p6Plus: 0};
     for (const key of ['p1Plus', 'p2Plus', 'p3Plus', 'p4Plus', 'p5Plus', 'p6Plus']) item[key] = 0;
-    item.expectedMinutesIfPlaying = 0;
-    item.expectedPersonalFoulsIfPlaying = 0;
+    item.expectedMinutesIfPlaying = conditionalMinutes;
+    item.expectedPersonalFoulsIfPlaying = conditionalFouls;
     item.projectionCondition = 'excluded';
     item.availabilityConditional = false;
     return;

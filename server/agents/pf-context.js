@@ -93,7 +93,10 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   let completeTeamGames = 0;
   let completeOpponentFouls = 0;
   for (const coverage of teamGameCoverage.values()) {
-    if (!coverage.playedRows || coverage.validRows / coverage.playedRows < 0.9) continue;
+    // Opponent pressure is only comparable when every played row in the
+    // team-game has a personal-foul value. Partial box scores are excluded
+    // rather than silently understating fouls drawn.
+    if (!coverage.playedRows || coverage.validRows !== coverage.playedRows) continue;
     completeTeamGames += 1;
     completeOpponentFouls += coverage.foulTotal;
     const {teamId, gameId} = coverage;
