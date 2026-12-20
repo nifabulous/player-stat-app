@@ -58,6 +58,15 @@ test('compactPayloadObject strips redundant links/logos/headshot while preservin
   assert.ok(JSON.stringify(out).length < JSON.stringify(input).length);
 });
 
+test('compactPayloadObject preserves __proto__ as an own property', () => {
+  const input = JSON.parse('{"__proto__":{"polluted":true},"status":"Out","links":["drop"]}');
+  const out = compactPayloadObject(input);
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  assert.equal(Object.prototype.hasOwnProperty.call(out, '__proto__'), true);
+  assert.equal(out.polluted, undefined);
+  assert.equal(out.links, undefined);
+});
+
 test('compactTablePayloads supports dry-run and apply cleanly', () => {
   const db = openDb(':memory:');
   try {

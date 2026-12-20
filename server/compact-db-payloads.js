@@ -12,12 +12,11 @@ const STRIP_KEYS = new Set(['links', 'logos', 'headshot']);
 function compactPayloadObject(raw) {
   if (Array.isArray(raw)) return raw.map(compactPayloadObject);
   if (!raw || typeof raw !== 'object') return raw;
-  const out = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (STRIP_KEYS.has(key)) continue;
-    out[key] = compactPayloadObject(value);
-  }
-  return out;
+  return Object.fromEntries(
+    Object.entries(raw)
+      .filter(([key]) => !STRIP_KEYS.has(key))
+      .map(([key, value]) => [key, compactPayloadObject(value)]),
+  );
 }
 
 function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BATCH_SIZE} = {}) {
