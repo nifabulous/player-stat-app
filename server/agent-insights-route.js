@@ -11,6 +11,7 @@ const {getDailyBriefingReport, runDailyBriefingAgent} = require('./agents/daily-
 const {getLatestThreePmReport, getThreePmReportByRunId, runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {evaluateFrozenThreePm} = require('./agents/three-pm-eval');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
+const {handlePfRequest} = require('./agents/pf-route');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   if (url.pathname === '/api/agents/three-pm/eval') {
@@ -21,6 +22,9 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(400, {error: 'season must be YYYY/YY'});
     const ver = url.searchParams.get('agentVersion');
     return send(200, evaluateFrozenThreePm(db, {season: seasonText || '2026/27', ...(ver ? {agentVersion: ver} : {})}));
+  }
+  if (url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/')) {
+    return handlePfRequest({db, url, req, readJsonBody, send});
   }
   if (url.pathname === '/api/agents/three-pm') {
     if (req?.method === 'POST') {

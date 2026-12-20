@@ -4,6 +4,7 @@ const {runHeadAnalyst} = require('./agents/head-analyst');
 const {runPostGameAnalyst} = require('./agents/post-game');
 const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {runThreePmEval} = require('./agents/three-pm-eval');
+const {runPfSpecialist} = require('./agents/pf-specialist');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
 function latestPredictionRun(db, {sport = 'basketball', competition = 'global', season = '2026/27', now} = {}) {
@@ -35,9 +36,17 @@ function runAgentShadowWorkflow(db, {sport = 'basketball', competition = 'global
   const threePmEval = supportsAgent(adapter, 'three-pm')
     ? runThreePmEval(db, {sport: adapter.sport, competition: adapter.competition, season, now})
     : skippedAgentResult(adapter, 'three-pm-eval');
-  const status = [head.status, postgame.status, threePm.status, threePmEval.status].includes('failed') ? 'failed'
+  // Keep the existing integrity gate's run contract stable.  PF is a shadow
+  // child of the healthy basketball workflow and is skipped when the head
+  // analyst is blocked before the slate can be trusted.
+  const pf = supportsAgent(adapter, 'pf') && head.status !== 'blocked'
+    ? runPfSpecialist(db, {sport: adapter.sport, competition: adapter.competition, season, now, horizonHours})
+    : head.status === 'blocked'
+      ? {status: 'skipped', reason: 'head-blocked', agentName: 'pf-specialist'}
+      : skippedAgentResult(adapter, 'pf');
+  const status = [head.status, postgame.status, threePm.status, threePmEval.status, pf.status].includes('failed') ? 'failed'
     : [head.status, postgame.status].includes('blocked') ? 'blocked' : 'completed';
-  return {status, head, postgame, threePm, threePmEval, shadowMode: true};
+  return {status, head, postgame, threePm, threePmEval, pf, shadowMode: true};
 }
 
 module.exports = {latestPredictionRun, runAgentShadowWorkflow};

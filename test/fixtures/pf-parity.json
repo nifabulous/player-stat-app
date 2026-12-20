@@ -1,0 +1,31 @@
+{
+  "history": [
+    {"minutes": 20, "pf": 2},
+    {"minutes": 20, "pf": 2},
+    {"minutes": 20, "pf": 2},
+    {"minutes": 20, "pf": 2},
+    {"minutes": 20, "pf": 2},
+    {"minutes": 20, "pf": 2},
+    {"minutes": 34, "pf": 3},
+    {"minutes": 34, "pf": 3},
+    {"minutes": 34, "pf": 3},
+    {"minutes": 34, "pf": 3}
+  ],
+  "options": {
+    "leagueFoulRate": 0.08333333333333333,
+    "leagueMinutes": 24,
+    "expectedMinutes": 30,
+    "opponentFactor": 1.04
+  },
+  "expected": {
+    "foulRatePerMinute": 0.087955,
+    "adjustedFoulRatePerMinute": 0.091474,
+    "expectedPersonalFouls": 2.669,
+    "p1Plus": 0.906718,
+    "p2Plus": 0.714149,
+    "p3Plus": 0.491527,
+    "p4Plus": 0.301568,
+    "p5Plus": 0.168237,
+    "p6Plus": 0.086763
+  }
+}

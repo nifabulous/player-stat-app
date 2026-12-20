@@ -21,6 +21,7 @@ const {runLearningCycle} = require('./prediction-learning');
 const {generatePredictions} = require('./predictions');
 const {nextLocalCalendarDate} = require('./prediction-schedule');
 const {runAgentShadowWorkflow} = require('./agent-operationalisation');
+const {settlePfForecasts} = require('./agents/pf-specialist');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
@@ -154,6 +155,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
       // so fresh OUT/questionable statuses take effect immediately.
       const effectiveNow = injuryReport?.status === 'succeeded' ? laterIso(now, injuryReport.observedAt) : now;
       const settledPredictions = settlePredictions(db, {now: effectiveNow});
+      const settledPfForecasts = settlePfForecasts(db, {season: normalizedSeason, now: effectiveNow});
       const selectionSettlement = settleSelections(db, {now: effectiveNow, sport: 'basketball', season: normalizedSeason});
       const selectionSettlementSummary = {
         settled: selectionSettlement.settled,
@@ -203,6 +205,7 @@ async function runDailyImport({db, env = process.env, source = env.PSL_BASKETBAL
         counters: {...result.counters, unresolvedIdentities: identityReconciliation.remaining},
         warnings: [...result.warnings, ...injuryWarnings],
         settledPredictions,
+        settledPfForecasts,
         selectionSettlement: selectionSettlementSummary,
         learning,
         prediction,

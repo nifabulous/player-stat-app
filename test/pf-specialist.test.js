@@ -1,0 +1,73 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
+const {runPfSpecialist, getPfReportByRunId, settlePfForecasts} = require('../server/agents/pf-specialist');
+const {runAgents} = require('../server/run-agents');
+const {runAgentShadowWorkflow} = require('../server/agent-operationalisation');
+
+function setup(db) {
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('pf-t1', 'basketball', 'NBA', 'PF Team A', 1), ('pf-t2', 'basketball', 'NBA', 'PF Team B', 1);
+    INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES ('pf-p1', 'basketball', 'PF Starter', '2026-10-01T00:00:00Z'), ('pf-p2', 'basketball', 'PF Teammate', '2026-10-01T00:00:00Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at) VALUES
+      ('pf-prev-1', 'basketball', 'NBA', '2026/27', '2026-12-18T00:00:00Z', 'final', 'pf-t1', 'pf-t2', 100, 90, 'fixture', '2026-12-18T03:00:00Z'),
+      ('pf-prev-2', 'basketball', 'NBA', '2026/27', '2026-12-19T00:00:00Z', 'final', 'pf-t1', 'pf-t2', 100, 90, 'fixture', '2026-12-19T03:00:00Z'),
+      ('pf-next', 'basketball', 'NBA', '2026/27', '2026-12-20T02:00:00Z', 'scheduled', 'pf-t1', 'pf-t2', NULL, NULL, 'fixture', '2026-12-19T12:00:00Z');
+    INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, started, position, minutes, points, counts_json, updated_at) VALUES
+      ('pf-prev-1', 'pf-p1', 'pf-t1', 'fixture', 1, 1, 'C', 32, 15, '{"pf":4,"reb":8}', '2026-12-18T03:00:00Z'),
+      ('pf-prev-1', 'pf-p2', 'pf-t1', 'fixture', 1, 0, 'PF', 20, 8, '{"pf":1}', '2026-12-18T03:00:00Z'),
+      ('pf-prev-2', 'pf-p1', 'pf-t1', 'fixture', 1, 1, 'C', 30, 12, '{"pf":3,"reb":7}', '2026-12-19T03:00:00Z'),
+      ('pf-prev-2', 'pf-p2', 'pf-t1', 'fixture', 1, 0, 'PF', 22, 9, '{"pf":0}', '2026-12-19T03:00:00Z');
+  `);
+}
+
+test('PF specialist produces odds-free 1+ through 6+ projections and stores cutoff', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    assert.equal(run.status, 'completed');
+    assert.equal(run.result.shadowOnly, true);
+    assert.equal(run.result.oddsFree, true);
+    assert.ok(run.result.projections.length >= 2);
+    const player = run.result.projections.find(item => item.playerId === 'pf-p1');
+    assert.ok(player);
+    assert.equal(typeof player.probabilities.p6Plus, 'number');
+    assert.ok(player.dataCutoff === undefined || player.dataCutoff <= '2026-12-20T00:00:00.000Z');
+    const persisted = db.prepare('SELECT COUNT(*) AS count FROM specialist_forecasts WHERE agent_run_id = ?').get(run.id);
+    assert.equal(Number(persisted.count), run.result.projections.length);
+    assert.ok(getPfReportByRunId(db, {runId: run.id, season: '2026/27'}));
+  } finally { db.close(); }
+});
+
+test('PF specialist is registered in runAgents and shadow workflow', () => {
+  const db = openDb(':memory:');
+  try {
+    const [result] = runAgents(db, {agent: 'pf', sport: 'basketball', season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    assert.equal(result.agent, 'pf');
+    assert.equal(result.status, 'succeeded');
+    const shadow = runAgentShadowWorkflow(db, {sport: 'basketball', season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    assert.ok(shadow.pf);
+    assert.equal(shadow.pf.agentName, 'pf-specialist');
+  } finally { db.close(); }
+});
+
+test('PF specialist settlements remain immutable and record corrected box scores as revisions', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    db.exec(`UPDATE games SET status = 'final', home_score = 100, away_score = 90, updated_at = '2026-12-20T05:00:00Z' WHERE id = 'pf-next';
+      INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at)
+      VALUES ('pf-next', 'pf-p1', 'pf-t1', 'fixture', 1, 30, 10, '{"pf":2}', '2026-12-20T05:00:00Z');`);
+    const first = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T06:00:00Z'});
+    assert.equal(first.settled, 1);
+    db.prepare("UPDATE player_game_lines SET counts_json = '{\"pf\":3}', updated_at = '2026-12-20T07:00:00Z' WHERE game_id = 'pf-next' AND player_id = 'pf-p1'").run();
+    const second = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T08:00:00Z'});
+    assert.equal(second.revised, 1);
+    const revisions = db.prepare('SELECT actual_personal_fouls AS pf, revision FROM specialist_forecast_settlements WHERE forecast_id = (SELECT id FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = \'pf-p1\') ORDER BY revision').all(run.id);
+    assert.deepEqual(revisions.map(row => ({pf: row.pf, revision: row.revision})), [{pf: 2, revision: 1}, {pf: 3, revision: 2}]);
+  } finally { db.close(); }
+});
