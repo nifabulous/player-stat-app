@@ -95,7 +95,7 @@ function marketMetrics(entries, includeBetting = true) {
     fLl += e.fLoss;
     mBr += (e.mProb - e.y) ** 2;
     fBr += (e.fProb - e.y) ** 2;
-    if (includeBetting && e.product !== 'sgm' && e.fProb * e.overOdds > 1) {
+    if (includeBetting && e.product === 'standalone' && e.fProb * e.overOdds > 1) {
       valueBets += 1;
       profit += e.y >= 1 ? e.overOdds - 1 : -1;
     }
@@ -270,6 +270,8 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     }
   }
 
+  const mktStandalone = [];
+  const mktUnspecified = [];
   const mktNonSgm = [];
   const mktSgm = [];
   let pendingQuotes = 0;
@@ -291,8 +293,13 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
     const mprob = clamp(powerDevigOver(q.overOdds, q.underOdds), 0, 1);
     const y = actual.tpm >= k ? 1 : 0;
     const rec = {day: fentry.scheduledDay, product: q.product, y, mProb: mprob, fProb: fprobC, mLoss: logLoss(y, mprob), fLoss: logLoss(y, fprobC), overOdds: q.overOdds};
-    if (q.product === 'sgm') mktSgm.push(rec);
-    else mktNonSgm.push(rec);
+    if (q.product === 'sgm') {
+      mktSgm.push(rec);
+    } else {
+      mktNonSgm.push(rec);
+      if (q.product === 'standalone') mktStandalone.push(rec);
+      else mktUnspecified.push(rec);
+    }
   }
 
   const byVersion = {};
@@ -328,6 +335,8 @@ function evaluateFrozenThreePm(db, {season = '2026/27', agentVersion = null} = {
       sameCutoffQuotes,
       postForecastPreTipoffQuotes,
       pendingQuotes,
+      standalone: marketMetrics(mktStandalone, true),
+      unspecified: marketMetrics(mktUnspecified, false),
       nonSgm: marketMetrics(mktNonSgm, true),
       sgm: marketMetrics(mktSgm, false),
     },
