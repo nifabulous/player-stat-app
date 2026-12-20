@@ -92,16 +92,31 @@ test('three-pm specialist separates push mass and returns stake on integer lines
   assert.ok(Math.abs(res.overExpectedValue - expectedEv) < 1e-4);
 });
 
-test('runThreePmSpecialist accepts global competition and skips cleanly when no lines exist', () => {
+test('runThreePmSpecialist accepts global competition and skips cleanly when no games exist', () => {
   const db = openDb(':memory:');
   try {
     const out = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
     assert.equal(out.status, 'skipped');
-    assert.equal(out.result.reason, 'no-upcoming-threes-lines');
+    assert.equal(out.result.reason, 'no-upcoming-games');
+    assert.equal(out.result.oddsFree, true);
     assert.throws(
       () => runThreePmSpecialist(db, {competition: 'basketball:nba', season: '2026/27', now: '2026-12-20T00:00:00.000Z'}),
       /three-pm-specialist is not competition-scoped/,
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('runThreePmSpecialist excludes upcoming games updated after asOf', () => {
+  const db = openDb(':memory:');
+  try {
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t1', 'Team A');
+    db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', 'NBA', ?, 1)`).run('t2', 'Team B');
+    db.prepare(`INSERT INTO games (id, sport, league, season, home_team_id, away_team_id, scheduled_at, status, selected_source, updated_at) VALUES (?, 'basketball', 'NBA', '2026/27', 't1', 't2', '2026-12-20T02:00:00.000Z', 'scheduled', 'nba-stats', '2026-12-20T01:00:00.000Z')`).run('future-upd-game');
+    const out = runThreePmSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00.000Z'});
+    assert.equal(out.status, 'skipped');
+    assert.equal(out.result.gamesCount, 0);
   } finally {
     db.close();
   }

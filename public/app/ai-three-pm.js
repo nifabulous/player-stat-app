@@ -1,8 +1,8 @@
-/* ---- AI Insights Over 3PM Specialist ---- */
+/* ---- AI Insights Over 3PM Specialist (Odds-Free) ---- */
 
 function renderThreePmSection(){
   if (state.sport !== 'basketball') {
-    return '<div class="empty">The 3PM Specialist currently supports basketball only. Switch to Basketball to view Over 3PM candidates.</div>';
+    return '<div class="empty">The 3PM Specialist currently supports basketball only. Switch to Basketball to view Over 3PM projections.</div>';
   }
   const req = state.aiThreePm || {};
   if (req.loading && !req.data) return '<div class="empty">Loading 3PM Specialist report…</div>';
@@ -22,56 +22,60 @@ function renderThreePmSection(){
   const overRows = overCandidates.length
     ? overCandidates.map(item => `<tr>
         <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
-        <td>Over ${insightNum(item.line, 1)}</td>
-        <td>${insightNum(item.overOdds, 2)}</td>
+        <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
+        <td>${insightNum(item.expectedMinutes, 1)}</td>
         <td>${insightNum(item.expectedTpa, 2)}</td>
         <td>${insightPct(item.expectedTpp)}</td>
-        <td>${insightNum(item.expectedTpm, 2)}</td>
-        <td>${insightPct(item.overProbability)}</td>
-        <td>${insightPct(item.overExpectedValue)}</td>
+        <td><strong>${insightNum(item.expectedTpm, 2)}</strong></td>
+        <td>${insightPct(item.p1Plus)}</td>
+        <td>${insightPct(item.p2Plus)}</td>
+        <td>${insightPct(item.p3Plus)}</td>
+        <td>${insightPct(item.p4Plus)}</td>
         <td class="l">${signalTags(item.reasonCodes)}</td>
       </tr>`).join('')
-    : `<tr><td colspan="9" class="empty">${report?.hasRun ? 'No positive-EV Over 3PM candidates found in the latest run.' : 'Run the 3PM Specialist to score upcoming two-sided threes lines.'}</td></tr>`;
+    : `<tr><td colspan="11" class="empty">${report?.hasRun ? 'No upcoming rotation players found in the latest run.' : 'Run the 3PM Specialist to project every upcoming NBA player.'}</td></tr>`;
 
   const hotRows = hotWarnings.length
     ? hotWarnings.map(item => `<tr>
         <td class="l"><strong>${esc(item.playerName || item.playerId)}</strong></td>
-        <td>Over ${insightNum(item.line, 1)}</td>
+        <td class="l">${esc(item.matchup || item.teamName || 'n/a')}</td>
         <td>${insightPct(item.l5Tpp)}</td>
         <td>${insightPct(item.expectedTpp)}</td>
         <td>${insightNum(item.expectedTpa, 2)}</td>
-        <td>${insightPct(item.overProbability)}</td>
+        <td>${insightNum(item.expectedTpm, 2)}</td>
+        <td>${insightPct(item.p2Plus)}</td>
       </tr>`).join('')
-    : '<tr><td colspan="6" class="empty">No hot-streak regression warnings in the latest run.</td></tr>';
+    : '<tr><td colspan="7" class="empty">No hot-streak regression warnings in the latest run.</td></tr>';
 
   return `
     <section class="card">
       <div class="cardhead">
-        <h3>Over 3PM Specialist (shadow only)</h3>
+        <h3>Over 3PM Specialist (odds-free, shadow only)</h3>
         <button class="btn" type="button" data-insights-three-pm-run ${busy ? 'disabled' : ''}>${busy ? 'Running…' : 'Run 3PM Specialist'}</button>
       </div>
       <div class="tiles">
         <div class="tile"><div class="l">Status</div><div class="v">${esc(report?.status || 'never-run')}</div></div>
-        <div class="tile"><div class="l">Lines analyzed</div><div class="v">${insightInt(result.analyzed ?? 0)}</div></div>
-        <div class="tile"><div class="l">Over candidates</div><div class="v">${insightInt(result.overCandidatesCount ?? overCandidates.length)}</div></div>
+        <div class="tile"><div class="l">Games covered</div><div class="v">${insightInt(result.gamesCount ?? 0)}</div></div>
+        <div class="tile"><div class="l">Players projected</div><div class="v">${insightInt(result.analyzed ?? 0)}</div></div>
+        <div class="tile"><div class="l">Top shooters</div><div class="v">${insightInt(result.overCandidatesCount ?? overCandidates.length)}</div></div>
         <div class="tile"><div class="l">Hot-streak warnings</div><div class="v">${insightInt(result.avoidHotStreaksCount ?? hotWarnings.length)}</div></div>
         <div class="tile"><div class="l">Last run</div><div class="v">${esc(report?.completedAt ? insightTime(report.completedAt) : 'n/a')}</div></div>
       </div>
-      <p class="note">Two-stage Beta-Binomial and Negative Binomial model that separates 3-point attempt volume from short-term shooting luck. Shadow only, does not alter production recommendations.</p>
+      <p class="note">Pure odds-free forecast using two-stage Beta-Binomial and Negative Binomial math. Separates 3-point attempt volume from short-term shooting luck. Player team assignments use each player's most recent finalized NBA game before the run cutoff.</p>
       ${req.error ? `<p class="note">Could not update 3PM Specialist: ${esc(req.error)}.</p>` : ''}
-      ${result.reason === 'no-upcoming-threes-lines' ? '<p class="note">No upcoming scheduled NBA games with pregame two-sided threes lines were found in the next 24 hours.</p>' : ''}
+      ${result.reason === 'no-upcoming-games' ? '<p class="note">No upcoming scheduled NBA games were found in the next 24 hours.</p>' : ''}
     </section>
     <section class="card gap">
-      <div class="cardhead"><h3>Over 3PM candidates</h3><span class="dataset-meta">${fmtInt(overCandidates.length)} lines</span></div>
+      <div class="cardhead"><h3>Top projected 3PM shooters (odds-free)</h3><span class="dataset-meta">${fmtInt(overCandidates.length)} players</span></div>
       <div class="tableWrap"><table class="grid-table">
-        <thead><tr><th class="l">Player</th><th>Line</th><th>Odds</th><th>Proj 3PA</th><th>Shrunk 3P%</th><th>Proj 3PM</th><th>Over Prob</th><th>EV</th><th class="l">Signals</th></tr></thead>
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>Min</th><th>Proj 3PA</th><th>Shrunk 3P%</th><th>Proj 3PM</th><th>1+</th><th>2+</th><th>3+</th><th>4+</th><th class="l">Signals</th></tr></thead>
         <tbody>${overRows}</tbody>
       </table></div>
     </section>
     <section class="card gap">
-      <div class="cardhead"><h3>Hot-streak regression warnings</h3><span class="dataset-meta">${fmtInt(hotWarnings.length)} lines</span></div>
+      <div class="cardhead"><h3>Hot-streak regression warnings</h3><span class="dataset-meta">${fmtInt(hotWarnings.length)} players</span></div>
       <div class="tableWrap"><table class="grid-table">
-        <thead><tr><th class="l">Player</th><th>Line</th><th>L5 3P%</th><th>Shrunk 3P%</th><th>Proj 3PA</th><th>Over Prob</th></tr></thead>
+        <thead><tr><th class="l">Player</th><th class="l">Matchup</th><th>L5 3P%</th><th>Shrunk 3P%</th><th>Proj 3PA</th><th>Proj 3PM</th><th>2+</th></tr></thead>
         <tbody>${hotRows}</tbody>
       </table></div>
     </section>`;

@@ -158,6 +158,11 @@ function scoreThreePmPlayer(history, {
   const overEdge = marketOverProbability === null ? null : conditionalOverProbability - marketOverProbability;
   const overEv = overOdds > 1 ? (overProbability * (overOdds - 1)) - underProbability : null;
 
+  const p1Plus = negbinProbAtLeast(expTpm, 1, phi);
+  const p2Plus = negbinProbAtLeast(expTpm, 2, phi);
+  const p3Plus = negbinProbAtLeast(expTpm, 3, phi);
+  const p4Plus = negbinProbAtLeast(expTpm, 4, phi);
+
   const reasonCodes = [];
   if (games < 10) reasonCodes.push('LOW_SAMPLE_SIZE');
   const l5 = history.slice(-5);
@@ -186,6 +191,10 @@ function scoreThreePmPlayer(history, {
     expectedTpa: round(expTpa, 3),
     expectedTpp: round(expTpp, 4),
     expectedTpm: round(expTpm, 3),
+    p1Plus: round(p1Plus, 6),
+    p2Plus: round(p2Plus, 6),
+    p3Plus: round(p3Plus, 6),
+    p4Plus: round(p4Plus, 6),
     line: Number(line),
     threshold,
     overProbability: round(overProbability, 6),
@@ -257,171 +266,199 @@ function loadPriorContext(db, {season, asOf}) {
   };
 }
 
-function loadUpcomingThreesLines(db, {season, gameId, asOf, horizonHours}) {
+function loadUpcomingGames(db, {season, gameId, asOf, horizonHours}) {
   const end = new Date(Date.parse(asOf) + hours(horizonHours) * 60 * 60 * 1000).toISOString();
   const clauses = [
     "g.sport = 'basketball'", "g.league = 'NBA'", 'g.season = ?', "g.status = 'scheduled'",
-    'g.scheduled_at >= ?', 'g.scheduled_at < ?',
-    "ml.market = 'threes'", "ml.scope = 'player'",
-    'ml.over_odds IS NOT NULL', 'ml.under_odds IS NOT NULL',
-    'ml.captured_at <= ?', 'ml.captured_at < g.scheduled_at',
+    'g.scheduled_at >= ?', 'g.scheduled_at < ?', 'g.updated_at <= ?',
   ];
   const args = [season, asOf, end, asOf];
   if (gameId) { clauses.push('g.id = ?'); args.push(gameId); }
   return db.prepare(`
-    WITH ranked AS (
-      SELECT ml.game_id AS gameId, ml.player_id AS playerId, ml.line AS line,
-             ml.over_odds AS overOdds, ml.under_odds AS underOdds,
-             ml.captured_at AS capturedAt, ml.provider AS provider,
-             g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
-             g.scheduled_at AS scheduledAt,
-             COALESCE(p.preferred_name, p.display_name) AS playerName,
-             ROW_NUMBER() OVER (PARTITION BY ml.game_id, ml.player_id, ml.line ORDER BY ml.captured_at DESC, ml.id DESC) AS rn
-      FROM market_lines ml
-      JOIN games g ON g.id = ml.game_id
-      JOIN canonical_players p ON p.id = ml.player_id
-      WHERE ${clauses.join(' AND ')}
-    )
-    SELECT gameId, playerId, playerName, homeTeamId, awayTeamId, scheduledAt, line, overOdds, underOdds, capturedAt, provider
-    FROM ranked WHERE rn = 1
-    ORDER BY scheduledAt ASC, playerName ASC, line ASC
+    SELECT g.id AS gameId, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
+           g.scheduled_at AS scheduledAt,
+           ht.name AS homeTeamName, at.name AS awayTeamName
+    FROM games g
+    JOIN canonical_teams ht ON ht.id = g.home_team_id
+    JOIN canonical_teams at ON at.id = g.away_team_id
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY g.scheduled_at ASC, g.id ASC
   `).all(...args);
 }
 
-function resolvePlayerTeamId(db, {gameId, playerId, homeTeamId, awayTeamId, season, asOf}) {
-  const row = db.prepare(`
-    SELECT pgl.team_id AS teamId FROM player_game_lines pgl
-    JOIN games g ON g.id = pgl.game_id
-    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
-      AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
-      AND pgl.player_id = ? AND pgl.game_id != ?
-    ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 1
-  `).get(season, asOf, asOf, asOf, playerId, gameId);
-  if (row?.teamId === homeTeamId) return homeTeamId;
-  if (row?.teamId === awayTeamId) return awayTeamId;
-  return null;
+function loadLatestRosterByTeam(db, {season, asOf}) {
+  const rows = db.prepare(`
+    WITH ranked AS (
+      SELECT pgl.player_id AS playerId, pgl.team_id AS teamId,
+             COALESCE(p.preferred_name, p.display_name) AS playerName,
+             ROW_NUMBER() OVER (PARTITION BY pgl.player_id ORDER BY g.scheduled_at DESC, g.id DESC) AS rn
+      FROM player_game_lines pgl
+      JOIN games g ON g.id = pgl.game_id
+      JOIN canonical_players p ON p.id = pgl.player_id
+      WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
+        AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
+        AND pgl.played = 1 AND pgl.minutes > 0
+    )
+    SELECT playerId, teamId, playerName FROM ranked WHERE rn = 1
+    ORDER BY playerName ASC, playerId ASC
+  `).all(season, asOf, asOf, asOf);
+  const byTeam = new Map();
+  for (const row of rows) {
+    if (!byTeam.has(row.teamId)) byTeam.set(row.teamId, []);
+    byTeam.get(row.teamId).push({playerId: row.playerId, playerName: row.playerName});
+  }
+  return byTeam;
 }
 
 function runThreePmSpecialist(db, {
   sport = 'basketball', competition = 'global', season = '2026/27', gameId = null,
-  now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS, minEv = DEFAULT_MIN_EV,
+  now = new Date().toISOString(), horizonHours = DEFAULT_HORIZON_HOURS,
 } = {}) {
   assertGlobalCompetition(competition, 'three-pm-specialist');
   const asOf = timestamp(now, 'now');
-  const scope = {gameId, asOf, horizonHours: hours(horizonHours), minEv: Number(minEv)};
+  const scope = {gameId, asOf, horizonHours: hours(horizonHours), mode: 'odds-free'};
   return runAgent(db, {
     agentName: 'three-pm-specialist',
-    agentVersion: '1',
+    agentVersion: '2',
     sport,
     competition,
     season,
     scope,
     now: asOf,
     execute: ({id}) => {
-      const lines = loadUpcomingThreesLines(db, {season, gameId, asOf, horizonHours});
-      if (!lines.length) {
+      const games = loadUpcomingGames(db, {season, gameId, asOf, horizonHours});
+      if (!games.length) {
         return {
           status: 'skipped',
-          reason: 'no-upcoming-threes-lines',
+          reason: 'no-upcoming-games',
           shadowOnly: true,
+          oddsFree: true,
           asOf,
+          gamesCount: 0,
           analyzed: 0,
+          overCandidatesCount: 0,
+          avoidHotStreaksCount: 0,
+          projections: [],
           overCandidates: [],
           avoidHotStreaks: [],
         };
       }
       const ctx = loadPriorContext(db, {season, asOf});
-      const assessments = [];
+      const rosterByTeam = loadLatestRosterByTeam(db, {season, asOf});
+      const projections = [];
       const evidenceItems = [];
       const findings = [];
 
-      for (const row of lines) {
-        const hist = ctx.playerHistory.get(row.playerId) || [];
-        const teamId = resolvePlayerTeamId(db, {...row, season, asOf});
-        const oppTeamId = teamId === row.homeTeamId ? row.awayTeamId : teamId === row.awayTeamId ? row.homeTeamId : null;
-        let oppFactor = 1;
-        if (oppTeamId && ctx.leagueTeamTpaPerGame > 0) {
-          const allowedSum = ctx.teamAllowedTpa.get(oppTeamId) || 0;
-          const allowedGames = ctx.teamAllowedGames.get(oppTeamId) || 0;
-          const shrunk = (allowedSum + DEFAULT_OPPONENT_PRIOR_GAMES * ctx.leagueTeamTpaPerGame)
-            / (allowedGames + DEFAULT_OPPONENT_PRIOR_GAMES);
-          oppFactor = clamp(shrunk / ctx.leagueTeamTpaPerGame, 0.88, 1.12);
-        }
-        const scored = scoreThreePmPlayer(hist, {
-          leagueTpp: ctx.leagueTpp,
-          leagueTpaPerMin: ctx.leagueTpaPerMin,
-          leagueMinutes: ctx.leagueMinutes,
-          oppFactor,
-          line: row.line,
-          overOdds: row.overOdds,
-          underOdds: row.underOdds,
-        });
-        const item = {
-          gameId: row.gameId,
-          scheduledAt: row.scheduledAt,
-          playerId: row.playerId,
-          playerName: row.playerName,
-          provider: row.provider,
-          capturedAt: row.capturedAt,
-          overOdds: row.overOdds,
-          underOdds: row.underOdds,
-          ...scored,
-        };
-        assessments.push(item);
+      const oppFactorFor = oppTeamId => {
+        if (!oppTeamId || ctx.leagueTeamTpaPerGame <= 0) return 1;
+        const allowedSum = ctx.teamAllowedTpa.get(oppTeamId) || 0;
+        const allowedGames = ctx.teamAllowedGames.get(oppTeamId) || 0;
+        const shrunk = (allowedSum + DEFAULT_OPPONENT_PRIOR_GAMES * ctx.leagueTeamTpaPerGame)
+          / (allowedGames + DEFAULT_OPPONENT_PRIOR_GAMES);
+        return clamp(shrunk / ctx.leagueTeamTpaPerGame, 0.88, 1.12);
+      };
 
-        evidenceItems.push({
-          sport,
-          season,
-          gameId: row.gameId,
-          playerId: row.playerId,
-          sourceType: 'model',
-          sourceName: 'three-pm-specialist-v1',
-          observedAt: asOf,
-          freshnessSeconds: 0,
-          payload: item,
-        });
-
-        if (item.reasonCodes.includes('BUY_LOW_COLD_STREAK') && item.overExpectedValue !== null && item.overExpectedValue > minEv) {
-          findings.push({
-            gameId: row.gameId,
-            playerId: row.playerId,
-            findingType: 'three-pm-buy-low',
-            severity: 'informational',
-            summary: `${row.playerName} Over ${row.line} 3PM: cold L5 shooting (${round(item.l5Tpp * 100, 1)}%) vs shrunk ${round(item.expectedTpp * 100, 1)}% on ${item.expectedTpa} proj 3PA`,
-            recommendation: 'Review as a buy-low Over 3PM candidate (shadow only).',
-          });
-        } else if (item.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK')) {
-          findings.push({
-            gameId: row.gameId,
-            playerId: row.playerId,
-            findingType: 'three-pm-regression-risk',
-            severity: 'low',
-            summary: `${row.playerName} Over ${row.line} 3PM: hot L5 shooting (${round(item.l5Tpp * 100, 1)}%) above shrunk ${round(item.expectedTpp * 100, 1)}%`,
-            recommendation: 'Avoid chasing Over 3PM on recent shooting variance alone.',
-          });
+      for (const game of games) {
+        const matchup = `${game.awayTeamName} @ ${game.homeTeamName}`;
+        const teamPairs = [
+          {teamId: game.homeTeamId, teamName: game.homeTeamName, oppTeamId: game.awayTeamId, oppTeamName: game.awayTeamName},
+          {teamId: game.awayTeamId, teamName: game.awayTeamName, oppTeamId: game.homeTeamId, oppTeamName: game.homeTeamName},
+        ];
+        for (const side of teamPairs) {
+          const players = rosterByTeam.get(side.teamId) || [];
+          const oppFactor = oppFactorFor(side.oppTeamId);
+          for (const player of players) {
+            const hist = ctx.playerHistory.get(player.playerId) || [];
+            if (!hist.length) continue;
+            const scored = scoreThreePmPlayer(hist, {
+              leagueTpp: ctx.leagueTpp,
+              leagueTpaPerMin: ctx.leagueTpaPerMin,
+              leagueMinutes: ctx.leagueMinutes,
+              oppFactor,
+              line: 1.5,
+            });
+            const item = {
+              gameId: game.gameId,
+              scheduledAt: game.scheduledAt,
+              matchup,
+              playerId: player.playerId,
+              playerName: player.playerName,
+              teamName: side.teamName,
+              teamSource: 'latest-pre-cutoff-game',
+              opponentName: side.oppTeamName,
+              games: scored.games,
+              expectedMinutes: scored.expectedMinutes,
+              projectedTpaPerMin: scored.projectedTpaPerMin,
+              opponentFactor: scored.opponentFactor,
+              expectedTpa: scored.expectedTpa,
+              expectedTpp: scored.expectedTpp,
+              expectedTpm: scored.expectedTpm,
+              p1Plus: scored.p1Plus,
+              p2Plus: scored.p2Plus,
+              p3Plus: scored.p3Plus,
+              p4Plus: scored.p4Plus,
+              l5Tpa: scored.l5Tpa,
+              l5Tpm: scored.l5Tpm,
+              l5Tpp: scored.l5Tpp,
+              reasonCodes: scored.reasonCodes,
+            };
+            projections.push(item);
+            evidenceItems.push({
+              gameId: game.gameId,
+              playerId: player.playerId,
+              sourceType: 'model',
+              sourceName: 'three-pm-specialist-v2',
+              observedAt: asOf,
+              payload: item,
+            });
+            if (item.reasonCodes.includes('BUY_LOW_COLD_STREAK')) {
+              findings.push({
+                gameId: game.gameId,
+                playerId: player.playerId,
+                findingType: 'three-pm-buy-low',
+                severity: 'informational',
+                summary: `${player.playerName} (${side.teamName}): cold L5 shooting (${round(item.l5Tpp * 100, 1)}%) vs shrunk ${round(item.expectedTpp * 100, 1)}% on ${item.expectedTpa} proj 3PA`,
+                recommendation: 'Strong pure-projection buy-low Over 3PM candidate (no odds used).',
+              });
+            } else if (item.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK')) {
+              findings.push({
+                gameId: game.gameId,
+                playerId: player.playerId,
+                findingType: 'three-pm-regression-risk',
+                severity: 'low',
+                summary: `${player.playerName} (${side.teamName}): hot L5 shooting (${round(item.l5Tpp * 100, 1)}%) above shrunk ${round(item.expectedTpp * 100, 1)}%`,
+                recommendation: 'Avoid chasing recent hot-streak shooting variance.',
+              });
+            }
+          }
         }
       }
 
       if (evidenceItems.length) recordAgentEvidence(db, {agentRunId: id, evidence: evidenceItems, now: asOf});
       if (findings.length) recordAgentFindings(db, {agentRunId: id, findings, now: asOf});
 
-      const overCandidates = assessments
-        .filter(a => a.overExpectedValue !== null && a.overExpectedValue > minEv && !a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
-        .sort((a, b) => (b.overExpectedValue ?? -99) - (a.overExpectedValue ?? -99));
-      const avoidHotStreaks = assessments
+      projections.sort((a, b) => (b.expectedTpm ?? 0) - (a.expectedTpm ?? 0));
+      const overCandidates = projections
+        .filter(a => a.expectedTpa >= 3.0 && !a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
+        .slice(0, 50);
+      const avoidHotStreaks = projections
         .filter(a => a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
         .sort((a, b) => (b.l5Tpp ?? 0) - (a.l5Tpp ?? 0));
 
       return {
         status: 'completed',
         shadowOnly: true,
+        oddsFree: true,
+        rosterSource: 'latest-pre-cutoff-game',
         asOf,
         horizonHours: hours(horizonHours),
-        analyzed: assessments.length,
+        gamesCount: games.length,
+        analyzed: projections.length,
         overCandidatesCount: overCandidates.length,
         avoidHotStreaksCount: avoidHotStreaks.length,
         overCandidates,
         avoidHotStreaks,
+        projections,
       };
     },
   });
