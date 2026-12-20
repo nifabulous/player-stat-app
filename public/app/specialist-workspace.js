@@ -67,7 +67,7 @@ function specOverview(agentKey, report, result, req){
   // The run's own counts win; the candidate lists stand in when a count is missing.
   const count = (value, list) => value ?? (Array.isArray(list) ? list.length : 0);
   const tiles = agentKey === 'pf'
-    ? [['Status', report?.status || 'never-run'], ['Games covered', int(result.gamesCount)], ['Players projected', int(count(result.analyzed, result.projections))], ['High-foul signals', int(count(result.highFoulCandidatesCount, result.highFoulCandidates))], ['Questionable', int(result.questionableCount)], ['Excluded (out)', int(count(result.injuryExcludedCount, result.injuryExcluded))]]
+    ? [['Status', report?.status || 'never-run'], ['Games covered', int(result.gamesCount)], ['Players projected', int(count(result.analyzed, result.projections))], ['High-foul signals', int(count(result.highFoulCandidatesCount, result.highFoulCandidates))], ['Questionable', int(count(result.questionableCount, (result.projections || []).filter(item => item.injuryStatus === 'questionable')))], ['Excluded (out)', int(count(result.injuryExcludedCount, result.injuryExcluded))]]
     : [['Status', report?.status || 'never-run'], ['Games covered', int(result.gamesCount)], ['Players projected', int(count(result.analyzed, result.projections))], ['Top shooters', int(count(result.overCandidatesCount, result.overCandidates))], ['Hot-streak warnings', int(count(result.avoidHotStreaksCount, result.avoidHotStreaks))], ['Injury excluded', int(count(result.injuryExcludedCount, result.injuryExcluded))]];
   const ran = report?.completedAt ? `${insightTime(report.completedAt)}, ${M.ageText(report.completedAt, Date.now())}` : 'n/a';
   tiles.push(['Last run', ran]);

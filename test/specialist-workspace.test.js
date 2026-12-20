@@ -175,3 +175,9 @@ test('the Personal Fouls performance section shows the settled forecast ledger b
   const empty = loadWorkspace({state: {view: 'insights', sport: 'basketball', aiPf: {}, aiPfPerformance: null}}).pfPerformance();
   assert.match(empty, /Performance loads with the PF report/);
 });
+
+test('the Personal Fouls questionable count is derived from the projections when the run has no count', () => {
+  const ctx = loadWorkspace();
+  const html = ctx.overview('pf', {status: 'completed'}, {projections: [{injuryStatus: 'questionable'}, {injuryStatus: 'questionable'}, {injuryStatus: 'available'}]}, {});
+  assert.equal(html.match(/Questionable<\/div><div class="v">([^<]*)</)?.[1], '2');
+});
