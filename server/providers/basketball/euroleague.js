@@ -179,7 +179,7 @@ function parsePlayerStatRow(row, teamId, gameSourceUrl = null) {
   const hasTimePlayed = stats.timePlayed !== null && stats.timePlayed !== undefined && stats.timePlayed !== '';
   const rawMin = hasTimePlayed ? stats.timePlayed : (stats.minutes ?? stats.min);
   const minutes = parseMinutes(rawMin, hasTimePlayed ? 'seconds' : 'minutes');
-  const timeUnit = stats.timePlayed !== undefined ? 'seconds' : 'minutes';
+  const timeUnit = hasTimePlayed ? 'seconds' : 'minutes';
   const played = row.played === false || stats.played === false || String(rawMin || '').toUpperCase() === 'DNP'
     ? false
     : (hasPositivePlayTime(rawMin, timeUnit) || countOrZero(stats.points ?? stats.valuation) > 0);
