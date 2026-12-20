@@ -13,7 +13,7 @@ actual engineering workflow, CI checks, and runtime setup.
 
   ```sh
   git fetch origin main
-  git worktree add -B <branch> /tmp/<worktree-name> origin/main
+  git worktree add -b <branch> /tmp/<worktree-name> origin/main
   ```
 
 - Remove the temporary worktree after the PR merges (inspect any remaining
