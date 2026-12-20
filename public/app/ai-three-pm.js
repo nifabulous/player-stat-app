@@ -61,7 +61,7 @@ function renderThreePmSection(){
         <div class="tile"><div class="l">Hot-streak warnings</div><div class="v">${insightInt(result.avoidHotStreaksCount ?? hotWarnings.length)}</div></div>
         <div class="tile"><div class="l">Last run</div><div class="v">${esc(report?.completedAt ? insightTime(report.completedAt) : 'n/a')}</div></div>
       </div>
-      <p class="note">Pure odds-free forecast using two-stage Beta-Binomial and Negative Binomial math. Separates 3-point attempt volume from short-term shooting luck for every upcoming rotation player.</p>
+      <p class="note">Pure odds-free forecast using two-stage Beta-Binomial and Negative Binomial math. Separates 3-point attempt volume from short-term shooting luck. Player team assignments use each player's most recent finalized NBA game before the run cutoff.</p>
       ${req.error ? `<p class="note">Could not update 3PM Specialist: ${esc(req.error)}.</p>` : ''}
       ${result.reason === 'no-upcoming-games' ? '<p class="note">No upcoming scheduled NBA games were found in the next 24 hours.</p>' : ''}
     </section>
