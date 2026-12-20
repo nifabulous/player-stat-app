@@ -14,6 +14,9 @@ const {
 } = require('./providers/sportybet-basketball');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
+const TEAM_NOISE_TOKENS = new Set(['bc', 'bk', 'kk', 'jk', 'fc', 'sk', 'cb', 'ac', 'as', 'sc', 'club', 'team', 'basket', 'basketball',
+  'fuzul', 'tarfin', 'ibi', 'mozzart', 'bet', 'ldlc', 'aktor', 'meridianbet', 'kosner', 'rapyd', 'armani']);
+const GENERIC_SINGLE_TEAM_TOKENS = new Set(['real', 'hapoel', 'club', 'basket', 'team']);
 
 function parseArgs(argv = [], env = process.env) {
   const out = {hours: Number(env.PSL_SPORTYBET_TIMELINE_HOURS) || 24, competition: null, season: env.PSL_BASKETBALL_SEASON || '2026/27', now: null, captureWindow: null, dryRun: false};
@@ -53,8 +56,24 @@ function numericTime(value) {
 }
 
 function normalizeTeamName(value) {
-  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    .replace(/\b(bc|bk|basket|basketball|club|team|sk|kk)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const tokens = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/olympiakos/g, 'olympiacos').replace(/milano/g, 'milan')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+    .filter(token => !TEAM_NOISE_TOKENS.has(token));
+  return tokens.join(' ');
+}
+
+function teamNamesMatch(left, right) {
+  const leftTokens = normalizeTeamName(left).split(' ').filter(Boolean);
+  const rightTokens = normalizeTeamName(right).split(' ').filter(Boolean);
+  if (!leftTokens.length || !rightTokens.length) return false;
+  if (leftTokens.join(' ') === rightTokens.join(' ')) return true;
+  const rightSet = new Set(rightTokens);
+  const common = leftTokens.filter(token => rightSet.has(token));
+  if (common.length >= 2 && common.length === Math.min(leftTokens.length, rightTokens.length)) return true;
+  if (common.length === 1 && Math.min(leftTokens.length, rightTokens.length) === 1
+    && common[0].length >= 6 && !GENERIC_SINGLE_TEAM_TOKENS.has(common[0])) return true;
+  return false;
 }
 
 function canonicalGames(db, {competition = null, season, gameIds = null} = {}) {
@@ -78,9 +97,10 @@ function matchEventToGame(event, games) {
   if (!Number.isFinite(startMs)) return null;
   const home = normalizeTeamName(event.homeTeamName);
   const away = normalizeTeamName(event.awayTeamName);
-  return games.find(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
-    && normalizeTeamName(game.homeTeamName) === home
-    && normalizeTeamName(game.awayTeamName) === away) || null;
+  const candidates = games.filter(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
+    && teamNamesMatch(game.homeTeamName, home)
+    && teamNamesMatch(game.awayTeamName, away));
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function pairQuotes(game, quotes, capturedAt) {
@@ -232,6 +252,7 @@ module.exports = {
   canonicalGames,
   main,
   matchEventToGame,
+  teamNamesMatch,
   numericTime,
   pairQuotes,
   parseArgs,

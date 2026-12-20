@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {listMarketLines} = require('../server/market-lines');
-const {pairQuotes, runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
+const {matchEventToGame, pairQuotes, runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
 
 function response(body, status = 200) {
   return {ok: status >= 200 && status < 300, status, json: async () => body};
@@ -110,4 +110,41 @@ test('pairs over and under only within the same SportyBet source market', () => 
   assert.equal(rows[0].overOdds, 1.9);
   assert.equal(rows[0].underOdds, 1.9);
   assert.equal(rows[0].metadata.sourceMarketId, '18');
+});
+
+test('matches SportyBet sponsor and city variants to canonical EuroLeague teams', () => {
+  const games = [{
+    gameId: 'variant-game',
+    scheduledAt: '2026-12-22T17:00:00.000Z',
+    homeTeamName: 'Besiktas Fuzul Istanbul',
+    awayTeamName: 'Fenerbahce Tarfin Istanbul',
+  }, {
+    gameId: 'variant-game-2',
+    scheduledAt: '2026-12-22T18:45:00.000Z',
+    homeTeamName: 'Hapoel IBI Tel Aviv',
+    awayTeamName: 'Partizan Mozzart Bet Belgrade',
+  }];
+  const first = matchEventToGame({
+    estimateStartTime: Date.parse('2026-12-22T17:00:00.000Z'),
+    homeTeamName: 'Besiktas JK',
+    awayTeamName: 'Fenerbahce Istanbul',
+  }, games);
+  const second = matchEventToGame({
+    estimateStartTime: Date.parse('2026-12-22T18:45:00.000Z'),
+    homeTeamName: 'Hapoel Tel-Aviv',
+    awayTeamName: 'KK Partizan Belgrade',
+  }, games);
+  assert.equal(first?.gameId, 'variant-game');
+  assert.equal(second?.gameId, 'variant-game-2');
+});
+
+test('rejects ambiguous single-token team matches', () => {
+  const games = [
+    {gameId: 'maccabi-tel-aviv', scheduledAt: '2026-12-22T19:00:00.000Z', homeTeamName: 'Maccabi Tel Aviv', awayTeamName: 'Paris Basketball'},
+    {gameId: 'maccabi-ramat-gan', scheduledAt: '2026-12-22T19:00:00.000Z', homeTeamName: 'Maccabi Ramat Gan', awayTeamName: 'Paris Basketball'},
+  ];
+  assert.equal(matchEventToGame({
+    estimateStartTime: Date.parse('2026-12-22T19:00:00.000Z'),
+    homeTeamName: 'Maccabi', awayTeamName: 'Paris Basketball',
+  }, games), null);
 });
