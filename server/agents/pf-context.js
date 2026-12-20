@@ -30,8 +30,9 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
     SELECT g.id AS gameId, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId,
            g.away_team_id AS awayTeamId, pgl.player_id AS playerId, pgl.team_id AS teamId,
            pgl.minutes, pgl.started, pgl.counts_json AS countsJson,
-           pfo.player_id AS observedPlayerId, pfo.personalFouls AS observedPersonalFouls,
-           pfa_any.player_id AS observedAnyPlayerId
+           pgl.personal_fouls_imported_at AS pfImportedAt,
+           pgl.personal_fouls_observed_at AS pfObservedAt,
+           pfo.player_id AS observedPlayerId, pfo.personalFouls AS observedPersonalFouls
     FROM player_game_lines pgl JOIN games g ON g.id = pgl.game_id
     LEFT JOIN (
       SELECT game_id, player_id, personal_fouls AS personalFouls
@@ -42,20 +43,11 @@ function loadHistoricalRows(db, {season, asOf} = {}) {
         WHERE imported_at <= ? AND observed_at <= ?
       ) ranked WHERE rn = 1
     ) pfo ON pfo.game_id = pgl.game_id AND pfo.player_id = pgl.player_id
-    LEFT JOIN (
-      SELECT game_id, player_id FROM personal_foul_observations
-      WHERE imported_at <= ? AND observed_at <= ?
-      GROUP BY game_id, player_id
-    ) pfa
-      ON pfa.game_id = pgl.game_id AND pfa.player_id = pgl.player_id
-    LEFT JOIN (SELECT game_id, player_id FROM personal_foul_observations GROUP BY game_id, player_id) pfa_any
-      ON pfa_any.game_id = pgl.game_id AND pfa_any.player_id = pgl.player_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
-      AND (pfa.game_id IS NULL OR pfo.player_id IS NOT NULL)
       AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
     ORDER BY g.scheduled_at ASC, g.id ASC
-  `).all(asOf, asOf, asOf, asOf, season, asOf, asOf, asOf);
+  `).all(asOf, asOf, season, asOf, asOf, asOf);
 }
 
 function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(), horizonHours = 24, gameId = null} = {}) {
@@ -86,9 +78,11 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
     if (!teamGames.has(row.teamId)) teamGames.set(row.teamId, []);
     if (!teamGames.get(row.teamId).includes(row.gameId)) teamGames.get(row.teamId).push(row.gameId);
     const counts = parseCounts(row.countsJson);
-    const pf = row.observedAnyPlayerId
-      ? (row.observedPlayerId ? finite(row.observedPersonalFouls) : null)
-      : finite(counts.pf ?? counts.personalFouls);
+    const pf = row.observedPlayerId
+      ? finite(row.observedPersonalFouls)
+      : row.pfImportedAt
+        ? null
+        : finite(counts.pf ?? counts.personalFouls);
     const playerKey = `${row.teamId}:${row.playerId}`;
     if (!playerPlayedGameIds.has(playerKey)) playerPlayedGameIds.set(playerKey, new Set());
     playerPlayedGameIds.get(playerKey).add(row.gameId);
