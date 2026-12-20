@@ -383,31 +383,27 @@ function runThreePmSpecialist(db, {
 
         if (item.reasonCodes.includes('BUY_LOW_COLD_STREAK') && item.overExpectedValue !== null && item.overExpectedValue > minEv) {
           findings.push({
-            sport,
-            season,
             gameId: row.gameId,
             playerId: row.playerId,
-            category: 'three-pm-buy-low',
-            severity: 'info',
+            findingType: 'three-pm-buy-low',
+            severity: 'informational',
             summary: `${row.playerName} Over ${row.line} 3PM: cold L5 shooting (${round(item.l5Tpp * 100, 1)}%) vs shrunk ${round(item.expectedTpp * 100, 1)}% on ${item.expectedTpa} proj 3PA`,
-            payload: item,
+            recommendation: 'Review as a buy-low Over 3PM candidate (shadow only).',
           });
         } else if (item.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK')) {
           findings.push({
-            sport,
-            season,
             gameId: row.gameId,
             playerId: row.playerId,
-            category: 'three-pm-regression-risk',
-            severity: 'warn',
+            findingType: 'three-pm-regression-risk',
+            severity: 'low',
             summary: `${row.playerName} Over ${row.line} 3PM: hot L5 shooting (${round(item.l5Tpp * 100, 1)}%) above shrunk ${round(item.expectedTpp * 100, 1)}%`,
-            payload: item,
+            recommendation: 'Avoid chasing Over 3PM on recent shooting variance alone.',
           });
         }
       }
 
-      if (evidenceItems.length) recordAgentEvidence(db, {runId: id, items: evidenceItems, now: asOf});
-      if (findings.length) recordAgentFindings(db, {runId: id, items: findings, now: asOf});
+      if (evidenceItems.length) recordAgentEvidence(db, {agentRunId: id, evidence: evidenceItems, now: asOf});
+      if (findings.length) recordAgentFindings(db, {agentRunId: id, findings, now: asOf});
 
       const overCandidates = assessments
         .filter(a => a.overExpectedValue !== null && a.overExpectedValue > minEv && !a.reasonCodes.includes('HOT_STREAK_REGRESSION_RISK'))
@@ -477,8 +473,8 @@ function getLatestThreePmReport(db, {sport = 'basketball', season = '2026/27'} =
 }
 
 function main() {
-  loadDotEnv(path.join(__dirname, '..', '.env'));
-  const db = openDb(process.env.PSL_DB || path.join(__dirname, '..', 'data', 'app.db'));
+  loadDotEnv(path.join(__dirname, '..', '..', '.env'));
+  const db = openDb(process.env.PSL_DB || path.join(__dirname, '..', '..', 'data', 'app.db'));
   try {
     const season = readSport(db, 'basketball').meta.season || '2026/27';
     const result = runThreePmSpecialist(db, {season});
