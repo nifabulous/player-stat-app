@@ -133,3 +133,25 @@ test('the Today view never renders a missing value as zero', () => {
   assert.equal(context.todayCount(0), '0');
   assert.equal(context.todayCount(16), '16');
 });
+
+test('a fixture never claims there are no projections or injuries before the specialist has answered', () => {
+  const vm = require('node:vm');
+  const source = require('node:fs').readFileSync('public/app/today.js', 'utf8');
+  const start = source.indexOf('const todayNumber');
+  const end = source.indexOf('function todayFixtures');
+  const context = {PSLTodayModel: Today, teamLogo: () => '', esc: value => String(value)};
+  vm.runInNewContext(`${source.slice(start, end)}; this.todayFixture = todayFixture;`, context);
+  const row = {gameId: 'g1', scheduledAt: '2026-12-20T20:00:00.000Z', status: 'scheduled', home: {id: 'h', name: 'Home'}, away: {id: 'a', name: 'Away'}, forecastCount: 0, coverageReason: '', projectedPlayers: 0, questionablePlayers: 0, excludedPlayers: 0, injuryReports: 0};
+  const render = status => context.todayFixture(row, new Map(), status);
+  for (const status of ['idle', 'loading']) {
+    assert.match(render(status), /3PM projections loading/);
+    assert.match(render(status), /Injury status loading/);
+    assert.doesNotMatch(render(status), /No 3PM projections|No injury reports/);
+  }
+  assert.match(render('error'), /3PM projections unavailable/);
+  assert.match(render('error'), /Injury status unavailable/);
+  assert.match(render('ready'), /No 3PM projections/);
+  assert.match(render('ready'), /No injury reports/);
+  assert.match(context.todayFixture({...row, projectedPlayers: 12, questionablePlayers: 2, excludedPlayers: 1, injuryReports: 3}, new Map(), 'ready'), /12 players projected for 3PM[\s\S]*2 questionable, 1 excluded, 3 injury reports/);
+  assert.match(context.todayFixture({...row, injuryReports: 3}, new Map(), 'loading'), /3 injury reports/, 'slate injury counts do not depend on the specialist');
+});

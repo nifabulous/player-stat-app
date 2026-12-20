@@ -110,20 +110,24 @@ function todaySummary(win, src){
     + `<p class="today-fresh">${notes.length ? notes.join('. ') : 'Waiting for the latest run'}${retry}</p></section>`;
 }
 
-function todayFixture(row, teams){
+function todayFixture(row, teams, specialistStatus = 'ready'){
   const side = team => {
     const known = teams.get(team.id) || {name: team.name};
     const score = row.status === 'final' && todayNumber(team.score) !== null ? `<b class="fixture-score">${esc(todayNumber(team.score))}</b>` : '';
     return `<span class="fixture-team">${teamLogo(known, 'sm')}<span class="fixture-name">${esc(team.name)}</span>${score}</span>`;
   };
   const clock = PSLTodayModel.countdown(row.scheduledAt, row.status, Date.now());
-  const injuries = [row.questionablePlayers && `${row.questionablePlayers} questionable`, row.excludedPlayers && `${row.excludedPlayers} excluded`, row.injuryReports && `${row.injuryReports} injury report${row.injuryReports === 1 ? '' : 's'}`].filter(Boolean);
+  // Specialist-based facts are only stated once the specialist response has arrived. Until then they are loading or unavailable, never zero.
+  const known = specialistStatus === 'ready';
+  const pending = specialistStatus === 'error' ? 'unavailable' : 'loading';
+  const injuries = [known && row.questionablePlayers && `${row.questionablePlayers} questionable`, known && row.excludedPlayers && `${row.excludedPlayers} excluded`, row.injuryReports && `${row.injuryReports} injury report${row.injuryReports === 1 ? '' : 's'}`].filter(Boolean);
+  const projectedText = !known ? `3PM projections ${pending}` : row.projectedPlayers ? `${row.projectedPlayers} players projected for 3PM` : 'No 3PM projections';
+  const injuryText = injuries.length ? injuries.join(', ') : known ? 'No injury reports' : `Injury status ${pending}`;
   return `<li class="fixture"><div class="fixture-time"><b>${PSLTodayModel.timeWat(row.scheduledAt)}</b>`
     + `<span data-countdown="${esc(row.scheduledAt)}" data-status="${esc(row.status)}">${esc(clock.text)}</span></div>`
     + `<div class="fixture-teams">${side(row.away)}${side(row.home)}</div>`
     + `<div class="fixture-facts"><span>${esc(PSLTodayModel.coverageText(row))}</span>`
-    + `<span>${row.projectedPlayers ? `${row.projectedPlayers} players projected for 3PM` : 'No 3PM projections'}</span>`
-    + `<span>${injuries.length ? injuries.join(', ') : 'No injury reports'}</span></div>`
+    + `<span>${projectedText}</span><span>${injuryText}</span></div>`
     + `<button type="button" class="btn btn-sm" data-open-game="${esc(row.gameId)}">Open analysis</button></li>`;
 }
 
@@ -134,7 +138,7 @@ function todayFixtures(win, src){
   const rows = PSLTodayModel.fixtureRows({games: src.games, projections: src.specialist.projections, injuryExcluded: src.specialist.injuryExcluded}, win);
   if (!rows.length) return `${heading}<div class="empty-state"><strong>No games in this window</strong>Pick another day to see its fixtures.</div>`;
   const teams = new Map((TEAM_LIST.basketball || []).map(team => [team.id, team]));
-  return `${heading}<ol class="fixture-list">${rows.map(row => todayFixture(row, teams)).join('')}</ol>`;
+  return `${heading}<ol class="fixture-list">${rows.map(row => todayFixture(row, teams, src.specialistStatus)).join('')}</ol>`;
 }
 
 function todayResults(){
