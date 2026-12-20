@@ -209,7 +209,7 @@ function loadPriorContext(db, {season, asOf}) {
            CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS tpm
     FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE g.sport = 'basketball' AND g.season = ? AND g.status = 'final'
+    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
       AND pgl.played = 1 AND pgl.minutes > 0
       AND json_extract(pgl.counts_json, '$.tpa') IS NOT NULL
@@ -292,7 +292,7 @@ function resolvePlayerTeamId(db, {gameId, playerId, homeTeamId, awayTeamId, seas
   const row = db.prepare(`
     SELECT pgl.team_id AS teamId FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE g.sport = 'basketball' AND g.season = ? AND g.status = 'final'
+    WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
       AND pgl.player_id = ? AND pgl.game_id != ?
     ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 1

@@ -264,14 +264,18 @@ def load_nba_three_pm_logs(db_path: str | Path) -> list[dict[str, Any]]:
                    g.scheduled_at AS scheduled_at,
                    g.home_team_id AS home_team_id,
                    g.away_team_id AS away_team_id,
+                   g.updated_at AS game_updated_at,
                    pgl.player_id AS player_id,
                    pgl.team_id AS team_id,
                    pgl.minutes AS minutes,
+                   pgl.updated_at AS line_updated_at,
                    CAST(json_extract(pgl.counts_json, '$.tpa') AS REAL) AS tpa,
                    CAST(json_extract(pgl.counts_json, '$.tpm') AS REAL) AS tpm
             FROM player_game_lines pgl
             JOIN games g ON g.id = pgl.game_id
             WHERE g.sport = 'basketball'
+              AND g.league = 'NBA'
+              AND g.status = 'final'
               AND pgl.played = 1
               AND pgl.minutes > 0
               AND json_extract(pgl.counts_json, '$.tpa') IS NOT NULL
@@ -294,6 +298,8 @@ def load_nba_three_pm_logs(db_path: str | Path) -> list[dict[str, Any]]:
                 "game_id": row["game_id"],
                 "game_day": row["game_day"],
                 "scheduled_at": row["scheduled_at"],
+                "game_updated_at": row["game_updated_at"],
+                "line_updated_at": row["line_updated_at"],
                 "player_id": row["player_id"],
                 "team_id": row["team_id"],
                 "opp_team_id": opp_team_id,
@@ -423,6 +429,7 @@ def evaluate_three_pm_models(
         "evaluatedDays": evaluated_days,
         "evaluatedPlayerGames": evaluated_player_games,
         "warmupDays": warmup_days,
+        "observationCutoffMode": "final-db-snapshot",
         "evalLines": list(eval_lines),
         "params": {
             "priorAttempts": prior_attempts,
@@ -467,6 +474,8 @@ def evaluate_market_benchmark(
                 JOIN player_game_lines pgl
                   ON pgl.game_id = ml.game_id AND pgl.player_id = ml.player_id
                 WHERE g.sport = 'basketball'
+                  AND g.league = 'NBA'
+                  AND g.status = 'final'
                   AND ml.market = 'threes'
                   AND ml.scope = 'player'
                   AND ml.over_odds IS NOT NULL
