@@ -59,6 +59,11 @@ function settleSpecialistForecasts(db, {
     ORDER BY g.scheduled_at ASC, f.id ASC LIMIT ?
   `);
   const latestSettlement = db.prepare('SELECT * FROM specialist_forecast_settlements WHERE forecast_id = ? ORDER BY revision DESC LIMIT 1');
+  // Settlement must read the same actual foul count the model trains on: the
+  // latest observation imported by `now` wins over the box-score counts.
+  const latestObservation = db.prepare(`SELECT personal_fouls AS personalFouls FROM personal_foul_observations
+    WHERE game_id = ? AND player_id = ? AND imported_at <= ? AND observed_at <= ?
+    ORDER BY imported_at DESC, observed_at DESC, id DESC LIMIT 1`);
   const insertSettlement = db.prepare(`INSERT INTO specialist_forecast_settlements
     (id, forecast_id, actual_personal_fouls, actual_played, settlement_status, source, observed_at, revision, settled_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -74,7 +79,9 @@ function settleSpecialistForecasts(db, {
     try {
       for (const row of forecasts) {
       const played = row.played === null || row.played === undefined ? true : Boolean(row.played);
-      const pf = personalFoulsFromCounts(row.countsJson);
+      const observation = latestObservation.get(row.gameId, row.playerId, now, now);
+      const pf = observation ? personalFoulsFromCounts({pf: observation.personalFouls}) : personalFoulsFromCounts(row.countsJson);
+      const source = observation ? 'personal_foul_observations' : 'player_game_lines';
       if (!played) {
         const existing = latestSettlement.get(row.id);
         if (!existing || existing.settlement_status !== 'void') {
@@ -90,7 +97,7 @@ function settleSpecialistForecasts(db, {
       const changed = !existing || existing.actual_personal_fouls !== pf || existing.actual_played !== 1 || existing.settlement_status !== 'settled';
       if (changed) {
         const revision = Number(existing?.revision || 0) + 1;
-        insertSettlement.run(`settlement-${idFor(`${row.id}:${revision}:${pf}`)}`, row.id, pf, 1, 'settled', 'player_game_lines', row.lineUpdatedAt || now, revision, now);
+        insertSettlement.run(`settlement-${idFor(`${row.id}:${revision}:${pf}`)}`, row.id, pf, 1, 'settled', source, row.lineUpdatedAt || now, revision, now);
         if (existing) result.revised += 1; else result.settled += 1;
       }
       updateForecast.run(existing && changed ? 'corrected' : row.status === 'corrected' ? 'corrected' : 'settled', now, row.id);
@@ -169,8 +176,8 @@ function specialistPerformance(db, options = {}) {
       SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL THEN 1 ELSE 0 END) AS settled,
       SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL THEN ABS(expectedPersonalFouls - actualPersonalFouls) ELSE 0 END) AS maeSum,
       ${[1, 2, 3, 4, 5, 6].map(threshold => `
-        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN 1 ELSE 0 END) AS p${threshold}Count,
-        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') THEN (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) * (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) ELSE 0 END) AS p${threshold}BrierSum`).join(',')}
+        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') AND json_extract(probabilitiesJson, '$.p${threshold}Plus') BETWEEN 0 AND 1 THEN 1 ELSE 0 END) AS p${threshold}Count,
+        SUM(CASE WHEN instr(reasonCodesJson, '"INJURY_OUT"') = 0 AND settlementStatus = 'settled' AND actualPlayed = 1 AND actualPersonalFouls IS NOT NULL AND json_type(probabilitiesJson, '$.p${threshold}Plus') IN ('integer', 'real') AND json_extract(probabilitiesJson, '$.p${threshold}Plus') BETWEEN 0 AND 1 THEN (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) * (json_extract(probabilitiesJson, '$.p${threshold}Plus') - CASE WHEN actualPersonalFouls >= ${threshold} THEN 1 ELSE 0 END) ELSE 0 END) AS p${threshold}BrierSum`).join(',')}
     FROM ranked_forecasts GROUP BY modelVersion ORDER BY modelVersion
   `).all(...args, maxForecasts);
   const byModelVersion = {};

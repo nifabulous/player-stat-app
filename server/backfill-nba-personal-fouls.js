@@ -8,6 +8,7 @@ const {loadDotEnv} = require('./env');
 const {ApiClient, DEFAULT_LIMIT} = require('./providers/http');
 const apiNba = require('./providers/api-nba');
 const {applyPersonalFoulRows, coverageReport, personalFoulsFromCounts} = require('./personal-fouls-coverage');
+const {fetchEspnPersonalFoulBatch} = require('./personal-fouls-espn-source');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
@@ -131,8 +132,13 @@ async function runBackfill({db, season = '2026/27', source = null, provider = 'a
   const before = coverageReport(db, {season});
   let flattened;
   if (Array.isArray(rows)) flattened = {rows, games: []};
-  else if (input) flattened = flattenBackfillGames(readInput(input), {gameIds, limit});
-  else if (source && source !== 'api-nba') flattened = flattenBackfillGames(readInput(source), {gameIds, limit});
+  else if (input && input !== 'espn-schedule' && input !== 'api-nba') flattened = flattenBackfillGames(readInput(input), {gameIds, limit});
+  else if (source && source !== 'api-nba' && source !== 'espn-schedule') flattened = flattenBackfillGames(readInput(source), {gameIds, limit});
+  else if (provider === 'espn-schedule' || input === 'espn-schedule' || source === 'espn-schedule') {
+    const batch = await fetchEspnPersonalFoulBatch({db, season, now, gameIds, limit, fetchImpl});
+    flattened = flattenBackfillGames(batch, {gameIds: [], limit: null});
+    provider = 'espn-schedule';
+  }
   else flattened = await fetchApiBackfill({db, env: process.env, season, now, gameIds, limit, fetchImpl});
   const resolved = resolveProviderIdentities(db, flattened.rows, {provider, season});
   const applied = applyPersonalFoulRows(db, resolved, {provider, observedAt, importedAt, dryRun});

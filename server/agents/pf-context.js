@@ -72,6 +72,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
   let totalPlayedMinutes = 0;
   let totalPlayedRows = 0;
   let leagueGames = 0;
+  let validFoulRows = 0;
   const seenGames = new Set();
   for (const row of rows) {
     const minutes = finite(row.minutes);
@@ -94,6 +95,7 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
     if (!playerMissing.has(row.playerId)) playerMissing.set(row.playerId, 0);
     if (pf === null || pf < 0) { playerMissing.set(row.playerId, playerMissing.get(row.playerId) + 1); continue; }
     coverage.validRows += 1;
+    validFoulRows += 1;
     coverage.foulTotal += pf;
     const history = playerHistory.get(row.playerId);
     history.push({gameId: row.gameId, scheduledAt: row.scheduledAt, minutes, pf, started: row.started === 1, home: row.teamId === row.homeTeamId, teamId: row.teamId});
@@ -141,9 +143,13 @@ function loadPfContext(db, {season = '2026/27', asOf = new Date().toISOString(),
     asOf: cutoff, games, rows, playerHistory, playerMissing, playerPlayedGameIds, teamGames,
     teamRecentGameIds, teamGameStats, rosterByTeam, injuryFor, opponentFactorFor,
     leagueFoulRate, leagueMinutes: totalPlayedRows > 0 ? totalPlayedMinutes / totalPlayedRows : 24,
-    leagueOppFoulsPerGame, coverage: {historyRows: rows.length, foulRows: Math.round(leagueFouls ? rows.filter(row => {
-      const counts = parseCounts(row.countsJson); return finite(counts.pf ?? counts.personalFouls) !== null;
-    }).length : 0)},
+    leagueOppFoulsPerGame, coverage: {
+      historyRows: rows.length,
+      // Count valid values (including genuine zero-foul games and observation
+      // overrides) directly from the rows the model actually consumes.
+      foulRows: validFoulRows,
+      missingFoulRows: Math.max(0, rows.length - validFoulRows),
+    },
   };
 }
 

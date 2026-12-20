@@ -135,3 +135,44 @@ test('PF performance keeps model-version metrics independent for the same player
     assert.equal(limited.truncated, true);
   } finally { db.close(); }
 });
+
+test('PF settlement prefers personal_foul_observations over box-score counts and records source', () => {
+  const db = openDb(':memory:');
+  try {
+    setup(db);
+    const run = runPfSpecialist(db, {season: '2026/27', now: '2026-12-20T00:00:00Z'});
+    db.exec(`UPDATE games SET status = 'final', home_score = 100, away_score = 90, updated_at = '2026-12-20T05:00:00Z' WHERE id = 'pf-next';
+      INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, minutes, points, counts_json, updated_at)
+      VALUES ('pf-next', 'pf-p1', 'pf-t1', 'fixture', 1, 30, 10, '{"pf":2}', '2026-12-20T05:00:00Z');
+      INSERT INTO personal_foul_observations (id, game_id, player_id, provider, source_record_id, personal_fouls, observed_at, imported_at, payload_hash, payload_json)
+      VALUES ('obs-1', 'pf-next', 'pf-p1', 'espn-schedule', 's1', 5, '2026-12-20T05:30:00Z', '2026-12-20T05:31:00Z', 'h1', '{}');`);
+    const settled = settlePfForecasts(db, {season: '2026/27', now: '2026-12-20T06:00:00Z'});
+    assert.equal(settled.settled, 1);
+    const row = db.prepare(`SELECT actual_personal_fouls AS pf, source FROM specialist_forecast_settlements
+      WHERE forecast_id = (SELECT id FROM specialist_forecasts WHERE agent_run_id = ? AND player_id = 'pf-p1') ORDER BY revision DESC LIMIT 1`).get(run.id);
+    assert.equal(row.pf, 5);
+    assert.equal(row.source, 'personal_foul_observations');
+  } finally { db.close(); }
+});
+
+test('PF loadPfContext coverage.foulRows counts genuine zeros and observation overrides', () => {
+  const {loadPfContext} = require('../server/agents/pf-context');
+  const db = openDb(':memory:');
+  try {
+    db.exec(`
+      INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('t1', 'basketball', 'NBA', 'A', 1), ('t2', 'basketball', 'NBA', 'B', 1);
+      INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES ('p1', 'basketball', 'Zero Foul', '2026-10-01T00:00:00Z'), ('p2', 'basketball', 'Obs Foul', '2026-10-01T00:00:00Z');
+      INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+        VALUES ('g1', 'basketball', 'NBA', '2026/27', '2026-12-18T00:00:00Z', 'final', 't1', 't2', 100, 90, 'fixture', '2026-12-18T03:00:00Z');
+      INSERT INTO player_game_lines (game_id, player_id, team_id, provider, played, started, position, minutes, points, counts_json, updated_at) VALUES
+        ('g1', 'p1', 't1', 'fixture', 1, 1, 'PG', 20, 10, '{"pf":0}', '2026-12-18T03:00:00Z'),
+        ('g1', 'p2', 't1', 'fixture', 1, 0, 'PF', 15, 5, '{}', '2026-12-18T03:00:00Z');
+      INSERT INTO personal_foul_observations (id, game_id, player_id, provider, source_record_id, personal_fouls, observed_at, imported_at, payload_hash, payload_json)
+        VALUES ('obs-zero', 'g1', 'p2', 'espn-schedule', 's2', 0, '2026-12-18T04:00:00Z', '2026-12-18T04:01:00Z', 'h2', '{}');
+    `);
+    const ctx = loadPfContext(db, {season: '2026/27', asOf: '2026-12-20T00:00:00Z'});
+    assert.equal(ctx.coverage.historyRows, 2);
+    assert.equal(ctx.coverage.foulRows, 2);
+    assert.equal(ctx.coverage.missingFoulRows, 0);
+  } finally { db.close(); }
+});

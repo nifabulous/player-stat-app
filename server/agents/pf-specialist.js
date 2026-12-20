@@ -18,6 +18,11 @@ const AGENT_VERSION = '1';
 const DEFAULT_HORIZON_HOURS = 24;
 const MAX_HORIZON_HOURS = 72;
 
+// A 4+ foul tail of at least 25% enters the high-foul shortlist; the stricter 35%
+// level raises a research finding. Both are reported in every run so readers
+// see exactly which cut was applied.
+const THRESHOLDS = Object.freeze({highFoulShortlistP4Plus: 0.25, highFoulFindingP4Plus: 0.35, lowFoulShortlistP2Plus: 0.35});
+
 function hours(value) {
   const number = Number(value ?? DEFAULT_HORIZON_HOURS);
   if (!Number.isFinite(number) || number <= 0 || number > MAX_HORIZON_HOURS) throw new Error(`hours must be between 1 and ${MAX_HORIZON_HOURS}`);
@@ -184,7 +189,7 @@ function runPfSpecialist(db, {
             projections.push(clean);
             evidenceItems.push({gameId: game.gameId, playerId: item.playerId, sourceType: 'model', sourceName: `${AGENT_NAME}-v${AGENT_VERSION}`, observedAt: asOf, payload: {...clean, dataCutoff: asOf}});
             if (item.reasonCodes.includes('INJURY_OUT')) findings.push({gameId: game.gameId, playerId: item.playerId, findingType: 'pf-injury-excluded', severity: 'low', summary: `${item.playerName} (${side.teamName}) excluded from active PF projections (${statusLabel(item.injuryStatus)})`, recommendation: 'Wait for confirmed availability.'});
-            if ((item.probabilities?.p4Plus || 0) >= 0.35 && !item.reasonCodes.includes('INJURY_OUT')) findings.push({gameId: game.gameId, playerId: item.playerId, findingType: 'pf-high-tail', severity: 'informational', summary: `${item.playerName} projects ${round(item.expectedPersonalFouls, 2)} PF with ${round(item.probabilities.p4Plus * 100, 1)}% for 4+`, recommendation: 'Research-only high-foul tail signal; do not treat as a validated recommendation.'});
+            if ((item.probabilities?.p4Plus || 0) >= THRESHOLDS.highFoulFindingP4Plus && !item.reasonCodes.includes('INJURY_OUT')) findings.push({gameId: game.gameId, playerId: item.playerId, findingType: 'pf-high-tail', severity: 'informational', summary: `${item.playerName} projects ${round(item.expectedPersonalFouls, 2)} PF with ${round(item.probabilities.p4Plus * 100, 1)}% for 4+`, recommendation: 'Research-only high-foul tail signal; do not treat as a validated recommendation.'});
           }
         }
       }
@@ -193,9 +198,9 @@ function runPfSpecialist(db, {
       const storage = persistSpecialistForecasts(db, {agentRunId: id, agentName: AGENT_NAME, modelVersion: AGENT_VERSION, season, forecastAt: asOf, dataCutoff: asOf, projections});
       projections.sort((left, right) => (right.expectedPersonalFouls || 0) - (left.expectedPersonalFouls || 0) || String(left.playerName).localeCompare(String(right.playerName)));
       const injuryExcluded = projections.filter(item => item.reasonCodes.includes('INJURY_OUT'));
-      const highFoulCandidates = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p4Plus || 0) >= 0.25);
-      const lowFoulCandidates = projections.filter(item => item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= 0.35);
-      const lowFoulShortlistExcluded = projections.filter(item => !item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= 0.35);
+      const highFoulCandidates = projections.filter(item => !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p4Plus || 0) >= THRESHOLDS.highFoulShortlistP4Plus);
+      const lowFoulCandidates = projections.filter(item => item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= THRESHOLDS.lowFoulShortlistP2Plus);
+      const lowFoulShortlistExcluded = projections.filter(item => !item.shortlistEligibility?.eligible && !item.reasonCodes.includes('INJURY_OUT') && (item.probabilities?.p2Plus || 0) <= THRESHOLDS.lowFoulShortlistP2Plus);
       const questionableCandidates = projections.filter(item => item.reasonCodes.includes('INJURY_QUESTIONABLE'));
       return {
         status: 'completed', shadowOnly: true, oddsFree: true, injuryAware: true, modelVersion: AGENT_VERSION,
@@ -203,7 +208,7 @@ function runPfSpecialist(db, {
         gamesCount: context.games.length, analyzed: projections.length,
         highFoulCandidatesCount: highFoulCandidates.length, lowFoulCandidatesCount: lowFoulCandidates.length,
         lowFoulShortlistExcludedCount: lowFoulShortlistExcluded.length, questionableCount: questionableCandidates.length,
-        injuryExcludedCount: injuryExcluded.length, storage, coverage: context.coverage, teamMinutesSummary,
+        injuryExcludedCount: injuryExcluded.length, storage, coverage: context.coverage, teamMinutesSummary, thresholds: THRESHOLDS,
         highFoulCandidates, lowFoulCandidates, injuryExcluded, projections,
       };
     },
@@ -237,6 +242,7 @@ if (require.main === module) { try { main(); } catch (error) { process.stderr.wr
 module.exports = {
   AGENT_NAME,
   AGENT_VERSION,
+  THRESHOLDS,
   getLatestPfReport,
   getPfHistory,
   getPfPerformance,
