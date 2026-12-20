@@ -385,6 +385,10 @@ function renderAiInsights(){
     el.innerHTML = typeof renderAnalystSection === 'function' ? renderAnalystSection() : '<div class="empty">Analyst module not loaded.</div>';
     return;
   }
+  if (section === 'three-pm') {
+    el.innerHTML = typeof renderThreePmSection === 'function' ? renderThreePmSection() : '<div class="empty">3PM Specialist module not loaded.</div>';
+    return;
+  }
   const req = state.aiInsights;
   if (req.loading && !req.data) { el.innerHTML = '<div class="empty">Loading AI Insights…</div>'; return; }
   if (req.error && !req.data) {
@@ -518,6 +522,7 @@ function handleAiInsightsAction(d){
     if (d.insightsSection === 'performance') void loadAiEffectiveness();
     if (d.insightsSection === 'postgame' && typeof loadAiPostGame === 'function') void loadAiPostGame();
     if (d.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') void loadAiStrategy();
+    if (d.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') void loadAiThreePm();
     syncViewUrl({mode:'push'});
     return true;
   }
@@ -528,6 +533,10 @@ function handleAiInsightsAction(d){
     }
     if (state.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') {
       void loadAiStrategy({force:true});
+      return true;
+    }
+    if (state.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') {
+      void loadAiThreePm({force:true});
       return true;
     }
     void loadAiInsights({force:true});
@@ -549,6 +558,7 @@ function handleAiInsightsAction(d){
     void loadAiSelectionHistory(d.insightsSelection);
     return true;
   }
+  if (typeof handleAiThreePmAction === 'function' && handleAiThreePmAction(d)) return true;
   if (typeof handleAiAnalystAction === 'function' && handleAiAnalystAction(d)) return true;
   return false;
 }

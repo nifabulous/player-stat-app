@@ -16,10 +16,11 @@ const {runStrategyResearch} = require('./agents/strategy-research');
 const {runModelImprovementAgent} = require('./agents/model-improvement');
 const {runTicketAnalysisAgent} = require('./agents/ticket-analysis');
 const {runDailyBriefingAgent} = require('./agents/daily-briefing');
+const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
-const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational'];
+const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'conversational'];
 
 function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
   const generatedMs = Date.parse(generatedAt);
@@ -77,6 +78,7 @@ function runOne(db, name, options) {
   if (name === 'model-improvement') return runModelImprovementAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'ticket-analysis') return runTicketAnalysisAgent(db, {sport: normalizedSport, competition: adapter.competition, season, now});
   if (name === 'briefing') return runDailyBriefingAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
+  if (name === 'three-pm') return runThreePmSpecialist(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'conversational') {
     if (!question) throw new Error('--question is required for conversational');
     return {status: 'completed', result: answerAnalystQuestion(db, {sport: normalizedSport, season, question, now})};

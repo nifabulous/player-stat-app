@@ -431,6 +431,51 @@ function runThreePmSpecialist(db, {
   });
 }
 
+function getLatestThreePmReport(db, {sport = 'basketball', season = '2026/27'} = {}) {
+  const row = db.prepare(`
+    SELECT id, sport, season, status, started_at AS startedAt, completed_at AS completedAt,
+           error_message AS errorMessage, scope_json AS scopeJson, result_json AS resultJson
+    FROM agent_runs
+    WHERE agent_name = 'three-pm-specialist' AND sport = ? AND season = ?
+    ORDER BY started_at DESC, id DESC
+    LIMIT 1
+  `).get(sport, season);
+  if (!row) {
+    return {
+      sport,
+      season,
+      shadowOnly: true,
+      hasRun: false,
+      status: 'never-run',
+      runId: null,
+      startedAt: null,
+      completedAt: null,
+      result: {
+        status: 'never-run',
+        shadowOnly: true,
+        analyzed: 0,
+        overCandidatesCount: 0,
+        avoidHotStreaksCount: 0,
+        overCandidates: [],
+        avoidHotStreaks: [],
+      },
+    };
+  }
+  return {
+    sport: row.sport,
+    season: row.season,
+    shadowOnly: true,
+    hasRun: true,
+    status: row.status,
+    runId: row.id,
+    startedAt: row.startedAt,
+    completedAt: row.completedAt,
+    errorMessage: row.errorMessage || null,
+    scope: parseJson(row.scopeJson, {}),
+    result: parseJson(row.resultJson, {}),
+  };
+}
+
 function main() {
   loadDotEnv(path.join(__dirname, '..', '.env'));
   const db = openDb(process.env.PSL_DB || path.join(__dirname, '..', 'data', 'app.db'));
@@ -448,6 +493,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  getLatestThreePmReport,
   negbinProbAtLeast,
   poissonProbAtLeast,
   powerDevigOver,

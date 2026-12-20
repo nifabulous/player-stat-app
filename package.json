@@ -22,6 +22,7 @@
     "agents:model-improvement": "node --disable-warning=ExperimentalWarning server/agents/model-improvement.js",
     "agents:ticket-analysis": "node --disable-warning=ExperimentalWarning server/agents/ticket-analysis.js",
     "agents:briefing": "node --disable-warning=ExperimentalWarning server/agents/daily-briefing.js",
+    "agents:three-pm": "node --disable-warning=ExperimentalWarning server/agents/three-pm-specialist.js",
     "agents:run": "node --disable-warning=ExperimentalWarning server/run-agents.js",
     "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
