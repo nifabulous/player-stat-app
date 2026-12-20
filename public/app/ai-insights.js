@@ -40,7 +40,7 @@ function ensurePfModule(){
     script.src = '/app/ai-pf.js';
     script.async = false;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Could not load PF Specialist module'));
+    script.onerror = () => { pfModulePromise = null; reject(new Error('Could not load PF Specialist module')); };
     document.head.appendChild(script);
   });
   return pfModulePromise;

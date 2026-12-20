@@ -31,12 +31,12 @@ function loadPlayerGameHistory(db, {
     FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
     LEFT JOIN (
-      SELECT game_id, player_id, MAX(imported_at) AS importedAt
+      SELECT game_id, player_id, MIN(imported_at) AS firstImportedAt
       FROM personal_foul_observations GROUP BY game_id, player_id
     ) pfo ON pfo.game_id = pgl.game_id AND pfo.player_id = pgl.player_id
     WHERE g.sport = ? AND g.league = ? AND g.season = ? AND g.status = 'final'
       AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?
-      AND (pfo.importedAt IS NULL OR pfo.importedAt <= ?)
+      AND (pfo.firstImportedAt IS NULL OR pfo.firstImportedAt <= ?)
       AND COALESCE(pgl.played, 1) = 1 AND pgl.minutes > 0
     ORDER BY g.scheduled_at ASC, g.id ASC
   `).all(sport, league, season, asOf, asOf, asOf, asOf);

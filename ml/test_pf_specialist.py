@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 import json
+import subprocess
 from pathlib import Path
 
 from ml.pf_specialist import bounded_mean, negbin_prob_at_least, poisson_prob_at_least, score_pf_player
@@ -32,6 +33,14 @@ class PfSpecialistTests(unittest.TestCase):
         fixture = json.loads(Path(__file__).resolve().parents[1].joinpath("test/fixtures/pf-poisson-parity.json").read_text())
         for row in fixture:
             self.assertAlmostEqual(poisson_prob_at_least(row["mean"], row["threshold"]), row["probability"], places=15)
+
+    def test_poisson_parity_executes_the_javascript_reference(self) -> None:
+        fixture = Path(__file__).resolve().parents[1].joinpath("test/fixtures/pf-poisson-parity.json")
+        script = "const f=require('./test/fixtures/pf-poisson-parity.json'); const d=require('./server/specialist-distributions'); process.stdout.write(JSON.stringify(f.map(x=>d.poissonProbabilityAtLeast(x.mean,x.threshold))));"
+        completed = subprocess.run(["node", "-e", script], cwd=fixture.parents[2], check=True, capture_output=True, text=True)
+        javascript = json.loads(completed.stdout)
+        expected = json.loads(fixture.read_text())
+        for actual, row in zip(javascript, expected): self.assertAlmostEqual(actual, row["probability"], places=15)
 
     def test_missing_fouls_are_not_zero(self) -> None:
         result = score_pf_player([{"minutes": 30.0, "pf": 0.0}, {"minutes": 30.0}], missing_games=1)
