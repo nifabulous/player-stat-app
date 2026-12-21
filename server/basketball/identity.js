@@ -50,14 +50,20 @@ function resolveBasketballClubAndTeam(db, {
         .filter(team => {
           const canonicalTokens = normalizeTeamName(team.name).split(' ').filter(Boolean);
           const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
-          const hasSiblingShortName = observedTeamNames.some(observedName => {
+          const siblingShortNames = observedTeamNames.filter(observedName => {
             if (observedName === name) return false;
             const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
-            return (observedTokens.length === 1 || siblingTokens.length === 1) && teamNamesMatch(name, observedName);
+            return siblingTokens.length === 1 && teamNamesMatch(name, observedName);
+          });
+          const hasLongSibling = observedTeamNames.some(observedName => {
+            if (observedName === name) return false;
+            const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
+            return siblingTokens.length > 1 && teamNamesMatch(name, observedName);
           });
           // A short city label such as "Beijing" must not bind to a longer
           // existing club when several clubs share that city.
-          if (hasSiblingShortName) return false;
+          if (siblingShortNames.some(sibling => normalizeTeamName(team.name) === normalizeTeamName(sibling))) return false;
+          if (observedTokens.length === 1 && canonicalTokens.length > 1 && hasLongSibling) return false;
           return teamNamesMatch(team.name, name);
         })
       : exact;

@@ -68,3 +68,21 @@ test('does not collapse a longer team into an observed short-name sibling', () =
   assert.equal(resolved.created, true);
   db.close();
 });
+
+test('keeps the longer canonical sibling for a fuzzy result-provider name', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('arizona-short', 'basketball', "NCAA Division I Men's Basketball", 'Arizona');
+  insert.run('arizona-northern', 'basketball', "NCAA Division I Men's Basketball", 'Northern Arizona');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-ncaa-team-northern-arizona-fuzzy',
+    season: '2026/27',
+    league: "NCAA Division I Men's Basketball",
+    name: 'Northern Arizona Lumberjacks',
+    observedTeamNames: ['Arizona', 'Northern Arizona', 'Northern Arizona Lumberjacks'],
+  });
+  assert.equal(resolved.teamId, 'arizona-northern');
+  assert.equal(resolved.created, false);
+  db.close();
+});
