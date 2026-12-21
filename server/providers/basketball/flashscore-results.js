@@ -147,16 +147,20 @@ async function fetchFlashscoreBasketballCompetition({
   }
   let fixtureFeed = '';
   if (includeFixtures) {
+    const fixturePagePath = pagePath.replace(/\/results\/$/, '/fixtures/');
+    const fixturePageHtml = await fetchText(`https://www.flashscore.com${fixturePagePath}`, fetchImpl, env);
+    const fixturePageConfig = parseFlashscoreTournamentPage(fixturePageHtml);
+    const fixtureConfig = {...config, ...fixturePageConfig};
     let initialFixtures;
     try {
-      initialFixtures = parseFlashscoreFixturesPage(pageHtml);
+      initialFixtures = parseFlashscoreFixturesPage(fixturePageHtml);
     } catch (error) {
       if (!/did not contain a fixtures feed/i.test(error.message)) throw error;
     }
     if (initialFixtures) {
       fixtureFeed = initialFixtures.feed;
       for (let page = 1; page <= pageLimit; page += 1) {
-        const next = await fetchText(feedUrl(config, page, 'tf'), fetchImpl, env);
+        const next = await fetchText(feedUrl(fixtureConfig, page, 'tf'), fetchImpl, env);
         if (!next) break;
         fixtureFeed += `¬${next}`;
       }

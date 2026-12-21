@@ -22,6 +22,14 @@ function pageHtml(results, fixtures) {
     + `initialFeeds['fixtures'] = { data: \`${fixtures}\`, allEventsCount: 1, seasonId: 190 };`;
 }
 
+function resultsPageHtml(results) {
+  return `country_id = "52" tournament_id = "test-tour"\ninitialFeeds['results'] = { data: \`${results}\`, allEventsCount: 1, seasonId: 190 };`;
+}
+
+function fixturesPageHtml(fixtures) {
+  return `country_id = "52" tournament_id = "test-tour"\ninitialFeeds['fixtures'] = { data: \`${fixtures}\`, allEventsCount: 1, seasonId: 190 };`;
+}
+
 test('uses an injected Flashscore feed signature when provided', () => {
   assert.equal(requestHeaders({PSL_FLASHSCORE_FEED_SIGN: 'custom-signature'})['x-fsign'], 'custom-signature');
   assert.equal(normalizeSeasonForCompetition('2026/27', '2026'), '2026');
@@ -36,6 +44,7 @@ test('fetches Flashscore basketball final scores and scheduled fixtures without 
   const fetchImpl = async url => {
     const parsed = new URL(url);
     if (parsed.pathname.endsWith('/results/')) return response(html);
+    if (parsed.pathname.endsWith('/fixtures/')) return response(html);
     const type = parsed.pathname.includes('/tr_') ? 'tr' : 'tf';
     const count = pages.get(type) || 0;
     pages.set(type, count + 1);
@@ -73,8 +82,25 @@ test('surfaces scheduled-feed network failures instead of dropping fixtures', as
   const fetchImpl = async url => {
     const parsed = new URL(url);
     if (parsed.pathname.endsWith('/results/')) return response(html);
+    if (parsed.pathname.endsWith('/fixtures/')) throw new Error('fixture network outage');
     if (parsed.pathname.includes('/tf_')) throw new Error('fixture network outage');
     return response('');
   };
   await assert.rejects(fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl}), /fixture network outage/);
+});
+
+test('fetches upcoming fixtures from the separate Flashscore fixtures page', async () => {
+  const finalFeed = eventFeed({id: 'final-1', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000), homeScore: 91, awayScore: 84});
+  const fixtureFeed = eventFeed({id: 'scheduled-1', timestamp: Math.floor(Date.parse('2026-12-22T18:00:00.000Z') / 1000), status: '1'});
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(resultsPageHtml(finalFeed));
+    if (parsed.pathname.endsWith('/fixtures/')) return response(fixturesPageHtml(fixtureFeed));
+    if (parsed.pathname.includes('/tr_')) return response('');
+    if (parsed.pathname.includes('/tf_')) return response('');
+    throw new Error(`unexpected URL ${url}`);
+  };
+  const batch = await fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl});
+  assert.equal(batch.finishedGames, 1);
+  assert.equal(batch.scheduledGames, 1);
 });
