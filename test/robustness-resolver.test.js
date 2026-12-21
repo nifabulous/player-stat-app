@@ -113,7 +113,7 @@ test('strips unvalidated or post-cutoff prefilled projection and history', () =>
 
   const [stripped] = hydrateTicketLegsWithRobustness(db, [
     {
-      id: 'l-prefill-future',
+      id: 'l-prefill-backdated',
       gameId: 'g_unknown',
       playerId: 'p_unknown',
       market: 'assists',
@@ -121,13 +121,15 @@ test('strips unvalidated or post-cutoff prefilled projection and history', () =>
       line: 5.5,
       odds: 1.91,
       projection: 2.0,
-      projectionAsOf: '2026-12-22T01:00:00.000Z',
+      projectionAsOf: '2026-12-20T01:00:00.000Z',
       history: [1, 2, 3],
-      historyAsOf: '2026-12-22T01:00:00.000Z',
+      historyAsOf: '2026-12-20T01:00:00.000Z',
+      phi: 0.99,
     },
   ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
-  assert.equal(stripped.projection, undefined, 'future prefilled projection must be stripped');
-  assert.equal(stripped.history, undefined, 'future prefilled history must be stripped');
+  assert.equal(stripped.projection, undefined, 'backdated prefilled projection must be stripped');
+  assert.equal(stripped.history, undefined, 'backdated prefilled history must be stripped');
+  assert.equal(stripped.phi, 0.18, 'caller-supplied phi must be replaced by configured market default');
   db.close();
 });
 

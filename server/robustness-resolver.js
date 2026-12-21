@@ -44,11 +44,6 @@ function normalizeIsoCutoff(value) {
   return ms === null ? new Date().toISOString() : new Date(ms).toISOString();
 }
 
-function isTimestampAtOrBefore(value, cutoffMs) {
-  const ms = parseUtcMs(value);
-  return ms !== null && cutoffMs !== null && ms <= cutoffMs;
-}
-
 function marketConfigFor(market) {
   const key = String(market || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   return MARKET_CONFIG[key] || null;
@@ -129,17 +124,19 @@ function hydrateLegWithRobustness(db, leg, {season = '2026/27', asOf = new Date(
   if (!cfg) return leg;
 
   const cutoffIso = normalizeIsoCutoff(asOf);
-  const cutoffMs = parseUtcMs(cutoffIso);
   const runCache = caches?.runCache || new Map();
   const histCache = caches?.histCache || new Map();
 
-  // Strip unvalidated prefilled robustness fields; only re-attach DB-resolved
-  // values or prefilled values whose provenance timestamp is <= asOf.
+  // Strip untrusted prefilled robustness fields; when hydrating from db, only
+  // cutoff-filtered persisted sources and configured market defaults apply.
   const {
-    projection: rawProjection,
-    expectedMinutes: rawExpectedMinutes,
-    history: rawHistory,
-    robustnessSource: rawRobustnessSource,
+    projection: _rawProjection,
+    projectionAsOf: _rawProjectionAsOf,
+    expectedMinutes: _rawExpectedMinutes,
+    history: _rawHistory,
+    historyAsOf: _rawHistoryAsOf,
+    phi: _rawPhi,
+    robustnessSource: _rawRobustnessSource,
     ...rest
   } = leg;
 
@@ -160,23 +157,14 @@ function hydrateLegWithRobustness(db, leg, {season = '2026/27', asOf = new Date(
     }
   }
 
-  if (projection === null && finite(rawProjection) !== null && isTimestampAtOrBefore(leg.projectionAsOf, cutoffMs)) {
-    projection = Number(rawProjection);
-    expectedMinutes = finite(rawExpectedMinutes);
-    robustnessSource = rawRobustnessSource || 'prefilled-verified';
-  }
-
-  let history = loadPlayerHistory(db, {playerId: leg.playerId, season, asOf: cutoffIso, cfg}, histCache);
-  if (history.length === 0 && Array.isArray(rawHistory) && rawHistory.length > 0 && isTimestampAtOrBefore(leg.historyAsOf, cutoffMs)) {
-    history = rawHistory;
-  }
+  const history = loadPlayerHistory(db, {playerId: leg.playerId, season, asOf: cutoffIso, cfg}, histCache);
 
   return {
     ...rest,
     ...(projection !== null ? {projection} : {}),
     ...(expectedMinutes !== null ? {expectedMinutes} : {}),
     ...(history.length ? {history} : {}),
-    phi: finite(leg.phi) ?? cfg.phi,
+    phi: cfg.phi,
     ...(robustnessSource ? {robustnessSource} : {}),
   };
 }
