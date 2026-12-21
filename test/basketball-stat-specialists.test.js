@@ -1,0 +1,145 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
+const {
+  resolveStatSpec,
+  listSupportedStats,
+  extractStatValue,
+} = require('../server/agents/basketball-stat-specs');
+const {scoreStatPlayer} = require('../server/agents/basketball-stat-model');
+const {
+  runBasketballStatSpecialist,
+  getLatestBasketballStatReport,
+  getBasketballStatReportByRunId,
+} = require('../server/agents/basketball-stat-specialist');
+const {handleAgentInsightsRequest} = require('../server/agent-insights-route');
+
+function seedFixtureDb() {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+    ('t_home', 'basketball', 'NBA', 'Boston Celtics', 1),
+    ('t_away', 'basketball', 'NBA', 'Miami Heat', 1)`).run();
+  db.prepare(`INSERT INTO canonical_players (id, sport, display_name, preferred_name, created_at) VALUES
+    ('p_star', 'basketball', 'Star Player', 'Star Player', '2026-10-01T00:00:00.000Z'),
+    ('p_role', 'basketball', 'Role Player', 'Role Player', '2026-10-01T00:00:00.000Z'),
+    ('p_out', 'basketball', 'Injured Player', 'Injured Player', '2026-10-01T00:00:00.000Z'),
+    ('p_opp', 'basketball', 'Heat Guard', 'Heat Guard', '2026-10-01T00:00:00.000Z')`).run();
+
+  for (let i = 1; i <= 10; i += 1) {
+    const day = String(i).padStart(2, '0');
+    const gameId = `g_past_${i}`;
+    const at = `2026-12-${day}T01:00:00.000Z`;
+    const updated = `2026-12-${day}T04:00:00.000Z`;
+    db.prepare(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+      VALUES (?, 'basketball', 'NBA', '2026/27', ?, 'final', 't_home', 't_away', 110, 102, 'test', ?)`).run(gameId, at, updated);
+
+    const insertLine = db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, minutes, started, played, counts_json, updated_at)
+      VALUES (?, ?, ?, 'test', ?, ?, 1, ?, ?)`);
+    insertLine.run(gameId, 'p_star', 't_home', 34, 1, JSON.stringify({reb: 10, ast: 8, stl: 3, blk: 2, tov: 4}), updated);
+    insertLine.run(gameId, 'p_role', 't_home', 22, 0, JSON.stringify({reb: 4, ast: 2, stl: 0, blk: 1, tov: 1}), updated);
+    insertLine.run(gameId, 'p_out', 't_home', 26, 1, JSON.stringify({reb: 6, ast: 3, stl: 1, blk: 0, tov: 2}), updated);
+    // Deliberately leave stl null on game 5 to verify missing values are never treated as zero.
+    const oppCounts = i === 5
+      ? {reb: 7, ast: 5, stl: null, blk: 1, tov: 3}
+      : {reb: 7, ast: 5, stl: 2, blk: 1, tov: 3};
+    insertLine.run(gameId, 'p_opp', 't_away', 32, 1, JSON.stringify(oppCounts), updated);
+  }
+
+  db.prepare(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+    VALUES ('g_next', 'basketball', 'NBA', '2026/27', '2026-12-22T01:00:00.000Z', 'scheduled', 't_home', 't_away', 'test', '2026-12-21T18:00:00.000Z')`).run();
+
+  db.prepare(`INSERT INTO player_availability_evidence (game_id, player_id, status, source, observed_at, confidence, payload_json)
+    VALUES ('g_next', 'p_out', 'out', 'espn-injuries', '2026-12-21T18:20:00.000Z', 0.9, '{}')`).run();
+  return db;
+}
+
+test('resolves all five basketball count-stat specs and aliases', () => {
+  assert.deepEqual(listSupportedStats(), ['rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
+  assert.equal(resolveStatSpec('stls').key, 'steals');
+  assert.equal(resolveStatSpec('blk').key, 'blocks');
+  assert.equal(resolveStatSpec('to').key, 'turnovers');
+  assert.equal(resolveStatSpec('reb').key, 'rebounds');
+  assert.equal(resolveStatSpec('ast').key, 'assists');
+  assert.throws(() => resolveStatSpec('goals'), /Unsupported basketball specialist stat/);
+});
+
+test('extractStatValue preserves genuine zero and rejects null or empty string', () => {
+  const stl = resolveStatSpec('steals');
+  assert.equal(extractStatValue({stl: 0}, stl), 0);
+  assert.equal(extractStatValue({stl: null}, stl), null);
+  assert.equal(extractStatValue({stl: ''}, stl), null);
+  assert.equal(extractStatValue({stl: -1}, stl), null);
+  assert.equal(extractStatValue({stl: 2.5}, stl), null);
+  assert.equal(extractStatValue({steals: 3}, stl), 3);
+});
+
+test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summaries', () => {
+  const spec = resolveStatSpec('steals');
+  const history = Array.from({length: 12}, (_, i) => ({minutes: 30, value: i % 2 === 0 ? 2 : 1}));
+  const scored = scoreStatPlayer(history, spec, {leagueRate: 0.8 / 24, opponentFactor: 1.05});
+  assert.equal(scored.games, 12);
+  assert.equal(scored.last5.games, 5);
+  assert.equal(scored.last10.games, 10);
+  assert.equal(scored.last20.games, 12);
+  assert.ok(scored.probabilities.p1Plus >= scored.probabilities.p2Plus);
+  assert.ok(scored.probabilities.p2Plus >= scored.probabilities.p3Plus);
+  assert.ok(scored.probabilities.p3Plus >= scored.probabilities.p4Plus);
+});
+
+test('runs all five specialists end-to-end with injury exclusions and strict runId retrieval', () => {
+  const db = seedFixtureDb();
+  const now = '2026-12-21T18:30:00.000Z';
+
+  for (const stat of listSupportedStats()) {
+    const run = runBasketballStatSpecialist(db, {stat, season: '2026/27', now, horizonHours: 24});
+    assert.equal(run.status, 'completed');
+    const report = getBasketballStatReportByRunId(db, {stat, runId: run.id, season: '2026/27'});
+    assert.equal(report.runId, run.id);
+    assert.equal(report.analyzed, 4);
+    assert.equal(report.excluded.length, 1);
+    assert.equal(report.excluded[0].playerId, 'p_out');
+    assert.equal(report.excluded[0].expectedMinutes, 0);
+    assert.equal(report.excluded[0].expectedValue, 0);
+
+    if (stat === 'steals') {
+      const opp = report.projections.find(p => p.playerId === 'p_opp');
+      assert.equal(opp.games, 9, 'null steal row should be excluded, not converted to 0');
+      assert.equal(opp.missingGames, 1);
+      assert.ok(opp.reasonCodes.includes('MISSING_STAT_HISTORY'));
+    }
+
+    const latest = getLatestBasketballStatReport(db, {stat, season: '2026/27'});
+    assert.equal(latest.runId, run.id);
+  }
+  db.close();
+});
+
+test('HTTP route lists supported stats and runs requested specialist by stat', async () => {
+  const db = seedFixtureDb();
+  const send = (status, body) => ({status, body});
+
+  const listRes = await handleAgentInsightsRequest({
+    db,
+    url: new URL('http://localhost/api/agents/basketball-specialists'),
+    req: {method: 'GET'},
+    readJsonBody: async () => ({}),
+    send,
+  });
+  assert.equal(listRes.status, 200);
+  assert.deepEqual(listRes.body.supportedStats, ['rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
+
+  const runRes = await handleAgentInsightsRequest({
+    db,
+    url: new URL('http://localhost/api/agents/basketball-specialists'),
+    req: {method: 'POST'},
+    readJsonBody: async () => ({stat: 'blocks', season: '2026/27', now: '2026-12-21T18:30:00.000Z'}),
+    send,
+  });
+  assert.equal(runRes.status, 200);
+  assert.equal(runRes.body.stat, 'blocks');
+  assert.equal(runRes.body.status, 'completed');
+  assert.equal(runRes.body.analyzed, 4);
+  db.close();
+});

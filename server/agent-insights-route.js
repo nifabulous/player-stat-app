@@ -12,6 +12,7 @@ const {getLatestThreePmReport, getThreePmReportByRunId, runThreePmSpecialist} = 
 const {evaluateFrozenThreePm} = require('./agents/three-pm-eval');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {handlePfRequest} = require('./agents/pf-route');
+const {handleBasketballStatRequest} = require('./agents/basketball-stat-route');
 const {getSpecialistChanges, AGENTS: SPECIALIST_AGENTS} = require('./agents/specialist-changes');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
@@ -38,6 +39,9 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   }
   if (url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/')) {
     return handlePfRequest({db, url, req, readJsonBody, send});
+  }
+  if (url.pathname === '/api/agents/basketball-specialists') {
+    return handleBasketballStatRequest({db, url, req, readJsonBody, send});
   }
   if (url.pathname === '/api/agents/three-pm') {
     if (req?.method === 'POST') {
