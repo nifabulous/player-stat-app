@@ -43,4 +43,4 @@ node --test test/team-prediction.test.js test/market-import.test.js test/predict
 npm test
 ```
 
-The repository has no Git metadata in the workspace, so validation is test-based rather than commit-based.
+Validate with the commands above. For branches and commits, follow the git workflow in `AGENTS.md`.

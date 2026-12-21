@@ -7,9 +7,10 @@ Platform contracts, migration numbering and shared entry points belong to the pl
 
 | PR | Deliverable | State |
 |---|---|---|
-| F01 | Football data integrity | Audit complete. Code fixes in PR #74 (merged) and the follow-up PR; two data repairs ready to run (below). |
-| F02 | Top 30 leagues and priority cups | Target list and coverage audit done. Provider wiring not started. |
-| F03 to F13 | Everything else | Not started. |
+| F01 | Football data integrity | Audit complete and code fixes merged. The repairs for findings 10 and 11 and the finding 15 club merge are applied to the live database. Findings 6 and 7 are open. |
+| F02 | Top 30 leagues and priority cups | All 49 targets are registered and named by a provider config. Ten opt-in leagues are imported live and scheduled (`SCHEDULED_OPT_IN_KEYS`); the other 15 opt-in competitions each need a reviewed first import. |
+| F05 | Goal kick markets | Capture, quotes, forecast and settlement built, and the migration is applied on live. No forward evaluation is recorded here. Throw-in counts are captured; throw-in markets are left for F07. |
+| F03, F04, F06 to F13 | Everything else | Not started. |
 
 ## F01 audit findings
 
@@ -80,10 +81,11 @@ the competition. It does not mean data was imported or verified.
 
 The football registry (`football-normalize.js`) now registers every target, and the 25 Flashscore configs that were
 missing are in `OPT_IN_COMPETITIONS` in `server/providers/flashscore-football.js`. They are selectable by name
-(`--competition efl-championship`) but are **not** in `DEFAULT_COMPETITION_KEYS`, so the scheduled refresh and import
-cover the 24 competitions they covered before, plus any opt-in competition listed in `SCHEDULED_OPT_IN_KEYS` (today
-the EFL Championship, 2. Bundesliga, Serie B, La Liga 2, Ligue 2 and five more domestic leagues). Each should get a reviewed first import, with team linking checked, before it is added
-to that list (EFL Championship, 2. Bundesliga, Serie B, La Liga 2, Ligue 2, Danish Superliga, Greek Super League, Eliteserien, Allsvenskan and Ekstraklasa today). `server/import-transfermarkt.js` also keeps its previous scope.
+(`--competition efl-championship`). The scheduled refresh and import cover the 24 competitions they covered before, plus
+the opt-in competitions listed in `SCHEDULED_OPT_IN_KEYS`: EFL Championship, 2. Bundesliga, Serie B, La Liga 2, Ligue 2,
+Danish Superliga, Greek Super League, Eliteserien, Allsvenskan and Ekstraklasa. Give each remaining opt-in competition a
+reviewed first import, with team linking checked, before you add it to that list. `server/import-transfermarkt.js` also
+keeps its previous scope.
 
 **What the probe checked (2026-12-18, public Flashscore pages, about 100 requests).** For each competition: the results
 page title, the tournament and country ids and season the page exposes, one finished match's player statistics
@@ -133,8 +135,8 @@ What this supports and what it does not:
 ### EFL Championship first import review (2026-12-18)
 
 First reviewed import of a competition from `OPT_IN_COMPETITIONS`, run against a copy of the live database
-(`node server/import-flashscore-football.js --competition efl-championship`). **Not yet imported into the live
-database.**
+(`node server/import-flashscore-football.js --competition efl-championship`). Imported into the live database on
+2026-12-19 (below).
 
 | Check | Result |
 |---|---|
@@ -156,8 +158,8 @@ import, is skipped and reported (`skippedTeamOverrides`) when its target club is
 is already linked to a different club, and never remaps a team that already has matches. With it, a second import on a
 fresh copy gives one West Bromwich Albion with 84 matches (38 Premier League plus 46 Championship) and 16 new teams.
 
-**For the live import.** `import-flashscore-football.js` opens the database with the migrating `openDb`, which would apply
-the pending platform migrations (030, 031) to the live file. Pass `--no-migrate`:
+**For the live import.** `import-flashscore-football.js` opens the database with the migrating `openDb`, which applies any
+pending migrations to the live file. Migrations 030 and 031 were pending when this import ran, so it used `--no-migrate`:
 
 ```sh
 PSL_DB=data/app.db node server/import-flashscore-football.js --competition efl-championship --no-migrate
@@ -371,8 +373,9 @@ duplicate groups, every match has a source match, schema version still 31. Premi
 
 ## F05 goal kicks: provider probe (2026-12-18)
 
-No goal-kick support exists in the code yet. The probe asked which provider exposes goal kicks, at what level and for
-how much history. About 70 requests to public Flashscore and ESPN endpoints, no paid providers.
+The probe ran before any goal-kick support was built (see the capture and market sections below). It asked which
+provider exposes goal kicks, at what level and for how much history. About 70 requests to public Flashscore and ESPN
+endpoints, no paid providers.
 
 | Level | Source | Result |
 |---|---|---|
@@ -423,9 +426,11 @@ Flashscore import, so they carry goal kicks as soon as the columns exist. The ba
 earlier this season. Matches imported before the season's first goal-kick feed, or that Flashscore never labelled,
 stay NULL. Per-half figures are in the feed but are not captured yet; first-half markets (F07) will need them.
 
-**After migration 033 is applied on live** (it applies when the server next opens the database), run
-the backfill once with `--goal-kicks --all-matches`, which covers every finished 2026 and later season match. That is a
-large number of requests, so use `--limit` in steps and respect provider rate limits.
+**Backfill on live: done.** Migration 033 was applied to the live database on 2026-12-19, and 5,122 matches had goal kicks
+stored within the hour. On 2026-12-21, 5,258 of 6,714 finished Flashscore matches from 2026 and later seasons had them.
+The rest are mostly matches played before Flashscore began publishing the statistic, plus K League 1, whose feed omits
+it. Another full run would mostly repeat requests that return nothing. To fill a specific gap, use
+`--goal-kicks --all-matches` with `--limit` and `--cursor`, and respect provider rate limits.
 
 ### F05 goal kick markets: built
 
@@ -458,10 +463,12 @@ cannot reach a forecast made before the backfill, and a value with no capture ti
 market are forward only: quotes exist only from when capture starts, and history only from when goal kicks were
 captured.
 
-**Not yet claimed as supported.** The market has no quotes, no stored goal kicks and no evaluation results in the
-live database today, because the migration is not applied. Nothing here is calibrated. The model is a baseline whose
-dispersion and shrinkage were set from reasoning, not fitted, and with under four months of provider history its
-first real test is the forward evaluation. Treat any edge it reports as untested until that has run.
+**Not yet claimed as supported.** Migrations 033 and 034 were applied to the live database on 2026-12-19. A read-only
+check on 2026-12-21 found 10,516 team rows with goal kicks. It also found goal-kick quotes captured since 2026-12-19:
+820 match total, 396 home and 394 away. This file records no forward evaluation of the market. Nothing here is
+calibrated. The model is a baseline whose dispersion and shrinkage were set from reasoning, not fitted, and with under
+four months of provider history its first real test is the forward evaluation. Treat any edge it reports as untested
+until that has run.
 
 **Competition scope.** Goal kick markets are forecast and settled only for league competitions, from one shared rule
 (`goalKickCompetitionSupported`), because the provider's match figures may include extra time and SportyBet's
@@ -634,9 +641,9 @@ Numbered 2026-12-19, with the user's go-ahead in place of the platform workstrea
 - `033-football-team-goal-kicks-throw-ins.sql`: team goal kicks and throw-ins.
 - `034-football-market-quote-imported-at.sql`: when each football quote row was written, needed by the stacking export.
 
-They apply when the server next opens the live database, together with `032-automation-runs.sql`. Live was at 031
-on 2026-12-19. Take a backup first (`openDb` makes one before migrating). New football drafts still go in
-`server/migration-drafts/football/`.
+Both were applied to the live database on 2026-12-19, together with `032-automation-runs.sql`. The live schema was at
+039 on 2026-12-21. Take a backup before you apply further migrations (`openDb` makes one before migrating). New football
+drafts still go in `server/migration-drafts/football/`.
 
 ## Blockers and integration requests
 
@@ -644,11 +651,11 @@ on 2026-12-19. Take a backup first (`openDb` makes one before migrating). New fo
   The existing `COMPETITIONS` map in `football-normalize.js` is the football-side registry today and would be
   superseded.
 - Platform: the `football_competitions.kind` CHECK allows only league, cup, international. The targets fit it.
-- Provider probes for the missing competitions (F02) still need outbound requests. The goal-kick probe is done (above), using about 70 requests to public Flashscore and ESPN endpoints with approval. Further probes need a go-ahead and must avoid paid providers.
+- The F02 competition probe (2026-12-18) and the goal-kick probe are done (above). Further probes need a go-ahead and must avoid paid providers.
 
 ## Next
 
-1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) was merged on live 2026-12-19 for 29 of 30 clubs; Feyenoord is held.
-2. F01 finding 15: resolve the Feyenoord score disagreement, then add that pair to `DUPLICATE_CLUB_MERGES` and apply. F02: EFL Championship and 2. Bundesliga are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
-3. F05: once the migration is applied and goal kicks accumulate, run the forward evaluation, then calibrate the forecast's dispersion and shrinkage. Persist the forecast in `football_predictions` and surface it in the UI. Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
+1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) was merged on live 2026-12-19 for all 30 clubs, Feyenoord included.
+2. F02: the ten leagues in `SCHEDULED_OPT_IN_KEYS` are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
+3. F05: the live database holds goal kicks and goal-kick quotes. Check whether a forward evaluation has run, and run it if not. Then calibrate the forecast's dispersion and shrinkage. Surface the forecast in the UI (`football_predictions` already stores it). Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.

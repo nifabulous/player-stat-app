@@ -11,6 +11,8 @@ data/repairs/
 data/backups/
 data/retention-archive/
 data/exports/
+data/football-data/
+data/football-sharp/
 data/models/
 output/
 .loopkeeper/

@@ -693,7 +693,7 @@ model. The defaults are three minimum training groups, three folds, and 1,000 bo
 `--minimum-train-groups`, `--walk-forward-folds`, and `--bootstrap-samples`. Use `--strict` in automation when a
 failed validation gate should stop the job.
 
-Rolling-form v6 adds possession-adjusted team context derived from the existing player counts (`FGA + 0.44 * FTA +
+The rolling-form model uses possession-adjusted team context derived from the existing player counts (`FGA + 0.44 * FTA +
 turnovers`), including pace, offensive/defensive rating, turnover rate, true shooting, and three-point rate. It falls
 back to the season-to-date points-per-game context when a team does not have complete counts. Displayed intervals also
 use point-in-time residual calibration once a metric has at least 50 settled, played outcomes recorded by the forecast

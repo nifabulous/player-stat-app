@@ -32,7 +32,7 @@ The spec is delivered in five plans. Each produces working, tested software on i
 - Football season ids are above 1,000,000 (`FOOTBALL_ID_FLOOR`), enforced by a `CHECK` in the migration.
 - Tests open databases with `openDb(':memory:')` from `server/db.js`; in-memory databases skip the automatic backup (`server/db.js:73`).
 - Run one test file with `node --disable-warning=ExperimentalWarning --test test/<name>.test.js`; the full suite with `npm test`; the budget check with `npm run architecture:check`.
-- This folder is not a git repository. Every "Commit" step is skipped; tick the checkbox instead.
+- At every "Commit" step, commit the task's changes, following the git workflow in `AGENTS.md`.
 - Another session edits basketball files in this folder. Do not touch files outside this plan's file list.
 
 ## Refinements to the spec made while writing this plan
@@ -338,7 +338,7 @@ CREATE INDEX IF NOT EXISTS football_source_ids_entity_idx ON football_source_ids
 Run: `node --disable-warning=ExperimentalWarning --test test/football-schema.test.js test/migrations.test.js`
 Expected: `ℹ pass 7`, `ℹ fail 0`.
 
-- [ ] **Step 6: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 6: Commit**
 
 ### Task 2: Normalization rules
 
@@ -646,7 +646,7 @@ module.exports = {
 Run: `node --disable-warning=ExperimentalWarning --test test/football-normalize.test.js`
 Expected: `ℹ pass 8`, `ℹ fail 0`.
 
-- [ ] **Step 5: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 5: Commit**
 
 ### Task 3: Entities and the source-id map
 
@@ -949,7 +949,7 @@ module.exports = {
 Run: `node --disable-warning=ExperimentalWarning --test test/football-entities.test.js`
 Expected: `ℹ pass 7`, `ℹ fail 0`.
 
-- [ ] **Step 5: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 5: Commit**
 
 ### Task 4: Source matches, dedupe and one-source selection
 
@@ -1258,7 +1258,7 @@ module.exports = {
 Run: `node --disable-warning=ExperimentalWarning --test test/football-match-linking.test.js`
 Expected: `ℹ pass 7`, `ℹ fail 0`.
 
-- [ ] **Step 5: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 5: Commit**
 
 ### Task 5: Global team linking from the fixture list
 
@@ -1602,7 +1602,7 @@ module.exports = {MIN_SUPPORT, DOMINANCE, linkSourceTeams};
 Run: `node --disable-warning=ExperimentalWarning --test test/football-team-linking.test.js`
 Expected: `ℹ pass 6`, `ℹ fail 0` (about 0.6 seconds).
 
-- [ ] **Step 5: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 5: Commit**
 
 ### Task 6: Season importer and the facade
 
@@ -1957,7 +1957,7 @@ module.exports = {
 Run: `node --disable-warning=ExperimentalWarning --test test/football-import.test.js`
 Expected: `ℹ pass 5`, `ℹ fail 0`.
 
-- [ ] **Step 6: Commit** (skipped: not a git repository; tick the box)
+- [ ] **Step 6: Commit**
 
 ### Task 7: Whole-plan verification
 

@@ -41,7 +41,8 @@ Other audited picks:
 
 ## What worked
 
-- Goal-based markets (Over 2.5 and BTTS) outperformed straight match winners.
+- Goal-based markets (Over 2.5 and BTTS) outperformed straight match winners
+  in the single 14-match audit above.
 - Player props were strong when the player was confirmed active and the line
   was supported by actual shots, role, and recent usage.
 - Same-game combinations worked when they were built around coherent match
@@ -104,9 +105,9 @@ Other audited picks:
   fixture has no player forecast.
 - The browser now labels market rows as recommended or context-only and shows
   fixture coverage directly in the daily research slate.
-- Rolling-form v5 now keeps raw availability status for auditability while
+- The rolling-form model keeps raw availability status for auditability while
   decaying the model's effective availability over a 36-hour freshness window;
-  stale out reports no longer zero a player's forecast automatically.
+  stale out reports do not zero a player's forecast automatically.
 - Team score forecasts now use a league-anchor-v2 calibration: recent team
   scoring and opponent points allowed are blended with the current league
   scoring baseline, with a home-court adjustment and wider uncertainty bounds.

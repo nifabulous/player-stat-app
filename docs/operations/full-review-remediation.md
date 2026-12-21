@@ -63,8 +63,8 @@ conflicts and commits the merge transactionally.
 
 ## Predictions and pagination
 
-The active transparent baseline is `rolling-form` version 3. Its immutable fingerprint is
-`rolling-form-v3:recent10:weighted-per-minute:team-context:h2h:prior-season`. Prediction rows retain model name/version,
+The active transparent baseline is `rolling-form`. Its current version and immutable fingerprint are `MODEL_VERSION` and
+`MODEL_CONFIG_FINGERPRINT` in `server/prediction-core.js`. Prediction rows retain model name/version,
 cutoff, and generation timestamps. Season evaluation deduplicates only for scoring by
 `(modelName, modelVersion, playerId, gameId)`; raw runs remain in the audit tables.
 

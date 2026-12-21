@@ -471,7 +471,7 @@ Open a fixture with no supplied lineup and a game with incomplete positions. Con
 
 - [ ] **Step 5: Record the completed result**
 
-Update the implementation plan checkboxes with the commands and observed pass counts. If the repository is initialized later, commit the finished feature as `feat: add interactive basketball full-court lineups`; this workspace currently has no Git metadata, so do not fabricate a commit hash.
+Update the implementation plan checkboxes with the commands and observed pass counts. Commit the finished feature as `feat: add interactive basketball full-court lineups`, following the git workflow in `AGENTS.md`.
 
 ---
 

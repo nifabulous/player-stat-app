@@ -19,7 +19,7 @@
 - Return only read data, source URLs, and selected-provider metadata; never return raw payloads, credentials, cookies, or headers.
 - Use parameterized SQL for every route value and enforce strict integer validation for pagination.
 - Add tests before production code for each behavior change and run focused tests before the full suite.
-- The workspace is not a Git repository. Do not initialize Git or create commits; record verification output instead.
+- Follow the git workflow in `AGENTS.md` for branches and commits. Record verification output too.
 
 ## File map
 

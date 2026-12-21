@@ -283,4 +283,4 @@ Resolved 2026-11-25: the user accepted every default below.
 
 ## 14. Git
 
-This project is not a git repository, so this spec is written to the file but not committed. Run `git init` and commit this file if you want version history.
+For branches and commits, follow the git workflow in `AGENTS.md`.
