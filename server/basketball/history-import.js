@@ -82,6 +82,8 @@ function importBasketballBatch(db, batch, {
       let canonicalGamesChanged = 0;
       let playerLinesChanged = 0;
       let skippedFinalGames = 0;
+      let skippedIdentityGames = 0;
+      let quarantinedIdentityGames = 0;
       let finalGamesSeen = 0;
 
       const deleteLines = db.prepare('DELETE FROM player_game_lines WHERE game_id = ? AND provider = ?');
@@ -96,10 +98,36 @@ function importBasketballBatch(db, batch, {
         if (!homeTeam || !awayTeam) {
           throw new Error(`Game ${game.providerGameId} references unknown provider team`);
         }
-
-        const existingSource = db.prepare(`SELECT g.id AS gameId, g.status
+        const existingSource = db.prepare(`SELECT g.id AS gameId, g.status, g.selected_source AS selectedSource
           FROM game_sources gs JOIN games g ON g.id = gs.game_id
           WHERE gs.provider = ? AND gs.provider_game_id = ?`).get(batch.provider, String(game.providerGameId));
+        if (homeTeam.teamId === awayTeam.teamId) {
+          skippedIdentityGames += 1;
+          if (existingSource) {
+            db.prepare("UPDATE game_sources SET status = 'cancelled', fetched_at = ? WHERE provider = ? AND provider_game_id = ?")
+              .run(fetchedAt, batch.provider, String(game.providerGameId));
+            const alternateSource = db.prepare(`SELECT provider, status, scheduled_at AS scheduledAt, home_score AS homeScore, away_score AS awayScore FROM game_sources
+              WHERE game_id = ? AND provider <> ? AND status IN ('scheduled', 'live', 'final')
+              ORDER BY CASE status WHEN 'final' THEN 0 WHEN 'live' THEN 1 ELSE 2 END, provider LIMIT 1`)
+              .get(existingSource.gameId, batch.provider);
+            if (!alternateSource) {
+              db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
+              quarantinedIdentityGames += 1;
+            } else if (existingSource.selectedSource === batch.provider) {
+              db.prepare(`UPDATE games SET status = ?, scheduled_at = ?, home_score = ?, away_score = ?, selected_source = ?, updated_at = ?
+                WHERE id = ?`).run(
+                alternateSource.status,
+                alternateSource.scheduledAt,
+                alternateSource.homeScore,
+                alternateSource.awayScore,
+                alternateSource.provider,
+                fetchedAt,
+                existingSource.gameId,
+              );
+            }
+          }
+          continue;
+        }
 
         if (existingSource?.status === 'final' && !refreshFinal) {
           skippedFinalGames += 1;
@@ -254,6 +282,8 @@ function importBasketballBatch(db, batch, {
         canonicalGamesChanged,
         playerLinesChanged,
         skippedFinalGames,
+        skippedIdentityGames,
+        quarantinedIdentityGames,
       };
     });
 
@@ -261,7 +291,7 @@ function importBasketballBatch(db, batch, {
       status: 'succeeded',
       finishedAt: runNow,
       counters,
-      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames},
+      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames, quarantinedIdentityGames: counters.quarantinedIdentityGames},
     });
 
     return {
