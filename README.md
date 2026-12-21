@@ -172,6 +172,19 @@ npm run import-basketball-results -- --file ./basketball-capture.json \
 npm run import-basketball-results -- --provider euroleague --season 2026/27
 ```
 
+Flashscore also exposes results and upcoming fixtures for the configured non-NBA competitions. Use the automated
+results refresh for historical backfills and repeatable daily updates:
+
+```sh
+npm run refresh-basketball-results -- --competition chinese-cba --season 2026/27
+npm run refresh-basketball-results -- --competition euroleague,french-lnb-elite --season 2026/27 --dry-run
+```
+
+The results refresh stores final scores and scheduled fixtures. It does not invent player box scores or period scores.
+Enable the optional in-process refresh with `PSL_BASKETBALL_RESULTS_DIRECT=true`; it runs every six hours by default.
+Set `PSL_BASKETBALL_RESULTS_INTERVAL_MS` to change the interval and `PSL_BASKETBALL_RESULTS_COMPETITIONS` to limit
+the competition keys. NBA remains on the API-NBA daily importer.
+
 Final scores and quarter scores are stored separately in `basketball_period_scores`. Missing period scores remain missing;
 the importer never derives them from a final score.
 
@@ -908,6 +921,9 @@ pattern used by the adapter.
 | `PSL_FOOTBALL_ODDS_PROVIDER` | `sportybet` | Preferred football odds source; SportyBet direct feed, then saved capture, then Stake |
 | `PSL_SPORTYBET_DIRECT` | `true` | Enable the read-only public SportyBet football feed |
 | `PSL_SPORTYBET_BASKETBALL_DIRECT` | `false` | Enable direct SportyBet basketball market capture in the five-minute scheduler |
+| `PSL_BASKETBALL_RESULTS_DIRECT` | `false` | Enable the six-hour Flashscore basketball results refresh |
+| `PSL_BASKETBALL_RESULTS_INTERVAL_MS` | `21600000` | Interval for the optional basketball results refresh |
+| `PSL_BASKETBALL_RESULTS_COMPETITIONS` | all non-NBA P1 | Comma-separated Flashscore basketball competition keys |
 | `PSL_SPORTYBET_BASE_URL` | `https://www.sportybet.com/api/ng` | SportyBet public feed base URL |
 | `PSL_SPORTYBET_COUNTRY` | `NG` | Country header used for the SportyBet feed |
 | `PSL_SPORTYBET_OPER_ID` | `2` | Public web client operation id |

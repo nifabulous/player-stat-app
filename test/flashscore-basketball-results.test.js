@@ -1,0 +1,62 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {importBasketballBatch} = require('../server/basketball/history-import');
+const {fetchFlashscoreBasketballCompetition} = require('../server/providers/basketball/flashscore-results');
+
+function response(body, status = 200) {
+  return {ok: status >= 200 && status < 300, status, text: async () => body};
+}
+
+function eventFeed({id, timestamp, status = '3', homeScore = null, awayScore = null, home = 'Home', away = 'Away'}) {
+  return `¬~AA÷${id}¬PX÷${id}-home¬PY÷${id}-away¬AE÷${home}¬AF÷${away}¬AD÷${timestamp}¬AB÷${status}`
+    + (homeScore === null ? '' : `¬AG÷${homeScore}¬AH÷${awayScore}`) + '¬ER÷Round 1';
+}
+
+function pageHtml(results, fixtures) {
+  return `country_id = "52" tournament_id = "test-tour"\n`
+    + `initialFeeds['results'] = { data: \`${results}\`, allEventsCount: 1, seasonId: 190 };\n`
+    + `initialFeeds['fixtures'] = { data: \`${fixtures}\`, allEventsCount: 1, seasonId: 190 };`;
+}
+
+test('fetches Flashscore basketball final scores and scheduled fixtures without player lines', async () => {
+  const finalFeed = eventFeed({id: 'final-1', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000), homeScore: 91, awayScore: 84, home: 'Alpha', away: 'Beta'});
+  const fixtureFeed = eventFeed({id: 'scheduled-1', timestamp: Math.floor(Date.parse('2026-12-22T18:00:00.000Z') / 1000), status: '1', home: 'Gamma', away: 'Delta'});
+  const html = pageHtml(finalFeed, fixtureFeed);
+  const pages = new Map();
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(html);
+    const type = parsed.pathname.includes('/tr_') ? 'tr' : 'tf';
+    const count = pages.get(type) || 0;
+    pages.set(type, count + 1);
+    return response(count === 0 ? (type === 'tr' ? finalFeed : fixtureFeed) : '');
+  };
+  const batch = await fetchFlashscoreBasketballCompetition({
+    competition: 'Chinese Basketball Association',
+    season: '2026/27',
+    maxPages: 3,
+    now: '2026-12-21T00:00:00.000Z',
+    fetchImpl,
+  });
+  assert.equal(batch.provider, 'flashscore-web');
+  assert.equal(batch.league, 'Chinese Basketball Association');
+  assert.equal(batch.finishedGames, 1);
+  assert.equal(batch.scheduledGames, 1);
+  assert.equal(batch.games.length, 2);
+  assert.equal(batch.games[0].status, 'final');
+  assert.equal(batch.games[0].homeScore, 91);
+  assert.equal(batch.games[1].status, 'scheduled');
+  assert.equal(batch.games[0].playerLines.length, 0);
+
+  const db = openDb(':memory:');
+  const imported = importBasketballBatch(db, batch, {now: '2026-12-21T00:00:00.000Z'});
+  assert.equal(imported.finalGamesSeen, 1);
+  assert.equal(imported.playerLinesChanged, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM games WHERE league='Chinese Basketball Association' AND status='final'").get().n, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM player_game_lines').get().n, 0);
+  db.close();
+});

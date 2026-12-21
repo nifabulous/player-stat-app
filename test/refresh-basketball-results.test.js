@@ -1,0 +1,22 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {DEFAULT_COMPETITION_KEYS, parseArgs} = require('../server/refresh-basketball-results');
+
+test('refresh basketball results defaults to every non-NBA P1 competition', () => {
+  assert.equal(DEFAULT_COMPETITION_KEYS.includes('nba'), false);
+  assert.equal(DEFAULT_COMPETITION_KEYS.includes('euroleague'), true);
+  assert.equal(DEFAULT_COMPETITION_KEYS.includes('chinese-cba'), true);
+  const parsed = parseArgs(['--competition', 'euroleague,chinese-cba', '--season', '2026/27', '--max-pages', '5', '--no-fixtures']);
+  assert.deepEqual(parsed.competitions, ['euroleague', 'chinese-cba']);
+  assert.equal(parsed.season, '2026/27');
+  assert.equal(parsed.maxPages, 5);
+  assert.equal(parsed.noFixtures, true);
+});
+
+test('refresh basketball results validates page bounds and competition names', () => {
+  assert.throws(() => parseArgs(['--max-pages', '0']), /between 1 and 100/);
+  assert.throws(() => parseArgs(['--competition', 'not-a-league']), /unknown Flashscore basketball competition/);
+});

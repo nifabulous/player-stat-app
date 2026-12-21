@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const {normalizePersonName} = require('../identity');
 const {getTeamAlias, putTeamAlias, getPlayerAlias, putPlayerAlias} = require('../canonical-store');
 const {resolveBasketballCompetition} = require('./competitions');
+const {teamNamesMatch} = require('./team-matching');
 
 function hasTable(db, tableName) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(tableName));
@@ -42,8 +43,13 @@ function resolveBasketballClubAndTeam(db, {
     const exact = db.prepare(
       'SELECT id FROM canonical_teams WHERE sport = ? AND league = ? AND lower(name) = lower(?)',
     ).all('basketball', competition.league, name);
-    if (exact.length === 1) {
-      teamId = exact[0].id;
+    const variants = exact.length === 0
+      ? db.prepare('SELECT id, name FROM canonical_teams WHERE sport = ? AND league = ?')
+        .all('basketball', competition.league)
+        .filter(team => teamNamesMatch(team.name, name))
+      : exact;
+    if (variants.length === 1) {
+      teamId = variants[0].id;
       resolution = 'name-team';
     } else {
       teamId = crypto.randomUUID();

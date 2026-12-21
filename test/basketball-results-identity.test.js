@@ -1,0 +1,22 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {resolveBasketballClubAndTeam} = require('../server/basketball/identity');
+
+test('reuses a canonical basketball team when a result provider adds sponsor tokens', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('canonical-besiktas', 'basketball', 'EuroLeague', 'Besiktas JK', 1)").run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-euroleague-team-besiktas',
+    season: '2026/27',
+    league: 'EuroLeague',
+    name: 'Besiktas Fuzul Istanbul',
+  });
+  assert.equal(resolved.teamId, 'canonical-besiktas');
+  assert.equal(resolved.resolution, 'name-team');
+  db.close();
+});

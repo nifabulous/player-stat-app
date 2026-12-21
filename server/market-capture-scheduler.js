@@ -3,6 +3,7 @@
 const {runMarketCaptureCycle} = require('./market-capture-cycle');
 
 const DEFAULT_MARKET_CAPTURE_INTERVAL_MS = 5 * 60 * 1000;
+const DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
@@ -16,7 +17,8 @@ function credentialsConfigured(env = process.env) {
     || (String(env.PSL_FOOTBALL_ODDS_PROVIDER || '').toLowerCase() === 'sportybet'
       && String(env.PSL_SPORTYBET_DIRECT || 'true').toLowerCase() !== 'false');
   const sportyBetBasketball = String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true';
-  return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball);
+  const basketballResults = String(env.PSL_BASKETBALL_RESULTS_DIRECT || '').toLowerCase() === 'true';
+  return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball || basketballResults);
 }
 
 function createMarketCaptureScheduler({
@@ -26,6 +28,8 @@ function createMarketCaptureScheduler({
   runCycle = runMarketCaptureCycle,
   runFootballCycle = null,
   runSportyBetBasketballCycle = null,
+  runBasketballResultsCycle = null,
+  basketballResultsIntervalMs = positiveInteger(env.PSL_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS),
   now = () => new Date().toISOString(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -34,6 +38,7 @@ function createMarketCaptureScheduler({
   let timer = null;
   let started = false;
   let running = false;
+  let lastBasketballResultsAt = 0;
 
   async function tick() {
     if (running) return {status: 'skipped', reason: 'capture-in-progress'};
@@ -64,13 +69,27 @@ function createMarketCaptureScheduler({
           logger.warn?.(`SportyBet basketball capture failed: ${error.message}`);
         }
       }
+      let basketballResults = null;
+      const resultsEnabled = String(env.PSL_BASKETBALL_RESULTS_DIRECT || '').toLowerCase() === 'true';
+      const resultsNow = Date.parse(typeof now === 'function' ? now() : now);
+      const resultsDue = !Number.isFinite(resultsNow) || !lastBasketballResultsAt
+        || resultsNow - lastBasketballResultsAt >= basketballResultsIntervalMs;
+      if (typeof runBasketballResultsCycle === 'function' && resultsEnabled && resultsDue) {
+        try {
+          basketballResults = await runBasketballResultsCycle({db, env, now: typeof now === 'function' ? now() : now});
+          if (basketballResults?.status !== 'failed') lastBasketballResultsAt = resultsNow;
+        } catch (error) {
+          basketballResults = {status: 'failed', error: error.message};
+          logger.warn?.(`Basketball results refresh failed: ${error.message}`);
+        }
+      }
       const football = typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
-      const warning = [sportyBetBasketball, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
-      const combined = (sportyBetBasketball || football)
-        ? {...result, status: warning ? 'completed-with-warnings' : result.status, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(football ? {football} : {})}
+      const warning = [sportyBetBasketball, basketballResults, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const combined = (sportyBetBasketball || basketballResults || football)
+        ? {...result, status: warning ? 'completed-with-warnings' : result.status, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
         : result;
       if (result.playerPrices?.missing.length) {
         const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
@@ -107,4 +126,4 @@ function createMarketCaptureScheduler({
   };
 }
 
-module.exports = {DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler};
+module.exports = {DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler};
