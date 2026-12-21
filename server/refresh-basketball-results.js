@@ -79,28 +79,36 @@ async function runBasketballResultsRefresh({
   options.maxPages = boundedMaxPages(options.maxPages || 20);
   const competitions = options.competitions || DEFAULT_COMPETITION_KEYS;
   const results = [];
+  let failures = 0;
   for (const requested of competitions) {
     const config = resolveCompetition(requested);
     if (!config) throw new Error(`unknown Flashscore basketball competition "${requested}"`);
-    const batch = await fetchFlashscoreBasketballCompetition({
-      competition: config,
-      season: options.season || config.season,
-      maxPages: options.maxPages || 20,
-      includeFixtures: !options.noFixtures,
-      now,
-      env,
-      fetchImpl,
-    });
-    const imported = importBasketballBatch(db, batch, {
-      dryRun: options.dryRun === true,
-      refreshFinal: options.refreshFinal === true,
-      now,
-    });
-    const result = {...imported, fetchedEvents: batch.fetchedEvents, finishedGames: batch.finishedGames, scheduledGames: batch.scheduledGames};
-    results.push(result);
-    log(result);
+    try {
+      const batch = await fetchFlashscoreBasketballCompetition({
+        competition: config,
+        season: options.season || config.season,
+        maxPages: options.maxPages || 20,
+        includeFixtures: !options.noFixtures,
+        now,
+        env,
+        fetchImpl,
+      });
+      const imported = importBasketballBatch(db, batch, {
+        dryRun: options.dryRun === true,
+        refreshFinal: options.refreshFinal === true,
+        now,
+      });
+      const result = {...imported, fetchedEvents: batch.fetchedEvents, finishedGames: batch.finishedGames, scheduledGames: batch.scheduledGames, skippedGames: batch.skippedGames || 0};
+      results.push(result);
+      log(result);
+    } catch (error) {
+      failures += 1;
+      const result = {status: 'failed', league: config.league, competitionId: config.key, error: error.message};
+      results.push(result);
+      log(result);
+    }
   }
-  return {dryRun: options.dryRun === true, results};
+  return {dryRun: options.dryRun === true, status: failures === 0 ? 'succeeded' : (results.length > failures ? 'completed-with-warnings' : 'failed'), results};
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
@@ -113,7 +121,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   try {
     const result = await runBasketballResultsRefresh({db, args, now: new Date().toISOString(), fetchImpl: globalThis.fetch, log: item => process.stdout.write(`${JSON.stringify(item)}\n`)});
     process.stdout.write(`${JSON.stringify(result)}\n`);
-    return 0;
+    return result.status === 'failed' ? 1 : 0;
   } finally { db.close(); }
 }
 

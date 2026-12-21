@@ -90,9 +90,9 @@ function createMarketCaptureScheduler({
       const resultsDue = !Number.isFinite(resultsNow) || !lastBasketballResultsAt
         || resultsNow - lastBasketballResultsAt >= basketballResultsIntervalMs;
       if (typeof runBasketballResultsCycle === 'function' && resultsEnabled && resultsDue) {
+        lastBasketballResultsAt = Number.isFinite(resultsNow) ? resultsNow : Date.now();
         try {
           basketballResults = await runBasketballResultsCycle({db, env, now: typeof now === 'function' ? now() : now});
-          if (basketballResults?.status !== 'failed') lastBasketballResultsAt = resultsNow;
         } catch (error) {
           basketballResults = {status: 'failed', error: error.message};
           logger.warn?.(`Basketball results refresh failed: ${error.message}`);

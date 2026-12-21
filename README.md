@@ -181,6 +181,7 @@ npm run refresh-basketball-results -- --competition euroleague,french-lnb-elite 
 ```
 
 The results refresh stores final scores and scheduled fixtures. It does not invent player box scores or period scores.
+Rerun it safely; unchanged final games are skipped while new observations remain auditable.
 Enable the optional in-process refresh with `PSL_BASKETBALL_RESULTS_DIRECT=true`; it runs every six hours by default.
 Set `PSL_BASKETBALL_RESULTS_INTERVAL_MS` to change the interval and `PSL_BASKETBALL_RESULTS_COMPETITIONS` to limit
 the competition keys. NBA remains on the API-NBA daily importer.
