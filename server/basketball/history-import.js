@@ -103,11 +103,16 @@ function importBasketballBatch(db, batch, {
           WHERE gs.provider = ? AND gs.provider_game_id = ?`).get(batch.provider, String(game.providerGameId));
         if (homeTeam.teamId === awayTeam.teamId) {
           skippedIdentityGames += 1;
-          if (existingSource && existingSource.status !== 'final') {
-            db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
+          if (existingSource) {
             db.prepare("UPDATE game_sources SET status = 'cancelled', fetched_at = ? WHERE provider = ? AND provider_game_id = ?")
               .run(fetchedAt, batch.provider, String(game.providerGameId));
-            quarantinedIdentityGames += 1;
+            const alternateSource = db.prepare(`SELECT 1 FROM game_sources
+              WHERE game_id = ? AND provider <> ? AND status IN ('scheduled', 'live', 'final') LIMIT 1`)
+              .get(existingSource.gameId, batch.provider);
+            if (!alternateSource) {
+              db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
+              quarantinedIdentityGames += 1;
+            }
           }
           continue;
         }
