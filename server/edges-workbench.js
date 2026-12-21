@@ -4,15 +4,28 @@
 // and SportyBet / Stake Slip X-Ray analyzer for personal research workflows.
 
 const {parseJson, finite, clamp, round} = require('./prediction-core');
-const {normalizeTwoWayOdds} = require('./market-math');
+const {normalizeTwoWayOdds, normalizeThreeWayOdds, marketFreshness} = require('./market-math');
+const {PROVEN_MARKETS, judgePick} = require('./pick-gate');
 const {listFootballPlayerProps} = require('./football-player-props');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 
 const SOFT_NBA_MARKETS = new Set(['personalFouls', 'threes', 'rebounds', 'pra']);
 
-function classifyNbaWinningPath({market, side, odds, modelProbability, marketMeta}) {
-  const fair = normalizeTwoWayOdds(marketMeta?.over?.odds, marketMeta?.under?.odds);
-  const marketProb = fair?.[`${side}Probability`] ?? (1 / odds);
+// Finds the exact two-sided price behind a saved candidate, which may sit on an alternate line.
+function savedQuote(marketMeta, {side, line, odds}) {
+  return [marketMeta, ...(Array.isArray(marketMeta.alternatives) ? marketMeta.alternatives : [])]
+    .find(option => finite(option?.[side]?.odds) === odds && (option.line == null || finite(option.line) === finite(line))) || null;
+}
+
+// The decision and stake start from the bookmaker's probability. Raw model numbers stay for research.
+function decisionFields(candidate, evaluatePick) {
+  const {approved, decision, reason, betProbability, betExpectedValue} = evaluatePick(candidate);
+  return {approved, decision, decisionReason: reason, betProbability, betExpectedValue,
+    quarterKelly: quarterKellyFraction(approved ? betProbability : null, candidate.odds)};
+}
+
+function classifyNbaWinningPath({market, side, odds, modelProbability, marketProbability}) {
+  const marketProb = marketProbability ?? (1 / odds);
   const blendedProbability = round(0.5 * modelProbability + 0.5 * marketProb, 4);
   const blendedExpectedValue = round(blendedProbability * odds - 1, 4);
   const softMarket = SOFT_NBA_MARKETS.has(market);
@@ -68,7 +81,7 @@ function footballOpeningQuote(db, {matchId, market, side, entityType = 'match'})
   return match ? {odds: finite(match.odds), capturedAt: match.capturedAt} : null;
 }
 
-function nbaEdges(db, {season, cutoffAt, minEdge}) {
+function nbaEdges(db, {season, cutoffAt, minEdge, evaluatePick}) {
   const rows = db.prepare(`WITH ranked AS (
       SELECT pp.id, pp.game_id AS gameId, pp.player_id AS playerId,
         COALESCE(cp.preferred_name, cp.display_name) AS playerName,
@@ -103,19 +116,24 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
       if (edge === null || odds === null || odds <= 1 || prob === null || edge < minEdge) continue;
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketMeta = marketsMap[rec.market] || {};
-      if (capturedAfter(marketMeta.capturedAt, cutoffAt)) continue;
+      const quote = savedQuote(marketMeta, {side: rec.side, line: rec.line, odds});
+      const capturedAt = quote?.capturedAt || marketMeta.capturedAt;
+      if (capturedAfter(capturedAt, cutoffAt)) continue;
+      const marketProbability = normalizeTwoWayOdds(quote?.over?.odds, quote?.under?.odds)?.[`${rec.side}Probability`] ?? null;
       const opening = nbaOpeningPrice(db, {
         gameId: row.gameId, playerId: row.playerId, market: rec.market, side: rec.side, cutoffAt,
       });
       const priceDelta = opening?.odds ? round(opening.odds - odds, 4) : null;
       const cohort = classifyNbaWinningPath({
-        market: rec.market, side: rec.side, odds, modelProbability: prob, marketMeta,
+        market: rec.market, side: rec.side, odds, modelProbability: prob, marketProbability,
       });
+      const candidate = {sport: 'basketball', market: rec.market, line: finite(rec.line), odds, modelProbability: prob, marketProbability,
+        stale: marketFreshness({capturedAt, cutoffAt}).stale};
       edges.push({
         id: `nba:${row.gameId}:${row.playerId}:${rec.market}:${rec.side}:${rec.line ?? ''}`,
         sport: 'basketball',
         category: 'nba_player_prop',
-        provider: marketMeta.provider || 'stake',
+        provider: quote?.provider || marketMeta.provider || 'stake',
         gameId: row.gameId,
         playerId: row.playerId,
         playerName: row.playerName,
@@ -134,9 +152,10 @@ function nbaEdges(db, {season, cutoffAt, minEdge}) {
         edge: round(edge, 4),
         expectedValue: round(ev, 4),
         ...cohort,
-        quarterKelly: quarterKellyFraction(prob, odds),
-        capturedAt: marketMeta.capturedAt || row.cutoffAt,
-        stale: false,
+        marketProbability,
+        ...decisionFields(candidate, evaluatePick),
+        capturedAt: capturedAt || row.cutoffAt,
+        stale: candidate.stale,
       });
     }
   }
@@ -182,7 +201,7 @@ function domesticPresenceLookup(db) {
   };
 }
 
-function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshots = true}) {
+function footballMatchEdges(db, {cutoffAt, minEdge, evaluatePick, suppressUntrackedCupLongshots = true}) {
   const cutoffDate = cutoffAt.slice(0, 10);
   const rows = db.prepare(`WITH ranked AS (
       SELECT fp.id, fp.match_id AS matchId, fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson,
@@ -220,6 +239,10 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
         continue;
       }
     }
+    const fair = {
+      result: normalizeThreeWayOdds(oddsMeta.result?.home, oddsMeta.result?.draw, oddsMeta.result?.away),
+      total25: normalizeTwoWayOdds(oddsMeta.total25?.over, oddsMeta.total25?.under),
+    };
     const recs = Array.isArray(forecast.recommendations) ? forecast.recommendations.filter(r => r.recommended) : [];
     for (const rec of recs) {
       const edge = finite(rec.edge);
@@ -229,6 +252,8 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
       const ev = finite(rec.expectedValue) ?? round(prob * odds - 1, 4);
       const marketInfo = oddsMeta.markets?.[rec.market] || {};
       if (capturedAfter(marketInfo.capturedAt || oddsMeta.capturedAt, cutoffAt)) continue;
+      const {stale} = marketFreshness({capturedAt: marketInfo.capturedAt || oddsMeta.capturedAt, cutoffAt});
+      const marketProbability = fair[rec.market]?.[`${rec.selection}Probability`] ?? null;
       const opening = footballOpeningQuote(db, {matchId: row.matchId, market: rec.market, side: rec.selection});
       edges.push({
         id: `fbm:${row.matchId}:${rec.market}:${rec.selection}`,
@@ -254,9 +279,12 @@ function footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshot
         impliedProbability: round(1 / odds, 4),
         edge: round(edge, 4),
         expectedValue: round(ev, 4),
-        quarterKelly: quarterKellyFraction(prob, odds),
+        marketProbability,
+        competitionKind: row.competitionKind,
+        ...decisionFields({sport: 'football', competitionKind: row.competitionKind, market: rec.market, odds,
+          modelProbability: prob, marketProbability, stale}, evaluatePick),
         capturedAt: marketInfo.capturedAt || oddsMeta.capturedAt || row.cutoffAt,
-        stale: false,
+        stale,
       });
     }
   }
@@ -271,13 +299,14 @@ function listUnifiedEdges(db, {
   cutoffAt = new Date().toISOString(),
   suppressUntrackedCupLongshots = true,
   winningPath = false,
+  evaluatePick = judgePick,
 } = {}) {
   const includeBasketball = sport === 'all' || sport === 'basketball';
   const includeFootball = (sport === 'all' || sport === 'football') && !winningPath;
 
-  const basketballRaw = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge}) : [];
+  const basketballRaw = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge, evaluatePick}) : [];
   const basketball = winningPath ? basketballRaw.filter(item => item.winningPath) : basketballRaw;
-  const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge, suppressUntrackedCupLongshots}) : [];
+  const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge, evaluatePick, suppressUntrackedCupLongshots}) : [];
   const footballPropsRaw = includeFootball
     ? listFootballPlayerProps(db, {minEdge, recommendationMinEdge: minEdge, cutoffAt, limit})
     : {recommendations: []};
@@ -304,14 +333,19 @@ function listUnifiedEdges(db, {
     impliedProbability: prop.impliedProbability,
     edge: prop.edge,
     expectedValue: prop.expectedValue,
-    quarterKelly: quarterKellyFraction(prop.modelProbability, prop.odds),
+    // SportyBet quotes one side only here, so its margin cannot be removed.
+    marketProbability: null,
+    ...decisionFields({sport: 'football', market: prop.market, odds: prop.odds, modelProbability: prop.modelProbability, marketProbability: null}, evaluatePick),
     lineupRole: prop.lineupRole,
     capturedAt: prop.capturedAt,
     stale: false,
   }));
 
-  const combined = [...basketball, ...footballMatch, ...footballProps]
+  const candidates = [...basketball, ...footballMatch, ...footballProps];
+  const combined = candidates
     .sort((a, b) => {
+      if (a.approved !== b.approved) return a.approved ? -1 : 1;
+      if (a.approved) return b.betExpectedValue - a.betExpectedValue;
       if (winningPath) {
         const softDiff = (b.softMarket ? 1 : 0) - (a.softMarket ? 1 : 0);
         if (softDiff !== 0) return softDiff;
@@ -330,7 +364,9 @@ function listUnifiedEdges(db, {
       basketball: basketball.length,
       footballMatch: footballMatch.length,
       footballProps: footballProps.length,
+      approved: candidates.filter(item => item.approved).length,
     },
+    provenMarkets: Object.keys(PROVEN_MARKETS),
     edges: combined,
   };
 }
@@ -345,10 +381,14 @@ function summarizeSlipProbability(db, legs, {quotedOdds, iterations = 5000, cuto
   let jointProbability = 1;
   let naiveJointProbability = 1;
   const gameSimulations = [];
+  // A default correlation is a guess, so it must never produce an expected value or a stake.
+  let correlationAssumed = false;
+  // The same holds for a leg with no margin-free price behind it.
+  const priceIncomplete = legs.some(leg => leg.betProbability == null);
   for (const [gameId, group] of byGame.entries()) {
     const simGroup = group.map(item => ({
       ...item,
-      probability: clamp(item.modelProbability, 0.001, 0.999),
+      probability: clamp(item.slipProbability, 0.001, 0.999),
     }));
     const groupNaive = simGroup.reduce((p, item) => p * item.probability, 1);
     naiveJointProbability *= groupNaive;
@@ -364,6 +404,7 @@ function summarizeSlipProbability(db, legs, {quotedOdds, iterations = 5000, cuto
       correlationModel: corr?.source || null,
     });
     jointProbability *= sim.jointProbability;
+    if (Object.keys(corr?.correlationMatrix || {}).length < simGroup.length * (simGroup.length - 1) / 2) correlationAssumed = true;
     gameSimulations.push({gameId, legs: simGroup.map(l => l.id), jointProbability: sim.jointProbability, correlationSource: corr?.source || 'conservative-fallback'});
   }
   const singlePrice = legs.length === 1 ? legs[0].odds : null;
@@ -379,7 +420,9 @@ function summarizeSlipProbability(db, legs, {quotedOdds, iterations = 5000, cuto
     combinedOdds,
     pricingSource,
     fairOdds: jointProbability > 0 ? round(1 / jointProbability, 3) : null,
-    expectedValue: combinedOdds == null ? null : round(jointProbability * combinedOdds - 1, 4),
+    correlationAssumed,
+    priceIncomplete,
+    expectedValue: combinedOdds == null || correlationAssumed || priceIncomplete ? null : round(jointProbability * combinedOdds - 1, 4),
     gameSimulations,
   };
 }
@@ -391,6 +434,7 @@ function analyzeSlipXRay(db, {
   iterations = 5000,
   maxKeep = 3,
   cutoffAt = new Date().toISOString(),
+  evaluatePick = judgePick,
 } = {}) {
   if (!Array.isArray(rawLegs) || !rawLegs.length) throw new Error('at least one leg is required');
   if (rawLegs.length > 12) throw new Error('at most 12 legs are supported in Slip X-Ray');
@@ -409,8 +453,16 @@ function analyzeSlipXRay(db, {
     const implied = odds && odds > 1 ? 1 / odds : null;
     const edge = finite(raw?.edge) ?? (implied !== null ? round(modelProbability - implied, 4) : 0);
     const expectedValue = finite(raw?.expectedValue) ?? (odds && odds > 1 ? round(modelProbability * odds - 1, 4) : 0);
+    const stale = Boolean(raw?.stale);
+    const {approved, decision, reason, betProbability, betExpectedValue} = evaluatePick({
+      sport: raw?.sport, competitionKind: raw?.competitionKind, gameId: raw?.gameId, playerId: raw?.playerId,
+      market: raw?.market, side: raw?.side, line: finite(raw?.line), stale, odds, modelProbability, marketProbability: finite(raw?.marketProbability),
+    });
     return {
       ...raw,
+      approved, decision, decisionReason: reason, betProbability, betExpectedValue,
+      // Without both sides of a price, the implied probability still includes the margin, so it flatters the slip.
+      slipProbability: betProbability ?? implied ?? modelProbability,
       id,
       gameId: raw?.gameId ? String(raw.gameId) : null,
       playerId: raw?.playerId ? String(raw.playerId) : null,
@@ -420,7 +472,7 @@ function analyzeSlipXRay(db, {
       modelProbability,
       edge,
       expectedValue,
-      stale: Boolean(raw?.stale),
+      stale,
       warnings: [],
     };
   });
@@ -442,16 +494,17 @@ function analyzeSlipXRay(db, {
 
   for (const leg of audited) {
     if (leg.stale) leg.warnings.push('stale-market');
-    if (leg.expectedValue <= 0 || leg.edge < 0) leg.warnings.push('negative-ev');
+    if (!leg.approved && leg.decisionReason !== 'stale-market') leg.warnings.push(leg.decisionReason);
+    if ((leg.betExpectedValue ?? leg.expectedValue) <= 0 || leg.edge < 0) leg.warnings.push('negative-ev');
     if ((leg.market === 'result' || leg.market === '1x2') && leg.modelProbability < 0.55) leg.warnings.push('draw-trap-risk');
     if (conflicts.has(leg.id)) leg.warnings.push('contradictory-same-game-leg');
-    leg.keepCandidate = !leg.stale && leg.expectedValue > 0 && leg.edge >= 0.02;
+    leg.keepCandidate = leg.approved && !leg.stale && leg.betExpectedValue > 0 && leg.edge >= 0.02;
   }
 
   const fullStats = summarizeSlipProbability(db, audited, {iterations, cutoffAt, quotedOdds});
   const keepPool = audited
     .filter(leg => leg.keepCandidate)
-    .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge);
+    .sort((a, b) => b.betExpectedValue - a.betExpectedValue || b.edge - a.edge);
   const kept = [];
   const usedGames = new Set();
   for (const leg of keepPool) {
@@ -462,13 +515,15 @@ function analyzeSlipXRay(db, {
   }
   const trimmedStats = kept.length ? summarizeSlipProbability(db, kept, {iterations, cutoffAt,
     quotedOdds: kept.length === audited.length ? quotedOdds : null}) : null;
-  const fullKelly = fullStats.combinedOdds == null ? null : quarterKellyFraction(fullStats.jointProbability, fullStats.combinedOdds);
-  const trimmedKelly = trimmedStats?.combinedOdds != null ? quarterKellyFraction(trimmedStats.jointProbability, trimmedStats.combinedOdds) : null;
+  const allApproved = audited.every(leg => leg.approved);
+  const fullKelly = fullStats.expectedValue == null || !allApproved ? null : quarterKellyFraction(fullStats.jointProbability, fullStats.combinedOdds);
+  const trimmedKelly = trimmedStats?.expectedValue != null ? quarterKellyFraction(trimmedStats.jointProbability, trimmedStats.combinedOdds) : null;
 
   return {
     researchOnly: true,
     legCount: audited.length,
     legs: audited,
+    approvedCount: audited.filter(leg => leg.approved).length,
     warningsCount: audited.reduce((sum, l) => sum + l.warnings.length, 0),
     fullSlip: {
       ...fullStats,
@@ -483,7 +538,7 @@ function analyzeSlipXRay(db, {
         quarterKelly: trimmedKelly,
         recommendedStake: !trimmedKelly ? null : round(bankroll * trimmedKelly.fraction, 2),
       }
-      : {legs: [], strippedCount: audited.length, reason: 'no positive-ev non-stale legs remaining'},
+      : {legs: [], strippedCount: audited.length, reason: 'no approved legs'},
   };
 }
 

@@ -553,7 +553,7 @@ function listFootballPredictions(db, {competition = null, season = null, runId =
   const rows = db.prepare(runId ? `SELECT fp.id, fp.run_id AS runId, fp.match_id AS matchId, fp.generated_at AS generatedAt,
       fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson, fp.actual_json AS actualJson,
       fpr.model_name AS modelName, fpr.model_version AS modelVersion, fpr.season_label AS season,
-      c.name AS competition, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      c.name AS competition, c.kind AS competitionKind, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
       home.name AS homeTeamName, away.name AS awayTeamName
     FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
       JOIN football_competitions c ON c.id = fpr.competition_id
@@ -563,7 +563,7 @@ function listFootballPredictions(db, {competition = null, season = null, runId =
     SELECT fp.id, fp.run_id AS runId, fp.match_id AS matchId, fp.generated_at AS generatedAt,
       fp.cutoff_at AS cutoffAt, fp.forecast_json AS forecastJson, fp.actual_json AS actualJson,
       fpr.model_name AS modelName, fpr.model_version AS modelVersion, fpr.season_label AS season,
-      c.name AS competition, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      c.name AS competition, c.kind AS competitionKind, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
       home.name AS homeTeamName, away.name AS awayTeamName,
       ROW_NUMBER() OVER (PARTITION BY fp.match_id ORDER BY datetime(fp.cutoff_at) DESC, datetime(fp.generated_at) DESC, fp.id DESC) AS rowNumber
     FROM football_predictions fp JOIN football_prediction_runs fpr ON fpr.id = fp.run_id
@@ -572,13 +572,13 @@ function listFootballPredictions(db, {competition = null, season = null, runId =
       JOIN football_teams home ON home.id = m.home_team_id JOIN football_teams away ON away.id = m.away_team_id
     ${whereSql}
   ) SELECT id, runId, matchId, generatedAt, cutoffAt, forecastJson, actualJson, modelName, modelVersion,
-      season, competition, matchDate, kickoffTime, homeTeamName, awayTeamName
+      season, competition, competitionKind, matchDate, kickoffTime, homeTeamName, awayTeamName
     FROM ranked WHERE rowNumber = 1 ORDER BY COALESCE(kickoffTime, matchDate), id LIMIT ?`).all(...params, limitValue);
   return {
     competition: competition || rows[0]?.competition || null,
     season: season || rows[0]?.season || null,
     predictions: rows.map(row => ({id: row.id, runId: row.runId, matchId: row.matchId, generatedAt: row.generatedAt,
-      cutoffAt: row.cutoffAt, model: {name: row.modelName, version: row.modelVersion},
+      cutoffAt: row.cutoffAt, competitionKind: row.competitionKind, model: {name: row.modelName, version: row.modelVersion},
       fixture: {scheduledAt: row.kickoffTime || row.matchDate, homeTeamName: row.homeTeamName, awayTeamName: row.awayTeamName},
       forecast: parseJson(row.forecastJson, {}), actual: parseJson(row.actualJson, null)})),
   };

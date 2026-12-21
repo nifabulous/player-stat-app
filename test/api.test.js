@@ -304,8 +304,9 @@ test('GET /api/ticket-plan returns bounded research-only ticket choices', () => 
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.researchOnly, true);
-  assert.deepEqual(body.plan.eligible.map(item => item.id), ['a', 'b']);
-  assert.equal(body.plan.multiGame.gameCount, 2);
+  assert.deepEqual(body.plan.eligible, []);
+  assert.deepEqual(body.plan.rejected.map(item => [item.id, item.reasons]),
+    [['a', ['market-not-proven']], ['b', ['market-not-proven']], ['stale', ['stale-market']]]);
   const invalid = await fetch(`${base}/api/ticket-plan?legs=bad`);
   assert.equal(invalid.status, 400);
 }));
@@ -316,7 +317,7 @@ test('POST /api/ticket-plan accepts large ticket payloads without URL limits', (
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.researchOnly, true);
-  assert.ok(body.plan.eligible.length > 0);
+  assert.equal(body.plan.rejected.length, 100);
 }));
 
 test('POST /api/ticket-export returns a read-only SportyBet checklist', () => withServer(() => {}, async base => {
@@ -900,7 +901,7 @@ test('the predictions view exposes the daily research slate hooks', () => withSe
   assert.match(text, /teamProjection/);
   assert.match(text, /expectedValue/);
   assert.match(text, /Market value/);
-  assert.match(text, /Recommended side/);
+  assert.match(text, /Model side/);
   assert.match(text, /Fixture coverage/);
   assert.match(text, /coverageReason/);
   assert.match(text, /Market-family calibration/);

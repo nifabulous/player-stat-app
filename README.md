@@ -568,7 +568,11 @@ model version, the same residual calibration also applies a bounded bias correct
 forecast exposes both the raw estimate and the adjustment, so recent over- or under-calling can be audited without
 silently rewriting history.
 
+The app shows a candidate as a bet only after a market check. See
+[Market check for picks](docs/pick-market-check.md).
+
 For research tickets, `/api/ticket-plan` filters out stale, unpriced, low-probability, low-edge, and negative-EV legs. It
+also rejects every leg that fails the market check. It
 returns singles first, caps combinations at two or three legs, keeps same-game groups player-distinct, limits one leg per
 player by default, and prefers one leg per game for a multi-game candidate. The response includes a flat-stake research
 risk summary and never submits a wager.

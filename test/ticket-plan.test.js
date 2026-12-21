@@ -4,7 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {buildTicketPlan} = require('../server/ticket-plan');
+const ticketPlan = require('../server/ticket-plan');
+const {approveAll} = require('./fixtures/approve-all');
+
+// These tests cover planner mechanics. test/pick-gate.test.js covers which legs are approved.
+const buildTicketPlan = (legs, options) => ticketPlan.buildTicketPlan(legs, {evaluatePick: approveAll, ...options});
 
 function leg(id, overrides = {}) {
   return {
