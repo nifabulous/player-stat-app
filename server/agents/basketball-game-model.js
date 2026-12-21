@@ -214,10 +214,14 @@ function predictMatchup(state, {homeTeamId, awayTeamId, spreadLine = null, total
   return result;
 }
 
-function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, ...options} = {}) {
+function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, maxEvalGames = 300, ...options} = {}) {
   const valid = finalGames
     .filter(g => finite(g.homeScore) !== null && finite(g.awayScore) !== null)
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt) || String(a.gameId).localeCompare(String(b.gameId)));
+
+  const evalStartIndex = maxEvalGames > 0 && valid.length > maxEvalGames
+    ? valid.length - maxEvalGames
+    : 0;
 
   const readyByDone = valid
     .map(g => {
@@ -238,7 +242,8 @@ function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, .
   const available = [];
   let cachedState = null;
 
-  for (const game of valid) {
+  for (let i = 0; i < valid.length; i += 1) {
+    const game = valid[i];
     const targetMs = Date.parse(game.scheduledAt);
     if (!Number.isFinite(targetMs)) continue;
     // Advance pointer strictly for games finished before this game's tipoff.
@@ -251,6 +256,7 @@ function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, .
       doneIdx += 1;
     }
     if (available.length !== prevLen) cachedState = null;
+    if (i < evalStartIndex) continue;
     if (available.length >= minHistoryGames) {
       if (!cachedState) cachedState = fitLeagueState(available, options);
       const pred = predictMatchup(cachedState, game);

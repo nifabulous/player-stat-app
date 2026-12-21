@@ -196,14 +196,16 @@ function runBasketballGameSpecialist(db, {
         stateByLeague.set(lg, fitLeagueState(games));
       }
 
-      const predictions = upcoming.map(game => {
-        const state = stateByLeague.get(game.league) || fitLeagueState([]);
+      const predictions = [];
+      for (const game of upcoming) {
+        const state = stateByLeague.get(game.league);
+        if (!state || state.gamesCount < 5) continue;
         const forecast = predictMatchup(state, {
           homeTeamId: game.homeTeamId,
           awayTeamId: game.awayTeamId,
         });
         const market = compareWithMarket(forecast, loadLatestMoneyline(db, {gameId: game.gameId, asOf}));
-        return {
+        predictions.push({
           gameId: game.gameId,
           league: game.league,
           season: game.season,
@@ -214,8 +216,8 @@ function runBasketballGameSpecialist(db, {
           awayTeamName: game.awayTeamName,
           ...forecast,
           market,
-        };
-      });
+        });
+      }
 
       const byLeague = {};
       for (const p of predictions) {
