@@ -52,3 +52,74 @@ test('keeps a unique short team alias when no sibling is observed', () => {
   assert.equal(resolved.created, false);
   db.close();
 });
+
+test('does not collapse a longer team into an observed short-name sibling', () => {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('arizona', 'basketball', 'NCAA Division I Men''s Basketball', 'Arizona', 1)`).run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-ncaa-team-northern-arizona',
+    season: '2026/27',
+    league: "NCAA Division I Men's Basketball",
+    name: 'Northern Arizona',
+    observedTeamNames: ['Arizona', 'Northern Arizona'],
+  });
+  assert.notEqual(resolved.teamId, 'arizona');
+  assert.equal(resolved.created, true);
+  db.close();
+});
+
+test('keeps the longer canonical sibling for a fuzzy result-provider name', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('arizona-short', 'basketball', "NCAA Division I Men's Basketball", 'Arizona');
+  insert.run('arizona-northern', 'basketball', "NCAA Division I Men's Basketball", 'Northern Arizona');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-ncaa-team-northern-arizona-fuzzy',
+    season: '2026/27',
+    league: "NCAA Division I Men's Basketball",
+    name: 'Northern Arizona Lumberjacks',
+    observedTeamNames: ['Arizona', 'Northern Arizona', 'Northern Arizona Lumberjacks'],
+  });
+  assert.equal(resolved.teamId, 'arizona-northern');
+  assert.equal(resolved.created, false);
+  db.close();
+});
+
+test('rejects only the observed long sibling when multiple canonical teams share a city', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('beijing-royal', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters');
+  insert.run('beijing-ducks', 'basketball', 'Chinese Basketball Association', 'Beijing Ducks');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-cba-team-beijing-ducks',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing Ducks',
+    observedTeamNames: ['Beijing', 'Beijing Royal Fighters', 'Beijing Ducks'],
+  });
+  assert.equal(resolved.teamId, 'beijing-ducks');
+  assert.equal(resolved.created, false);
+  db.close();
+});
+
+test('does not bind a short city label when another canonical sibling is unobserved', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('beijing-royal', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters');
+  insert.run('beijing-ducks', 'basketball', 'Chinese Basketball Association', 'Beijing Ducks');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-cba-team-beijing-short',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing',
+    observedTeamNames: ['Beijing Ducks'],
+  });
+  assert.equal(resolved.created, true);
+  assert.notEqual(resolved.teamId, 'beijing-royal');
+  assert.notEqual(resolved.teamId, 'beijing-ducks');
+  db.close();
+});
