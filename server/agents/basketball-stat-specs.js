@@ -6,6 +6,28 @@
 // Negative Binomial overdispersion matching its empirical variance.
 
 const BASKETBALL_STAT_SPECS = Object.freeze({
+  points: Object.freeze({
+    key: 'points',
+    agentName: 'pts-specialist',
+    label: 'Points',
+    shortLabel: 'PTS',
+    countKeys: Object.freeze(['pts', 'points']),
+    rowFallbackKey: 'points',
+    rateHalfLife: 10,
+    minutesHalfLife: 4,
+    priorMinutes: 160,
+    opponentPriorGames: 10,
+    lowSampleThreshold: 8,
+    overdispersionPhi: 0.1,
+    fallbackLeagueRate: 11.5 / 24,
+    fallbackLeagueMinutes: 24,
+    thresholds: Object.freeze([10, 15, 20, 25, 30, 35]),
+    shortlistThreshold: 20,
+    shortlistMinProb: 0.5,
+    highRateMultiplier: 1.25,
+    lowRateMultiplier: 0.75,
+    opponentLabel: 'opponent points allowed',
+  }),
   rebounds: Object.freeze({
     key: 'rebounds',
     agentName: 'reb-specialist',
@@ -114,6 +136,9 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
 });
 
 const STAT_ALIASES = Object.freeze({
+  pts: 'points',
+  point: 'points',
+  points: 'points',
   reb: 'rebounds',
   rebound: 'rebounds',
   rebounds: 'rebounds',
@@ -147,13 +172,21 @@ function listSupportedStats() {
   return Object.keys(BASKETBALL_STAT_SPECS);
 }
 
-function extractStatValue(counts, spec) {
-  if (!counts || typeof counts !== 'object') return null;
-  for (const key of spec.countKeys) {
-    const raw = counts[key];
-    if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) continue;
-    const numeric = Number(raw);
-    if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+function extractStatValue(counts, spec, row = null) {
+  if (counts && typeof counts === 'object') {
+    for (const key of spec.countKeys) {
+      const raw = counts[key];
+      if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) continue;
+      const numeric = Number(raw);
+      if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+    }
+  }
+  if (spec.rowFallbackKey && row && typeof row === 'object') {
+    const raw = row[spec.rowFallbackKey];
+    if (raw !== null && raw !== undefined && !(typeof raw === 'string' && raw.trim() === '')) {
+      const numeric = Number(raw);
+      if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+    }
   }
   return null;
 }

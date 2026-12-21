@@ -35,16 +35,16 @@ function seedFixtureDb() {
     db.prepare(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
       VALUES (?, 'basketball', 'NBA', '2026/27', ?, 'final', 't_home', 't_away', 110, 102, 'test', ?)`).run(gameId, at, updated);
 
-    const insertLine = db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, minutes, started, played, counts_json, updated_at)
-      VALUES (?, ?, ?, 'test', ?, ?, 1, ?, ?)`);
-    insertLine.run(gameId, 'p_star', 't_home', 34, 1, JSON.stringify({reb: 10, ast: 8, stl: 3, blk: 2, tov: 4}), updated);
-    insertLine.run(gameId, 'p_role', 't_home', 22, 0, JSON.stringify({reb: 4, ast: 2, stl: 0, blk: 1, tov: 1}), updated);
-    insertLine.run(gameId, 'p_out', 't_home', 26, 1, JSON.stringify({reb: 6, ast: 3, stl: 1, blk: 0, tov: 2}), updated);
+    const insertLine = db.prepare(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, minutes, points, started, played, counts_json, updated_at)
+      VALUES (?, ?, ?, 'test', ?, ?, ?, 1, ?, ?)`);
+    insertLine.run(gameId, 'p_star', 't_home', 34, 24, 1, JSON.stringify({reb: 10, ast: 8, stl: 3, blk: 2, tov: 4}), updated);
+    insertLine.run(gameId, 'p_role', 't_home', 22, 11, 0, JSON.stringify({reb: 4, ast: 2, stl: 0, blk: 1, tov: 1}), updated);
+    insertLine.run(gameId, 'p_out', 't_home', 26, 15, 1, JSON.stringify({reb: 6, ast: 3, stl: 1, blk: 0, tov: 2}), updated);
     // Deliberately leave stl null on game 5 to verify missing values are never treated as zero.
     const oppCounts = i === 5
       ? {reb: 7, ast: 5, stl: null, blk: 1, tov: 3}
       : {reb: 7, ast: 5, stl: 2, blk: 1, tov: 3};
-    insertLine.run(gameId, 'p_opp', 't_away', 32, 1, JSON.stringify(oppCounts), updated);
+    insertLine.run(gameId, 'p_opp', 't_away', 32, 18, 1, JSON.stringify(oppCounts), updated);
   }
 
   db.prepare(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
@@ -55,8 +55,9 @@ function seedFixtureDb() {
   return db;
 }
 
-test('resolves all five basketball count-stat specs and aliases', () => {
-  assert.deepEqual(listSupportedStats(), ['rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
+test('resolves all six basketball count-stat specs and aliases', () => {
+  assert.deepEqual(listSupportedStats(), ['points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
+  assert.equal(resolveStatSpec('pts').key, 'points');
   assert.equal(resolveStatSpec('stls').key, 'steals');
   assert.equal(resolveStatSpec('blk').key, 'blocks');
   assert.equal(resolveStatSpec('to').key, 'turnovers');
@@ -73,6 +74,36 @@ test('extractStatValue preserves genuine zero and rejects null or empty string',
   assert.equal(extractStatValue({stl: -1}, stl), null);
   assert.equal(extractStatValue({stl: 2.5}, stl), null);
   assert.equal(extractStatValue({steals: 3}, stl), 3);
+  const pts = resolveStatSpec('points');
+  assert.equal(extractStatValue({}, pts, {points: 27}), 27);
+  assert.equal(extractStatValue({pts: 0}, pts, {points: 27}), 0);
+});
+
+test('reconcileTeamMinutes caps upward starter minutes realistically when teammates are out', () => {
+  const {reconcileTeamMinutes} = require('../server/nba-specialist-minutes');
+  const teamItems = [
+    {playerId: 's1', expectedMinutes: 33.5, reasonCodes: []},
+    {playerId: 's2', expectedMinutes: 32, reasonCodes: []},
+    {playerId: 's3', expectedMinutes: 28, reasonCodes: []},
+    {playerId: 's4', expectedMinutes: 26, reasonCodes: []},
+    {playerId: 's5', expectedMinutes: 24, reasonCodes: []},
+    {playerId: 'r1', expectedMinutes: 16, reasonCodes: []},
+    {playerId: 'r2', expectedMinutes: 14, reasonCodes: []},
+    {playerId: 'r3', expectedMinutes: 12, reasonCodes: []},
+    {playerId: 'b1', expectedMinutes: 8, reasonCodes: []},
+    {playerId: 'b2', expectedMinutes: 6, reasonCodes: []},
+    {playerId: 'o1', expectedMinutes: 28, reasonCodes: ['INJURY_OUT']},
+  ];
+  const played = new Map(teamItems.map(i => [`t1:${i.playerId}`, new Set(['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9'])]));
+  const summary = reconcileTeamMinutes(teamItems, {
+    teamId: 't1',
+    teamRecentGameIds: ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10'],
+    playerPlayedGameIds: played,
+  });
+  const s1 = teamItems.find(i => i.playerId === 's1');
+  assert.ok(s1.expectedMinutes <= 38.5, `starter should not spike past 38.5 min, got ${s1.expectedMinutes}`);
+  assert.ok(s1.expectedMinutes <= s1.rawExpectedMinutes + 4.1, `starter gain too large: ${s1.rawExpectedMinutes} -> ${s1.expectedMinutes}`);
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `team total should stay ~240, got ${summary.reconciledTotal}`);
 });
 
 test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summaries', () => {
@@ -128,7 +159,7 @@ test('HTTP route lists supported stats and runs requested specialist by stat', a
     send,
   });
   assert.equal(listRes.status, 200);
-  assert.deepEqual(listRes.body.supportedStats, ['rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
+  assert.deepEqual(listRes.body.supportedStats, ['points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers']);
 
   const runRes = await handleAgentInsightsRequest({
     db,
