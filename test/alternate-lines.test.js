@@ -1,0 +1,70 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {evaluateAlternateLineLadder} = require('../server/alternate-lines');
+
+test('evaluates Giannis assists alternate-line ladder and never invents unoffered odds', () => {
+  const giannisL20 = [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6];
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Giannis Antetokounmpo',
+    market: 'assists',
+    projection: 4.99,
+    history: giannisL20,
+    expectedMinutes: 31.71,
+    phi: 0.18,
+    quotes: [
+      {line: 4.5, overOdds: 1.56, underOdds: 2.46, provider: 'stake', product: 'sgm'},
+      {line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm', isPrimary: true},
+      {line: 6.5, overOdds: 2.60, underOdds: 1.50, provider: 'stake', product: 'sgm'},
+    ],
+  });
+
+  assert.equal(ladder.totalLinesEvaluated, 6);
+  const u45 = ladder.allLines.find(l => l.line === 4.5 && l.side === 'under');
+  const u55 = ladder.allLines.find(l => l.line === 5.5 && l.side === 'under');
+  const u65 = ladder.allLines.find(l => l.line === 6.5 && l.side === 'under');
+  assert.ok(u45 && u55 && u65);
+  assert.equal(u45.decision, 'PASS', 'U4.5 has negative cushion (-0.49)');
+  assert.equal(u55.robustness.classification, 'fragile', 'U5.5 has fragile adjusted cushion (~0.22)');
+  const u65Min = u65.robustness.stressTest.scenarios.find(s => s.key === 'minutes');
+  assert.equal(u65Min.clearsBreakEven, false, 'U6.5 at 1.50 fails break-even stress test with +5 min');
+});
+
+test('returns bestCandidate = null when zero lines pass robustness (no forced picks)', () => {
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Coinflip Player',
+    market: 'assists',
+    projection: 5.5,
+    history: [5, 6, 4, 7, 5, 6, 5, 6],
+    expectedMinutes: 30,
+    phi: 0.18,
+    quotes: [{line: 5.5, overOdds: 1.85, underOdds: 1.85, provider: 'stake'}],
+  });
+  assert.equal(ladder.qualifyingCount, 0);
+  assert.equal(ladder.bestCandidate, null);
+});
+
+test('ranks strong stress-tested alternate line as bestCandidate over fragile lines', () => {
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Strong Over',
+    market: 'assists',
+    projection: 8.2,
+    history: [8, 9, 7, 8, 9, 8, 9, 8, 7, 9, 8, 8],
+    expectedMinutes: 36,
+    phi: 0.02,
+    quotes: [
+      {line: 5.5, overOdds: 1.38, underOdds: 3.10, provider: 'stake', product: 'standalone'},
+      {line: 7.5, overOdds: 1.95, underOdds: 1.85, provider: 'stake', product: 'standalone', isPrimary: true},
+    ],
+  });
+  assert.ok(ladder.bestCandidate);
+  assert.equal(ladder.bestCandidate.line, 5.5);
+  assert.equal(ladder.bestCandidate.side, 'over');
+  assert.equal(ladder.bestCandidate.decision, 'CONSIDER');
+  assert.ok(ladder.bestCandidate.robustness.stressTest.survived >= 3);
+});
+
+test('rejects negative projections', () => {
+  assert.throws(() => evaluateAlternateLineLadder({market: 'assists', projection: -1, quotes: []}), /non-negative/);
+});
