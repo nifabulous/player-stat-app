@@ -28,16 +28,16 @@ function validateQuote(quote, {asOf = null, scheduledAt = null, maxAgeHours = DE
       reasons.push('invalid-captured-at');
     } else {
       const refMs = asOf ? Date.parse(asOf) : Date.now();
-      if (Number.isFinite(refMs)) {
-        if (capMs > refMs) reasons.push('future-quote');
-        const ageHours = (refMs - capMs) / (60 * 60 * 1000);
-        if (ageHours > maxAgeHours) reasons.push('expired-quote');
-      }
+      if (capMs > refMs) reasons.push('future-quote');
+      const ageHours = (refMs - capMs) / (60 * 60 * 1000);
+      if (ageHours > maxAgeHours) reasons.push('expired-quote');
       if (scheduledAt) {
         const kickMs = Date.parse(scheduledAt);
-        if (Number.isFinite(kickMs) && capMs >= kickMs) reasons.push('post-kickoff-quote');
+        if (capMs >= kickMs) reasons.push('post-kickoff-quote');
       }
     }
+  } else if (asOf || scheduledAt) {
+    reasons.push('missing-captured-at');
   }
   return reasons;
 }
@@ -193,6 +193,12 @@ function evaluateAlternateLineLadder({
   const proj = finite(projection);
   if (proj === null || proj < 0) {
     throw new Error('projection must be a non-negative finite number');
+  }
+  if (asOf !== null && !Number.isFinite(Date.parse(asOf))) {
+    throw new Error('asOf must be a valid timestamp');
+  }
+  if (scheduledAt !== null && !Number.isFinite(Date.parse(scheduledAt))) {
+    throw new Error('scheduledAt must be a valid timestamp');
   }
   const evaluated = [];
   const rejectedQuotes = [];

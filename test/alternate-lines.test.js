@@ -115,9 +115,13 @@ test('rejects suspended, stale, unobserved, expired, and post-kickoff quotes', (
       {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', estimated: true},
       {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2025-01-15T12:00:00.000Z'},
       {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2026-12-22T01:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake'},
     ],
   });
   assert.equal(ladder.totalLinesEvaluated, 0);
   assert.equal(ladder.bestCandidate, null);
-  assert.equal(ladder.rejectedQuoteCount, 5);
+  assert.equal(ladder.rejectedQuoteCount, 6);
+  assert.throws(() => evaluateAlternateLineLadder({
+    market: 'assists', projection: 5, asOf: 'not-a-date', quotes: [],
+  }), /valid timestamp/);
 });
