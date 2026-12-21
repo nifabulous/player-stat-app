@@ -107,3 +107,20 @@ test('fails stress test when stressed probability drops below break-even even if
   assert.equal(minuteScenario.clearsBreakEven, false);
   assert.equal(minuteScenario.pass, false);
 });
+
+test('excludes push mass from stressed Under win probability on integer lines', () => {
+  const res = evaluatePredictionRobustness({
+    side: 'under',
+    line: 6,
+    projection: 5.0,
+    history: [4, 5, 6, 5, 4, 5, 6, 5, 4, 5],
+    expectedMinutes: 30,
+    odds: 1.90,
+    modelProbability: 0.55,
+    marketProbability: 0.50,
+    phi: 0.12,
+  });
+  const normal = res.stressTest.scenarios.find(s => s.key === 'normal');
+  assert.ok(normal.pushProbability > 0, 'integer line should expose positive pushProbability');
+  assert.ok(normal.stressedProbability < 1 - normal.pushProbability);
+});

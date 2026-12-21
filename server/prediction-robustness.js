@@ -128,15 +128,24 @@ function runStressTests({projection, line, side, expectedMinutes = null, odds = 
   ].map(scenario => {
     const stressed = Math.max(0, proj * scenario.factor);
     const clearsLine = side === 'over' ? stressed > target : stressed < target;
-    const pOver = negativeBinomialProbabilityAtLeast(stressed, threshold, phi);
-    const stressedProb = side === 'over' ? pOver : (1 - pOver);
-    const clearsBreakEven = breakEven === null ? true : (stressedProb > breakEven);
+    const isInteger = Number.isInteger(target);
+    const overThreshold = Math.floor(target) + 1;
+    const pOver = negativeBinomialProbabilityAtLeast(stressed, overThreshold, phi);
+    const pPush = isInteger
+      ? Math.max(0, negativeBinomialProbabilityAtLeast(stressed, target, phi) - pOver)
+      : 0;
+    const pUnder = Math.max(0, 1 - pOver - pPush);
+    const stressedProb = side === 'over' ? pOver : pUnder;
+    const nonPushMass = Math.max(0, 1 - pPush);
+    const conditionalWinProb = nonPushMass > 0 ? stressedProb / nonPushMass : 0;
+    const clearsBreakEven = breakEven === null ? true : (conditionalWinProb > breakEven);
     const pass = clearsLine && clearsBreakEven;
     return {
       key: scenario.key,
       label: scenario.label,
       projection: round(stressed, 2),
       stressedProbability: round(stressedProb, 4),
+      pushProbability: round(pPush, 4),
       clearsLine,
       clearsBreakEven,
       pass,
