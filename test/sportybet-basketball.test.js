@@ -165,3 +165,28 @@ test('normalizes SportyBet NBA player total props and milestone alternate ladder
     ['Zach LaVine', 3, 2.5, 'over', 2.05],
   ]);
 });
+
+test('excludes unverified full-game team_points market IDs like 900968 and 900969', () => {
+  const quotes = normalizeSportyBetBasketballMarketQuotes({
+    eventId: 'sr:match:nba-2',
+    homeTeamName: 'Orlando Magic',
+    awayTeamName: 'Sacramento Kings',
+    markets: [
+      {id: '227', name: 'Home O/U (incl. overtime)', desc: 'Orlando Magic Over/Under (incl. overtime) 114.5', specifier: 'total=114.5', outcomes: [
+        {id: '12', desc: 'Over 114.5', odds: '1.90'},
+        {id: '13', desc: 'Under 114.5', odds: '1.92'},
+      ]},
+      {id: '900969', name: 'Team total special', desc: 'Sacramento Kings Over/Under 11.5', specifier: 'total=11.5', outcomes: [
+        {id: '12', desc: 'Over 11.5', odds: '1.75'},
+        {id: '13', desc: 'Under 11.5', odds: '1.93'},
+      ]},
+      {id: '900968', name: 'Team total special', desc: 'Orlando Magic Over/Under 13.5', specifier: 'total=13.5', outcomes: [
+        {id: '12', desc: 'Over 13.5', odds: '1.82'},
+        {id: '13', desc: 'Under 13.5', odds: '1.85'},
+      ]},
+    ],
+  });
+  assert.equal(quotes.length, 2, 'only verified team total ID 227 should remain');
+  assert.equal(quotes[0].sourceMarketId, '227');
+  assert.equal(quotes[0].market, 'team_points');
+});

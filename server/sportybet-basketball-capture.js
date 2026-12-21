@@ -63,7 +63,8 @@ function canonicalGames(db, {competition = null, season, gameIds = null} = {}) {
     args.push(...gameIds);
   }
   return db.prepare(`SELECT g.id AS gameId, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId,
-      g.away_team_id AS awayTeamId, home.name AS homeTeamName, away.name AS awayTeamName, g.league
+      g.away_team_id AS awayTeamId, home.name AS homeTeamName, away.name AS awayTeamName, g.league,
+      g.selected_source AS selectedSource
     FROM games g JOIN canonical_teams home ON home.id = g.home_team_id
     JOIN canonical_teams away ON away.id = g.away_team_id
     WHERE ${clauses.join(' AND ')} ORDER BY g.scheduled_at ASC, g.id ASC`).all(...args);
@@ -78,7 +79,18 @@ function matchEventToGame(event, games) {
   const candidates = games.filter(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
     && teamNamesMatch(game.homeTeamName, home)
     && teamNamesMatch(game.awayTeamName, away));
-  return candidates.length === 1 ? candidates[0] : null;
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) {
+    const first = candidates[0];
+    const sameFixture = candidates.every(c => c.homeTeamId === first.homeTeamId
+      && c.awayTeamId === first.awayTeamId
+      && c.scheduledAt === first.scheduledAt);
+    if (sameFixture) {
+      const espn = candidates.filter(c => c.selectedSource === 'espn-schedule');
+      if (espn.length === 1) return espn[0];
+    }
+  }
+  return null;
 }
 
 function normalizeNameKey(name) {
