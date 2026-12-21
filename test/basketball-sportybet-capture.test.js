@@ -278,3 +278,32 @@ test('captures SportyBet player total props and milestone alternate ladders for 
   ]);
   db.close();
 });
+
+test('prefers the canonical espn-schedule row when duplicate identical fixtures exist', () => {
+  const games = [
+    {
+      gameId: 'sporty-dup',
+      homeTeamId: 't-cha',
+      awayTeamId: 't-phi',
+      scheduledAt: '2026-12-22T00:00:00.000Z',
+      homeTeamName: 'Charlotte Hornets',
+      awayTeamName: 'Philadelphia 76ers',
+      selectedSource: 'sportybet',
+    },
+    {
+      gameId: 'espn-canonical',
+      homeTeamId: 't-cha',
+      awayTeamId: 't-phi',
+      scheduledAt: '2026-12-22T00:00:00.000Z',
+      homeTeamName: 'Charlotte Hornets',
+      awayTeamName: 'Philadelphia 76ers',
+      selectedSource: 'espn-schedule',
+    },
+  ];
+  const matched = matchEventToGame({
+    estimateStartTime: Date.parse('2026-12-22T00:00:00.000Z'),
+    homeTeamName: 'Charlotte Hornets',
+    awayTeamName: 'Philadelphia 76ers',
+  }, games);
+  assert.equal(matched?.gameId, 'espn-canonical');
+});

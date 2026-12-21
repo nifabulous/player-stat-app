@@ -5,6 +5,7 @@ const common = require('./sportybet-common');
 const SPORT_ID = 'sr:sport:2';
 const DEFAULT_MARKET_IDS = Object.freeze(['1', '18', '219']);
 const VERIFIED_FULL_GAME_TOTAL_IDS = new Set(['18', '225']);
+const VERIFIED_TEAM_TOTAL_IDS = new Set(['18', '227', '228']);
 const PLAYER_TOTAL_MARKET_IDS = Object.freeze({
   921: 'points',
   922: 'assists',
@@ -208,9 +209,12 @@ function normalizeSportyBetBasketballMarketQuotes(event) {
     const overtime = includesOvertime(market, period);
     const side = teamSide(market, event);
     // Reject unverified full-game total market IDs and special/sub-period
-    // totals so they can never pollute `points` (full-game total).
+    // totals so they can never pollute `points` or `team_points`.
     if (!side && period === 'ft' && !VERIFIED_FULL_GAME_TOTAL_IDS.has(marketId)) {
       if (EXCLUDED_GAME_TOTAL_TEXT.test(text) || marketId !== '') continue;
+    }
+    if (side && period === 'ft' && !VERIFIED_TEAM_TOTAL_IDS.has(marketId)) {
+      if (marketId !== '') continue;
     }
     const entityType = side ? 'team' : 'match';
     const entityKey = side || '';
@@ -271,6 +275,7 @@ module.exports = {
   PLAYER_MILESTONE_MARKET_IDS,
   PLAYER_TOTAL_MARKET_IDS,
   VERIFIED_FULL_GAME_TOTAL_IDS,
+  VERIFIED_TEAM_TOTAL_IDS,
   SPORT_ID,
   fetchSportyBetBasketballEventMarkets,
   fetchSportyBetBasketballEvents,
