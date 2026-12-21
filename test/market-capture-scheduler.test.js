@@ -141,3 +141,17 @@ test('runs direct basketball results once per results interval', async () => {
   assert.equal(calls[0].now, '2026-12-04T00:00:00.000Z');
   scheduler.stop();
 });
+
+test('runs results-only mode even when the base market cycle fails', async () => {
+  let resultsCalls = 0;
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_BASKETBALL_RESULTS_DIRECT: 'true'},
+    runCycle: async () => { throw new Error('Stake is not configured'); },
+    runBasketballResultsCycle: async () => { resultsCalls += 1; return {status: 'succeeded', results: []}; },
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  const result = await scheduler.start();
+  assert.equal(resultsCalls, 1);
+  assert.equal(result.basketballResults.status, 'succeeded');
+  scheduler.stop();
+});

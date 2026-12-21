@@ -10,15 +10,19 @@ function positiveInteger(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-function credentialsConfigured(env = process.env) {
+function marketCaptureCredentialsConfigured(env = process.env) {
   const stake = String(env.PSL_STAKE_API_TOKEN || '').trim() || String(env.PSL_STAKE_API_KEY || '').trim();
   const sportyBet = String(env.PSL_SPORTYBET_CAPTURE_FILE || '').trim() || String(env.PSL_SPORTYBET_CAPTURE_DIR || '').trim();
   const sportyBetDirect = String(env.PSL_SPORTYBET_DIRECT || '').toLowerCase() === 'true'
     || (String(env.PSL_FOOTBALL_ODDS_PROVIDER || '').toLowerCase() === 'sportybet'
       && String(env.PSL_SPORTYBET_DIRECT || 'true').toLowerCase() !== 'false');
   const sportyBetBasketball = String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true';
+  return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball);
+}
+
+function credentialsConfigured(env = process.env) {
   const basketballResults = String(env.PSL_BASKETBALL_RESULTS_DIRECT || '').toLowerCase() === 'true';
-  return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball || basketballResults);
+  return marketCaptureCredentialsConfigured(env) || basketballResults;
 }
 
 function createMarketCaptureScheduler({
@@ -49,13 +53,24 @@ function createMarketCaptureScheduler({
     }
     running = true;
     try {
-      const result = await runCycle({
-        db,
-        env,
-        season: env.PSL_BASKETBALL_SEASON || '2026/27',
-        now: typeof now === 'function' ? now() : now,
-        toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
-      });
+      const marketCaptureEnabled = marketCaptureCredentialsConfigured(env);
+      let result;
+      if (marketCaptureEnabled) {
+        try {
+          result = await runCycle({
+            db,
+            env,
+            season: env.PSL_BASKETBALL_SEASON || '2026/27',
+            now: typeof now === 'function' ? now() : now,
+            toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
+          });
+        } catch (error) {
+          result = {status: 'failed', error: error.message};
+          logger.warn?.(`Stake market capture failed: ${error.message}`);
+        }
+      } else {
+        result = {status: 'disabled', reason: 'market-capture-credentials-missing'};
+      }
       let sportyBetBasketball = null;
       if (typeof runSportyBetBasketballCycle === 'function'
         && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true') {
@@ -83,13 +98,15 @@ function createMarketCaptureScheduler({
           logger.warn?.(`Basketball results refresh failed: ${error.message}`);
         }
       }
-      const football = typeof runFootballCycle === 'function' ? await runFootballCycle({
+      const football = marketCaptureEnabled && typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
       const warning = [sportyBetBasketball, basketballResults, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const combinedStatus = warning ? 'completed-with-warnings'
+        : (result.status === 'disabled' && basketballResults ? 'succeeded' : result.status);
       const combined = (sportyBetBasketball || basketballResults || football)
-        ? {...result, status: warning ? 'completed-with-warnings' : result.status, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
+        ? {...result, status: combinedStatus, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
         : result;
       if (result.playerPrices?.missing.length) {
         const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
@@ -126,4 +143,4 @@ function createMarketCaptureScheduler({
   };
 }
 
-module.exports = {DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler};
+module.exports = {DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler, marketCaptureCredentialsConfigured};
