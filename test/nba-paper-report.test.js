@@ -33,9 +33,15 @@ test('paper report locks the first eligible pick and separates missing, void and
   add('f', null);
   add('g', {points: 5}, {stale: true});
   add('h', {points: 5}, {generated: late});
+  add('i', {points: 5}, {capturedAt: late});
+  add('j', {points: 5}, {capturedAt: null});
   const report = paperReport(db, '2026/27');
   assert.equal(report.repeated, 1);
-  assert.equal(report.rejected, 3);
+  assert.equal(report.rejected, 5);
+  assert.deepEqual(report.entries.map(entry => entry.playerId), ['a', 'b', 'c', 'd', 'e', 'f'], 'a late or missing price time never becomes an entry');
+  // Players g, i and j. Player a is priced by a later forecast, and player h's forecast came after tip-off.
+  assert.deepEqual(report.unpricedPicks.map(pick => [pick.line, pick.result]), [[10, 'win'], [10, 'win'], [10, 'win']],
+    'valid pregame picks without a usable saved price are listed with their outcome');
   assert.deepEqual(report.byMarket.points, {win: 1, loss: 1, void: 1, pending: 1, missing: 1, push: 1,
     units: 3, profit: 0, roi: 0, hitRate: 0.5, brier: 0.26});
   const labels = report.analysis.strategies.map(s => s.label);

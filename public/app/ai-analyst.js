@@ -5,7 +5,7 @@ const ANALYST_PROMPTS = [
   'What are the top strategy opportunities and risks?',
   'Why did recent selections miss post-game?',
   'What injuries and readiness issues are open?',
-  'What are the best Winning Path edges right now?',
+  'Are there any approved bets right now?',
 ];
 
 function renderAnalystSection(){
@@ -29,7 +29,7 @@ function renderAnalystSection(){
         const lines = String(m.text || '').split('\n').map(line => `<p>${esc(line)}</p>`).join('');
         return `<div class="card gap"><div class="cardhead"><strong>Analyst</strong><span class="dataset-meta">${esc(m.intent || 'overview')}</span></div>${lines}${cites}</div>`;
       }).join('')
-    : '<div class="empty">Ask a question about agent decisions, post-game misses, strategy opportunities, injuries, or Winning Path edges.</div>';
+    : '<div class="empty">Ask a question about agent decisions, post-game misses, strategy opportunities, injuries, or approved bets.</div>';
 
   const statusNote = req.loading ? '<p class="note">Querying local research &amp; ledger data…</p>'
     : req.error ? `<p class="note">Analyst request failed: ${esc(req.error)}</p>` : '';
