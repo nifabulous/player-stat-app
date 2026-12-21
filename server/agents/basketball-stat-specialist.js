@@ -61,7 +61,7 @@ function loadHistoricalRows(db, {season, asOf}) {
   return db.prepare(`
     SELECT g.id AS gameId, g.scheduled_at AS scheduledAt, g.home_team_id AS homeTeamId,
            g.away_team_id AS awayTeamId, pgl.player_id AS playerId, pgl.team_id AS teamId,
-           pgl.minutes, pgl.started, pgl.counts_json AS countsJson
+           pgl.minutes, pgl.points, pgl.started, pgl.counts_json AS countsJson
     FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
@@ -102,7 +102,7 @@ function buildContext(db, spec, {season, asOf, horizonHours, gameId}) {
     cov.playedRows += 1;
 
     const counts = parseCounts(row.countsJson);
-    const value = extractStatValue(counts, spec);
+    const value = extractStatValue(counts, spec, row);
     if (!playerHistory.has(row.playerId)) playerHistory.set(row.playerId, []);
     if (!playerMissing.has(row.playerId)) playerMissing.set(row.playerId, 0);
     if (value === null) {
@@ -240,7 +240,13 @@ function runBasketballStatSpecialist(db, {
           {teamId: game.homeTeamId, teamName: game.homeTeamName, opponentTeamId: game.awayTeamId, opponentName: game.awayTeamName},
           {teamId: game.awayTeamId, teamName: game.awayTeamName, opponentTeamId: game.homeTeamId, opponentName: game.homeTeamName},
         ]) {
-          const roster = ctx.rosterByTeam.get(side.teamId) || [];
+          const rawRoster = ctx.rosterByTeam.get(side.teamId) || [];
+          const seenRosterIds = new Set();
+          const roster = rawRoster.filter(entry => {
+            if (!entry?.playerId || seenRosterIds.has(entry.playerId)) return false;
+            seenRosterIds.add(entry.playerId);
+            return true;
+          });
           const opponentFactor = ctx.opponentFactorFor(side.opponentTeamId);
           const teamItems = roster.map(rosterEntry => {
             const playerId = rosterEntry.playerId;
@@ -315,8 +321,17 @@ function runBasketballStatSpecialist(db, {
         }
       }
 
-      const excluded = projections.filter(p => p.reasonCodes.includes('INJURY_OUT'));
-      const active = projections.filter(p => !p.reasonCodes.includes('INJURY_OUT'));
+      const seenProjectionKeys = new Set();
+      const dedupedProjections = [];
+      for (const item of projections) {
+        const key = `${item.gameId}:${item.teamId}:${item.playerId}`;
+        if (seenProjectionKeys.has(key)) continue;
+        seenProjectionKeys.add(key);
+        dedupedProjections.push(item);
+      }
+
+      const excluded = dedupedProjections.filter(p => p.reasonCodes.includes('INJURY_OUT'));
+      const active = dedupedProjections.filter(p => !p.reasonCodes.includes('INJURY_OUT'));
       const shortlist = active
         .filter(p => p.expectedMinutes >= 15 && p.games >= spec.lowSampleThreshold
           && (p.probabilities?.[shortlistKey] ?? 0) >= spec.shortlistMinProb)
@@ -373,13 +388,13 @@ function runBasketballStatSpecialist(db, {
           completeTeamGames: ctx.completeTeamGames,
           leagueRatePerMinute: round(ctx.leagueRate, 5),
         },
-        analyzed: projections.length,
+        analyzed: dedupedProjections.length,
         shortlistThreshold: spec.shortlistThreshold,
         shortlistMinProb: spec.shortlistMinProb,
         shortlist,
         excluded,
         teamReconciliations,
-        projections,
+        projections: dedupedProjections,
       };
     },
   });
