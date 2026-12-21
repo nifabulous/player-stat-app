@@ -289,7 +289,7 @@ function analyzeTicket(db, {
         c => Math.abs(c.odds - leg.odds) <= 1e-4
           && Math.abs(c.modelProbability - leg.modelProbability) <= 1e-4
           && Math.abs(c.edge - leg.edge) <= 1e-4
-          && Math.abs(c.expectedValue - leg.expectedValue) <= 1e-4,
+          && Math.abs(c.expectedValue - (leg.suppliedExpectedValue ?? leg.expectedValue)) <= 1e-4,
       );
       if (!provenanceVerified) {
         warnings.push('UNVERIFIED_LEG_PROVENANCE');
