@@ -37,6 +37,7 @@ const {DEFAULT_TIME_ZONE} = require('./prediction-schedule');
 const {createMarketCaptureScheduler} = require('./market-capture-scheduler');
 const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle');
 const {runSportyBetBasketballCaptureCycle} = require('./sportybet-basketball-capture');
+const {runBasketballResultsRefresh} = require('./refresh-basketball-results');
 const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
@@ -633,6 +634,7 @@ if (require.main === module) {
   const server = createServer({db, env}), marketCaptureScheduler = createMarketCaptureScheduler({
     db, env, runFootballCycle: runFootballMarketCaptureCycle,
     runSportyBetBasketballCycle: runSportyBetBasketballCaptureCycle,
+    runBasketballResultsCycle: runBasketballResultsRefresh,
   });
   const shutdown = () => { marketCaptureScheduler.stop(); server.close(() => db.close()); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);

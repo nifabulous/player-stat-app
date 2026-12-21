@@ -11,6 +11,7 @@ test('recognizes configured Stake credentials without exposing their values', ()
   assert.equal(credentialsConfigured({PSL_STAKE_API_KEY: 'key'}), true);
   assert.equal(credentialsConfigured({PSL_SPORTYBET_CAPTURE_FILE: '/tmp/sportybet.json'}), true);
   assert.equal(credentialsConfigured({PSL_SPORTYBET_DIRECT: 'true'}), true);
+  assert.equal(credentialsConfigured({PSL_BASKETBALL_RESULTS_DIRECT: 'true'}), true);
 });
 
 test('runs a capture immediately and on the configured interval', async () => {
@@ -122,5 +123,35 @@ test('isolates a failed direct SportyBet basketball cycle from football capture'
   assert.deepEqual(calls, ['football']);
   assert.equal(result.sportyBetBasketball.status, 'failed');
   assert.equal(result.football.status, 'succeeded');
+  scheduler.stop();
+});
+
+test('runs direct basketball results once per results interval', async () => {
+  const calls = [];
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_BASKETBALL_RESULTS_DIRECT: 'true', PSL_BASKETBALL_RESULTS_INTERVAL_MS: '3600000'},
+    runCycle: async () => ({status: 'succeeded'}),
+    runBasketballResultsCycle: async options => { calls.push(options); return {status: 'succeeded', results: []}; },
+    now: () => '2026-12-04T00:00:00.000Z',
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  await scheduler.start();
+  await scheduler.tick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].now, '2026-12-04T00:00:00.000Z');
+  scheduler.stop();
+});
+
+test('runs results-only mode even when the base market cycle fails', async () => {
+  let resultsCalls = 0;
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_BASKETBALL_RESULTS_DIRECT: 'true'},
+    runCycle: async () => { throw new Error('Stake is not configured'); },
+    runBasketballResultsCycle: async () => { resultsCalls += 1; return {status: 'succeeded', results: []}; },
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  const result = await scheduler.start();
+  assert.equal(resultsCalls, 1);
+  assert.equal(result.basketballResults.status, 'succeeded');
   scheduler.stop();
 });
