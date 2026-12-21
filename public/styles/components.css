@@ -575,6 +575,8 @@ td.na,.na{color:var(--text-2);opacity:.65;font-weight:400}
 .form-opp{display:flex;align-items:center;gap:10px;min-width:0}
 .form-opp b{display:block;font-weight:700;white-space:nowrap}
 .form-opp small{display:block;margin-top:2px;color:var(--text-2);font-size:12px}
+#edgeWorkbench td small{display:block;margin-top:2px;color:var(--text-2);font-size:12px;white-space:normal}
+#edgeWorkbench td.l{min-width:128px;white-space:normal}
 .form-table td.form-dnp{color:var(--text-2);text-align:left}
 @media (max-width:640px){
   .form-table thead{display:none}

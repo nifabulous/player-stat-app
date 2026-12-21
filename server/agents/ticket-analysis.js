@@ -132,6 +132,8 @@ function candidateLegsFromEdges(db, {season, asOf, minEdge}) {
   const edges = Array.isArray(result) ? result : (result?.edges || []);
   return edges.map(edge => ({
     id: edge.id,
+    sport: edge.sport,
+    marketProbability: edge.marketProbability,
     gameId: edge.gameId,
     playerId: edge.playerId,
     playerName: edge.playerName,
@@ -162,6 +164,7 @@ function analyzeTicket(db, {
   maxPerPlayer = 1,
   now = new Date().toISOString(),
   iterations = 5000,
+  evaluatePick,
 } = {}) {
   if (sport !== 'basketball') throw new Error('ticket analysis agent currently supports basketball only');
   const parsedNow = new Date(now);
@@ -249,7 +252,7 @@ function analyzeTicket(db, {
     };
   }
 
-  const plan = buildTicketPlan(verifiableLegs, {
+  const plan = buildTicketPlan(verifiableLegs.map(leg => ({...leg, sport})), {
     db,
     season,
     before: asOf,
@@ -258,6 +261,7 @@ function analyzeTicket(db, {
     maxPerPlayer,
     minEdge: safeMinEdge,
     iterations,
+    evaluatePick,
   });
 
   const isCallerSupplied = legs !== null && legs !== undefined;

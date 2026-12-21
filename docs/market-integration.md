@@ -48,7 +48,8 @@ moneylines, spreads, totals, team totals, and player props without coupling the 
 For multi-leg research, `POST /api/ticket-plan` with `{"legs":[...]}` applies a minimum 55% model probability, 3 percentage-point
 edge, non-negative expected value, fresh pricing, and one-leg-per-player default. It returns singles first, distinct-game
 two- and three-leg combinations, same-game groups, rejected-leg reasons, and a flat-stake research risk summary. It does
-not place bets.
+not place bets. A leg must also pass the [market check](pick-market-check.md), so the plan is empty until a market is
+proven.
 
 `POST /api/ticket-export` accepts the eligible legs plus provider metadata and returns a read-only SportyBet checklist.
 Each eligible row carries the provider event ID, a direct event URL, fixture, exact market and selection labels, line,

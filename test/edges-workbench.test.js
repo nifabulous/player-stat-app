@@ -7,7 +7,9 @@ const {openDb} = require('../server/db');
 const {MIGRATIONS, applyMigrations} = require('../server/migrations');
 const {quarterKellyFraction, listUnifiedEdges, analyzeSlipXRay} = require('../server/edges-workbench');
 const {handleEdgesRequest} = require('../server/edges-route');
+const {judgePick} = require('../server/pick-gate');
 const {buildTicketExport} = require('../server/ticket-export');
+const {approveAll} = require('./fixtures/approve-all');
 
 function unifiedEdgesFixture(db) {
   db.exec(`
@@ -87,7 +89,74 @@ test('merges NBA props, football match edges, and football player props with CLV
   const nba = report.edges.find(e => e.category === 'nba_player_prop');
   assert.equal(nba.openingOdds, 2.05);
   assert.equal(nba.clvPriceDelta, 0.1);
-  assert.ok(nba.quarterKelly.fraction > 0);
+  assert.equal(nba.quarterKelly.fraction, 0, 'an unproven market gets no stake');
+  assert.deepEqual(report.edges.map(e => [e.decision, e.decisionReason]), Array(3).fill(['no-bet', 'market-not-proven']));
+  assert.equal(report.counts.approved, 0);
+  assert.deepEqual(report.provenMarkets, []);
+
+  const approveFootball = pick => pick.market === 'result' ? approveAll(pick) : judgePick(pick);
+  const mixed = listUnifiedEdges(db, {sport: 'all', season: '2026/27', minEdge: 0.02, limit: 1, cutoffAt: '2026-12-08T13:00:00.000Z', evaluatePick: approveFootball});
+  assert.equal(mixed.counts.approved, 1);
+  assert.equal(mixed.edges[0].category, 'football_match', 'an approved pick outranks a larger unproven model gap');
+  assert.ok(mixed.edges[0].quarterKelly.fraction > 0);
+  db.close();
+});
+
+test('a pick on an alternate line uses that line for its fair price, not the main line', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.prepare('UPDATE player_predictions SET feature_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+    recommendedMarkets: [{market: 'points', side: 'over', line: 24.5, odds: 1.5, modelProbability: 0.75, edge: 0.1, expectedValue: 0.125}],
+    markets: {points: {provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', line: 26.5, over: {odds: 1.9}, under: {odds: 1.9},
+      alternatives: [{line: 24.5, provider: 'stake', capturedAt: '2026-12-08T11:30:00.000Z', over: {odds: 1.5}, under: {odds: 2.5}}]}},
+  }), 'pp-1');
+  const [edge] = listUnifiedEdges(db, {sport: 'basketball', season: '2026/27', cutoffAt: '2026-12-08T13:00:00.000Z'}).edges;
+  assert.equal(edge.marketProbability, 0.625);
+  assert.equal(edge.betProbability, 0.625);
+  db.close();
+});
+
+test('a price older than the freshness limit is marked stale and never approved', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec("UPDATE player_predictions SET feature_snapshot_json = replace(feature_snapshot_json, '2026-12-08T11:30', '2026-12-06T11:30')");
+  db.exec("UPDATE football_predictions SET forecast_json = replace(forecast_json, '2026-12-08T11:00', '2026-12-06T11:00')");
+  const {edges} = listUnifiedEdges(db, {sport: 'all', season: '2026/27', cutoffAt: '2026-12-08T13:00:00.000Z'});
+  for (const category of ['nba_player_prop', 'football_match']) {
+    const edge = edges.find(item => item.category === category);
+    assert.deepEqual([edge.stale, edge.decisionReason], [true, 'stale-market']);
+  }
+  db.close();
+});
+
+test('listed football predictions carry the competition type that the market check needs', () => {
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  const {predictions} = require('../server/football-predictions').listFootballPredictions(db);
+  assert.ok(predictions.length);
+  assert.deepEqual([...new Set(predictions.map(item => item.competitionKind))], ['league']);
+  db.close();
+});
+
+test('a submitted pick is approved only when it matches a saved candidate at the same price', () => {
+  const {judgePick} = require('../server/pick-gate');
+  const {submittedPickJudge} = require('../server/submitted-picks');
+  const db = openDb(':memory:');
+  unifiedEdgesFixture(db);
+  db.exec(`UPDATE player_predictions SET feature_snapshot_json = json_set(feature_snapshot_json, '$.markets.points.over', json('{"odds":1.95}'), '$.markets.points.under', json('{"odds":1.88}'))`);
+  const now = '2026-12-08T13:00:00.000Z';
+  const saved = listUnifiedEdges(db, {sport: 'basketball', cutoffAt: now}).edges[0];
+  const evaluatePick = pick => judgePick(pick, {provenMarkets: {[`basketball:${saved.market}`]: {modelWeight: 1}}});
+  const judge = submittedPickJudge(db, {evaluatePick, cutoffAt: now});
+  assert.equal(judge(saved).approved, true);
+  assert.equal(judge({...saved, marketProbability: 0.9}).betProbability, judge(saved).betProbability, 'the saved probability wins');
+  for (const forged of [{odds: saved.odds + 1}, {line: saved.line + 1}, {gameId: 'other'}, {playerId: 'other'}]) {
+    assert.equal(judge({...saved, ...forged}).reason, 'price-not-verified');
+  }
+  assert.equal(submittedPickJudge(null, {evaluatePick})(saved).reason, 'price-not-verified');
+  const earlier = submittedPickJudge(db, {evaluatePick, cutoffAt: '2026-12-08T11:45:00.000Z'});
+  assert.equal(earlier(saved).reason, 'price-not-verified', 'a forecast saved after the request cutoff cannot verify a pick');
+  assert.throws(() => submittedPickJudge(db, {cutoffAt: 'soon'}), /ISO timestamp/);
   db.close();
 });
 
@@ -141,6 +210,7 @@ test('Slip X-Ray audits multi-leg warnings and builds a trimmed 2-3 leg +EV slip
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
   const xray = analyzeSlipXRay(db, {
+    evaluatePick: approveAll,
     quotedOdds: 9.25,
     bankroll: 200,
     maxKeep: 3,
@@ -197,7 +267,9 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
   });
   assert.equal(xrayReply.status, 200);
   assert.equal(xrayReply.payload.fullSlip.combinedOdds, 2.71);
-  assert.equal(xrayReply.payload.trimmedBestSlip.legs.length, 2);
+  assert.equal(xrayReply.payload.approvedCount, 0);
+  assert.equal(xrayReply.payload.trimmedBestSlip.legs.length, 0);
+  assert.equal(xrayReply.payload.fullSlip.recommendedStake, null);
 
   const customAllowed = buildTicketExport([{
     id: 'mu-1', provider: 'sportybet', eventId: 'evt-mu', homeTeam: 'Manchester United', awayTeam: 'Arsenal',
@@ -300,18 +372,42 @@ test('migration 024 leaves legacy finished matches without synthetic result_obse
 
 test('Slip pricing uses only the exact quote, never the product of odds', () => {
   const legs = ['a','b'].map(gameId => ({gameId, odds: 2, modelProbability: 0.6}));
-  const unpriced = analyzeSlipXRay(null, {legs});
+  const unpriced = analyzeSlipXRay(null, {evaluatePick: approveAll, legs});
   for (const slip of [unpriced.fullSlip, unpriced.trimmedBestSlip]) {
     assert.equal(slip.jointProbability, 0.36);
     for (const key of ['combinedOdds','expectedValue','quarterKelly','recommendedStake']) assert.equal(slip[key], null);
   }
-  const quoted = analyzeSlipXRay(null, {legs, quotedOdds: 2.5});
+  const quoted = analyzeSlipXRay(null, {evaluatePick: approveAll, legs, quotedOdds: 2.5});
   assert.equal(quoted.fullSlip.expectedValue, -0.1);
   assert.equal(quoted.trimmedBestSlip.combinedOdds, 2.5);
   assert.equal(quoted.fullSlip.recommendedStake, 0);
-  assert.equal(analyzeSlipXRay(null, {legs, maxKeep: 1, quotedOdds: 2.5}).trimmedBestSlip.combinedOdds, 2);
-  assert.equal(analyzeSlipXRay(null, {legs: [legs[0]], quotedOdds: 4}).fullSlip.combinedOdds, 2);
-  for (const quotedOdds of [1, 0, Infinity, '2.5']) assert.throws(() => analyzeSlipXRay(null, {legs, quotedOdds}), /quotedOdds/);
+  assert.equal(analyzeSlipXRay(null, {evaluatePick: approveAll, legs, maxKeep: 1, quotedOdds: 2.5}).trimmedBestSlip.combinedOdds, 2);
+  assert.equal(analyzeSlipXRay(null, {evaluatePick: approveAll, legs: [legs[0]], quotedOdds: 4}).fullSlip.combinedOdds, 2);
+  for (const quotedOdds of [1, 0, Infinity, '2.5']) assert.throws(() => analyzeSlipXRay(null, {evaluatePick: approveAll, legs, quotedOdds}), /quotedOdds/);
+});
+
+test('a same-game slip gets no expected value or stake from an assumed correlation', () => {
+  const legs = ['a', 'b'].map(id => ({id, gameId: 'g', sport: 'football', market: `m-${id}`, side: 'over', odds: 2, modelProbability: 0.6}));
+  const slip = analyzeSlipXRay(null, {legs, quotedOdds: 4, evaluatePick: approveAll}).fullSlip;
+  assert.equal(slip.correlationAssumed, true);
+  assert.equal(slip.expectedValue, null);
+  assert.equal(slip.recommendedStake, null);
+});
+
+test('a slip is priced from the bookmaker probability and gets no stake while any leg is unproven', () => {
+  const legs = ['a', 'b'].map(gameId => ({gameId, sport: 'basketball', market: 'points', odds: 1.9, modelProbability: 0.7, marketProbability: 0.48}));
+  const slip = analyzeSlipXRay(null, {legs, quotedOdds: 3.61});
+  assert.equal(slip.fullSlip.jointProbability, 0.2304, 'two model probabilities of 70% would have claimed 49%');
+  assert.ok(slip.fullSlip.expectedValue < 0);
+  assert.equal(slip.fullSlip.recommendedStake, null);
+  assert.deepEqual(slip.legs[0].warnings, ['market-not-proven', 'negative-ev']);
+  const oneSided = analyzeSlipXRay(null, {legs: [{...legs[0], marketProbability: null}]});
+  assert.equal(oneSided.fullSlip.expectedValue, null, 'no fair price means no return estimate');
+  assert.equal(oneSided.legs[0].slipProbability, 1 / 1.9, 'without the other side, use the quoted price and never the raw model');
+  const oneApproved = analyzeSlipXRay(null, {legs: [legs[0], {...legs[1], market: 'threes'}], quotedOdds: 3.61,
+    evaluatePick: leg => leg.market === 'threes' ? approveAll(leg) : judgePick(leg)});
+  assert.equal(oneApproved.fullSlip.recommendedStake, null);
+  assert.deepEqual(oneApproved.trimmedBestSlip.legs.map(leg => leg.market), ['threes']);
 });
 
 test('main handler accepts quoted slip POST and serves aggregate paper results', async t => {

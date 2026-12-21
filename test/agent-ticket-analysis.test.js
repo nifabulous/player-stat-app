@@ -4,9 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {putAvailabilityEvidence} = require('../server/prediction-queries');
-const {analyzeTicket, getTicketAnalysisReport, runTicketAnalysisAgent} = require('../server/agents/ticket-analysis');
+const ticketAnalysis = require('../server/agents/ticket-analysis');
+const {approveAll} = require('./fixtures/approve-all');
+
 const {answerAnalystQuestion} = require('../server/agents/conversational-analyst');
 const {handleAgentInsightsRequest} = require('../server/agent-insights-route');
+
+const {getTicketAnalysisReport, runTicketAnalysisAgent} = ticketAnalysis;
+// Critic, availability, and provenance checks run on legs the pick gate has already approved.
+const analyzeTicket = (db, options) => ticketAnalysis.analyzeTicket(db, {evaluatePick: approveAll, ...options});
 
 function seedTicketContext(db) {
   db.exec(`
@@ -226,7 +232,8 @@ test('GET and POST /api/agents/ticket-analysis validate and return ticket analys
     });
     assert.equal(okPost.statusCode, 200);
     assert.equal(okPost.payload.status, 'completed');
-    assert.equal(okPost.payload.summary.recommendedSingles, 2);
+    assert.equal(okPost.payload.summary.recommendedSingles, 0);
+    assert.deepEqual(okPost.payload.rejected.map(leg => leg.reasons), [['market-not-proven'], ['market-not-proven']]);
 
     putAvailabilityEvidence(db, {
       gameId: 'g2',

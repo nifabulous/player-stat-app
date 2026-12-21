@@ -7,6 +7,7 @@ function edgeNumber(value){
 }
 
 function edgeMarketLabel(market){
+  if (market === 'total25') return 'Total goals';
   return String(market || '').replace(/^player_/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
@@ -15,23 +16,25 @@ function renderSlipXRayResult(){
   if (wb.xrayLoading) return '<p class="note">Running Slip X-Ray and copula simulation...</p>';
   if (wb.xrayError) return `<p class="note">Slip X-Ray error: ${esc(wb.xrayError)}</p>`;
   const xray = wb.xray;
-  if (!xray) return '<p class="note">Select edges above and click Audit slip to simulate correlated hit probability and trim weak legs.</p>';
+  if (!xray) return '<p class="note">Select edges above and click Audit slip to see its chance of winning and which legs are approved.</p>';
   const full = xray.fullSlip || {};
   const best = xray.trimmedBestSlip || {};
-  const keptList = (best.legs || []).map(l => `<li>${esc(l.playerName || l.fixture || l.id)}: ${esc(edgeMarketLabel(l.market))} ${esc(l.side || '')} ${l.line ?? ''} @ ${edgeNumber(l.odds)}${l.sport === 'football' ? ' (EV ' + edgePercent(l.expectedValue) + ')' : ''}</li>`).join('') || '<li>No positive-EV non-stale legs.</li>';
-  const warnRows = (xray.legs || []).filter(l => (l.warnings || []).length).map(l => `<li>${esc(l.playerName || l.id)}: ${esc(l.warnings.join(', '))}</li>`).join('');
+  const keptList = (best.legs || []).map(l => `<li>${esc(l.playerName || l.fixture || l.id)}: ${esc(edgeMarketLabel(l.market))} ${esc(l.side || '')} ${l.line ?? ''} @ ${edgeNumber(l.odds)} (EV ${edgePercent(l.betExpectedValue)})</li>`).join('') || '<li>No bet. None of these legs is approved.</li>';
+  const warnRows = (xray.legs || []).filter(l => (l.warnings || []).length).map(l => `<li>${esc(l.playerName || l.id)}: ${esc(l.warnings.map(w => w === 'negative-ev' ? 'negative expected value' : pickReasonLabel(w)).join(', '))}</li>`).join('');
   function pricing(slip) {
     if (slip.combinedOdds == null) return 'Unpriced. EV and stake unavailable.';
     const source = slip.pricingSource === 'manual' ? 'Entered odds' : 'Single odds';
-    if ((slip.legs || xray.legs || []).some(l => l.sport !== 'football')) return `${source} ${edgeNumber(slip.combinedOdds)}. Return estimate withheld.`;
-    return `${source} ${edgeNumber(slip.combinedOdds)}, EV ${edgePercent(slip.expectedValue)}, 0.25 Kelly ${edgeNumber(slip.recommendedStake)}u`;
+    if (slip.priceIncomplete) return `${source} ${edgeNumber(slip.combinedOdds)}. No return estimate, because only one side of a price is available.`;
+    if (slip.correlationAssumed) return `${source} ${edgeNumber(slip.combinedOdds)}. No return estimate, because the link between these same-game legs is not measured.`;
+    const stake = slip.recommendedStake == null ? 'No stake' : `0.25 Kelly ${edgeNumber(slip.recommendedStake)}u`;
+    return `${source} ${edgeNumber(slip.combinedOdds)}, EV ${edgePercent(slip.expectedValue)}. ${stake}.`;
   }
   return `<div class="tiles">
-    <div class="tile"><div class="l">Full slip hit probability</div><div class="v">${edgePercent(full.jointProbability)}</div>
-      <p>Fair odds ${edgeNumber(full.fairOdds)}</p><p>${pricing(full)}</p></div>
+    <div class="tile"><div class="l">Full slip hit probability</div><div class="v">${full.priceIncomplete ? 'n/a' : edgePercent(full.jointProbability)}</div>
+      <p>Fair odds ${full.priceIncomplete ? 'n/a' : edgeNumber(full.fairOdds)}</p><p>${pricing(full)}</p></div>
     <div class="tile"><div class="l">Trimmed slip (${fmtInt((best.legs || []).length)})</div>
       <div class="v">${edgePercent(best.jointProbability)}</div><p>${best.legs?.length ? pricing(best) : 'No qualifying selections'}</p></div>
-    </div><details open><summary>Recommended trimmed slip (${fmtInt(best.strippedCount || 0)} stripped)</summary><ul>${keptList}</ul></details>${warnRows ? `<details><summary>Audit warnings (${fmtInt(xray.warningsCount || 0)})</summary><ul>${warnRows}</ul></details>` : ''}`;
+    </div><details open><summary>Approved legs (${fmtInt(best.strippedCount || 0)} stripped)</summary><ul>${keptList}</ul></details>${warnRows ? `<details><summary>Audit warnings (${fmtInt(xray.warningsCount || 0)})</summary><ul>${warnRows}</ul></details>` : ''}`;
 }
 
 function renderEdgeWorkbench(){
@@ -44,7 +47,7 @@ function renderEdgeWorkbench(){
     return;
   }
   const wpControl = wb.sport === 'basketball'
-    ? `<button type="button" class="btn btn-quiet" data-edges-winning-path aria-pressed="${wb.winningPath ? 'true' : 'false'}">NBA winning path</button>`
+    ? `<button type="button" class="btn btn-quiet" data-edges-winning-path aria-pressed="${wb.winningPath ? 'true' : 'false'}">High model confidence</button>`
     : '';
   const controls = ['all', 'basketball', 'football'].map(sp => {
     const label = sp === 'all' ? 'All sports' : sp === 'basketball' ? 'NBA' : 'Football';
@@ -58,12 +61,19 @@ function renderEdgeWorkbench(){
   const edges = wb.data?.edges || [];
   const selected = new Set(wb.selectedIds || []);
   const rows = edges.slice(0, 30).map(item => {
-    const clv = Number.isFinite(Number(item.clvPriceDelta)) ? `${item.clvPriceDelta >= 0 ? '+' : ''}${edgeNumber(item.clvPriceDelta)}` : 'n/a';
+    const opening = item.openingOdds == null ? '' : `<small>open ${edgeNumber(item.openingOdds)}</small>`;
+    const name = item.playerName || item.fixture;
+    const context = name === item.fixture ? item.competition : item.fixture;
+    const decision = item.approved ? `<strong>Bet</strong><small>${edgeNumber(item.quarterKelly?.units)}u stake</small>` : `No bet<small>${esc(pickReasonLabel(item.decisionReason))}</small>`;
     const checked = selected.has(item.id) ? ' checked' : '';
-    return `<tr><td><input type="checkbox" data-edges-pick="${esc(item.id)}"${checked} aria-label="Select edge"></td><td class="l">${esc(item.playerName || item.fixture)}<small>${esc(item.sport)} : ${esc(item.fixture)}</small></td><td>${esc(edgeMarketLabel(item.market))} ${esc(item.side || '')} ${item.line ?? ''}</td><td>${edgeNumber(item.odds)} <small>open ${item.openingOdds == null ? 'n/a' : edgeNumber(item.openingOdds)} (${clv})</small></td><td>${edgePercent(item.modelProbability)}</td><td>${edgePercent(item.edge)}</td><td>${item.sport === 'basketball' ? 'Withheld' : edgePercent(item.expectedValue)}</td><td>${item.sport === 'basketball' ? 'Withheld' : edgeNumber(item.quarterKelly?.units) + 'u'}</td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="l">No positive-edge picks available before kickoff or tipoff.</td></tr>';
+    return `<tr><td><input type="checkbox" data-edges-pick="${esc(item.id)}"${checked} aria-label="Select edge"></td><td class="l">${esc(name)}${context ? `<small>${esc(context)}</small>` : ''}</td><td class="l">${decision}</td><td>${esc(edgeMarketLabel(item.market))} ${esc(item.side || '')} ${item.line ?? ''}</td><td>${edgeNumber(item.odds)}${opening}</td><td>${edgePercent(item.marketProbability)}</td><td>${edgePercent(item.modelProbability)}</td><td>${edgePercent(item.betExpectedValue)}</td></tr>`;
+  }).join('') || '<tr><td colspan="8" class="l">No model candidates before kickoff or tipoff.</td></tr>';
+  const approved = wb.data?.counts?.approved || 0;
+  const headline = !wb.data || !edges.length ? ''
+    : approved ? `<p><strong>${fmtInt(approved)} approved bet${approved === 1 ? '' : 's'}.</strong> Approved bets are listed first.</p>`
+    : `<p><strong>No bet right now.</strong> ${wb.data.provenMarkets?.length ? 'No candidate has value after the market check.' : 'No market has beaten the bookmaker in settled tests yet.'} The rows below are model candidates for research.</p>`;
   const quoteInvalid = String(wb.quote ?? '').trim() && (!Number.isFinite(Number(wb.quote)) || Number(wb.quote) <= 1);
-  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Unified edge screener</h3><p class="note">Cross-sport +EV feed with opening-to-latest line movement and quarter-Kelly sizing.</p></div><div class="filters">${controls}<label>Full slip decimal odds <input type="number" step="any" min="1.01" placeholder="Optional" data-slip-price value="${esc(wb.quote || '')}"></label><button type="button" class="btn btn-quiet" data-edges-xray${!selected.size || selected.size > 12 || wb.loading || wb.xrayLoading || quoteInvalid ? ' disabled' : ''}>Audit slip (${fmtInt(selected.size)})</button><button type="button" class="btn btn-quiet" data-edges-refresh>Refresh</button></div></div><div class="tableWrap"><table class="grid-table"><thead><tr><th>Pick</th><th class="l">Target</th><th>Market</th><th>Odds (open)</th><th>Model prob</th><th>Edge</th><th>EV</th><th>0.25 Kelly</th></tr></thead><tbody>${rows}</tbody></table></div><div class="gap"><h4>Slip X-Ray audit</h4><p class="note">Select 1 to 12 picks. Enter the bookmaker price for this exact slip to see its expected value. Changing picks clears the price.</p><div data-slip-result>${renderSlipXRayResult()}</div></div></section>`;
+  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Unified edge screener</h3><p class="note">Each candidate starts from the bookmaker probability without its margin. The model changes it only in markets where it has beaten the bookmaker.</p></div><div class="filters">${controls}<label>Full slip decimal odds <input type="number" step="any" min="1.01" placeholder="Optional" data-slip-price value="${esc(wb.quote || '')}"></label><button type="button" class="btn btn-quiet" data-edges-xray${!selected.size || selected.size > 12 || wb.loading || wb.xrayLoading || quoteInvalid ? ' disabled' : ''}>Audit slip (${fmtInt(selected.size)})</button><button type="button" class="btn btn-quiet" data-edges-refresh>Refresh</button></div></div>${headline}<div class="tableWrap"><table class="grid-table"><thead><tr><th>Pick</th><th class="l">Target</th><th class="l">Decision</th><th>Market</th><th>Odds</th><th>Bookmaker</th><th>Model</th><th>EV after check</th></tr></thead><tbody>${rows}</tbody></table></div><div class="gap"><h4>Slip X-Ray audit</h4><p class="note">Select 1 to 12 picks. Enter the bookmaker price for this exact slip to see its expected value. Changing picks clears the price.</p><div data-slip-result>${renderSlipXRayResult()}</div></div></section>`;
 }
 
 async function loadEdgeWorkbench({force = false} = {}){
@@ -85,9 +95,8 @@ async function loadEdgeWorkbench({force = false} = {}){
     wb.selectedIds = wb.selectedIds.filter(id => body.edges?.slice(0, 30).some(item => item.id === id));
     wb.data = body;
     wb.loading = false;
-    if (!wb.selectedIds.length && Array.isArray(body.edges) && body.edges.length >= 2) {
-      wb.selectedIds = body.edges.slice(0, 4).map(item => item.id);
-    }
+    // Never prefill a slip with unapproved legs.
+    if (!wb.selectedIds.length) wb.selectedIds = (body.edges || []).filter(item => item.approved).slice(0, 3).map(item => item.id);
     renderEdgeWorkbench();
   } catch (error) {
     if (wb.loadId !== loadId) return;

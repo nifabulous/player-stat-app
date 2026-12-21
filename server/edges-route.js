@@ -5,6 +5,7 @@ const {forecastAudit} = require('./nba-forecast-audit');
 const {paperReport} = require('./nba-paper-report');
 const {seedPath} = require('./nba-rate-trial');
 const {listUnifiedEdges, analyzeSlipXRay} = require('./edges-workbench');
+const {submittedPickJudge} = require('./submitted-picks');
 
 function forwardSeedToken(db, season) {
   const file = seedPath(db, season);
@@ -71,7 +72,8 @@ async function handleEdgesRequest({db, url, req, readJsonBody, memoByDbVersion, 
     const maxKeep = body.maxKeep == null ? 3 : Number(body.maxKeep);
     if (!Number.isFinite(bankroll) || bankroll <= 0) return reply(400, {error: 'bankroll must be positive'});
     try {
-      return reply(200, analyzeSlipXRay(db, {legs: body.legs, quotedOdds: body.quotedOdds, bankroll, maxKeep, cutoffAt: body.cutoff || new Date().toISOString()}));
+      return reply(200, analyzeSlipXRay(db, {legs: body.legs, quotedOdds: body.quotedOdds, bankroll, maxKeep, cutoffAt: body.cutoff || new Date().toISOString(),
+        evaluatePick: submittedPickJudge(db, {cutoffAt: body.cutoff})}));
     } catch (error) {
       return reply(400, {error: error.message});
     }
