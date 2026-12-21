@@ -298,7 +298,7 @@ node --check server/ticket-export.js
 
 Expected: all tests pass and both new JavaScript files parse successfully.
 
-- [ ] **Step 4: Record the no-Git limitation**
+- [ ] **Step 4: Commit and report**
 
-Because this checkout has no Git metadata, do not claim a commit or PR. Report
+Commit on a branch, following the git workflow in `AGENTS.md`. Report
 the changed files and test commands directly to the user.

@@ -18,7 +18,7 @@
 - Keep every element ID, `data-*` attribute, and function name that `test/api.test.js` asserts against the page text. Before removing or renaming anything, run `grep -o 'assert.match(text, /[^/]*/' test/api.test.js` and check the list.
 - Hue tokens (`--primary`, `--secondary`, `--tertiary`, `--accent`, `--oat`, `--cactus`) are fills and marks only. Text on a hue is `--text-on-hue` (`#141413`). Coloured text (status words, coloured numbers) uses the text variants `--primary-text`, `--tertiary-text` and `--accent-text`, which are defined in Task 1 and pass 4.5:1 on every surface.
 - Font sizes are limited to the scale in spec section 4.4: 11, 12, 13, 14, 15, 17, 22, 26, 28, 36, 38, 40, 44, 50 px.
-- Commit steps are replaced by checkpoints. This directory is not a git repository (see Findings below).
+- Commit at each checkpoint, following the git workflow in `AGENTS.md`.
 
 ## Findings from inspection (read before starting)
 
@@ -30,7 +30,7 @@
 6. **Name clash for `--accent`.** The current stylesheet uses `--accent` for the teal primary. The spec uses `--accent` for fig. Task 3 rewrites every `var(--accent)` in the old rules to `var(--primary)` before the new token is introduced.
 7. **There is no global search.** The ⌘K pill focuses the Players search box (`#q`) and switches to Players.
 8. **Desktop navigation is five plus More** (spec open question 1, default accepted). The approved desktop mockup showed six top items. Data health moves under More.
-9. **No git repository.** Commit steps are replaced by test checkpoints. To get commits, run `git init` first and ask for approval before committing.
+9. **Git workflow.** Commit at each test checkpoint, following the git workflow in `AGENTS.md`.
 10. **Hues used as text fail contrast.** The current stylesheet colours text with the hues: 8 uses of the teal accent, 4 of the orange series, 4 of the green and 3 of the red (for example `.health-status.good`, `.prediction-table .actual`, `.health-status.warn`). Mapped straight to the new hues, these are 2.5:1 to 3.8:1 on the page. Task 1 adds text variants that pass, and Task 3 maps coloured text to them before it maps fills.
 12. **Pass-accuracy minimum scales with the dataset (decided 2026-11-25).** The floor is the lower of 900 minutes and half the highest minutes in the loaded data. The live 2024/25 data tops out at 630 minutes, so a fixed 900 hid the tile. Full seasons still get 900.
 11. **Baseline test count is not fixed.** `npm test` reported 214 passing when planning began and 215 at review time, so the test count changed while this plan was written. Record the baseline at the start of execution and count from there. The plan uses "baseline plus N" throughout.

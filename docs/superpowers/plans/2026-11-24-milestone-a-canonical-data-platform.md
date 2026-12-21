@@ -24,7 +24,7 @@
 - Store missing canonical positions as `NULL`. Use `UN` only in the legacy aggregate bridge, render it as `—`, and never substitute `SF`.
 - Use Google only as a manual discovery aid; never persist search snippets as position evidence.
 - Do not add predictions, odds ingestion, bet placement, or team forecasts in Milestone A.
-- The workspace is not currently a Git repository. Do not initialize Git. Where this plan says “checkpoint,” commit only if `.git` exists; otherwise record test output and continue without a commit.
+- Follow the git workflow in `AGENTS.md`. Where this plan says “checkpoint,” record test output and commit.
 
 ### Normalized batch contract
 

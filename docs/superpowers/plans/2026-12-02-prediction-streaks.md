@@ -18,7 +18,7 @@
 - A Stake-line hit rate is shown only when at least five historical snapshots exist for the same entity/metric and the exact historical line can be evaluated. Otherwise show “insufficient line history” or “unavailable,” never a guessed rate. The selected slate’s current line is a separate latest-snapshot lookup and is not suppressed merely because it was captured after the historical cutoff.
 - Keep all date/cutoff calculations in the project’s configured local timezone; do not compare local dates by slicing arbitrary UTC timestamps.
 - Reuse existing prediction-panels.js, runtime.js, view-state, image helpers, CSS tokens, and player/team navigation patterns rather than adding a new frontend framework or dependency.
-- The workspace is not a Git repository, so verification checkpoints are recorded in the plan and test output rather than commits.
+- Follow the git workflow in `AGENTS.md` for branches and commits. Record verification checkpoints in the plan and test output too.
 
 ---
 
@@ -304,5 +304,5 @@ listPredictionStreaks(db, {
 - Work task-by-task in the order above; each task should be green before moving to the next.
 - Use the existing test fixtures and helper conventions rather than adding a second database setup path.
 - Keep the first implementation read-only and replayable. A future iteration can evaluate streak features as a challenger model only after this UI/read model has outcome and calibration evidence.
-- Because this workspace has no Git metadata, use the focused test checkpoints and the final full-suite output as the implementation audit trail.
+- Commit each task, following the git workflow in `AGENTS.md`. Keep the focused test checkpoints and the final full-suite output as implementation evidence.
 

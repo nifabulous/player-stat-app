@@ -385,7 +385,7 @@ Every importer that downloads or exports checks free space first and stops below
 - Another session is changing the basketball prediction pipeline in this folder. Football work adds new modules and reduces `server/index.js` to a dispatch call for football routes; basketball branches are untouched.
 - Line numbers in `server/index.js` drift while that session works; plans cite function and route names there, not line numbers.
 - The backup prune in Phase 3 is agreed with that session before it runs.
-- This folder is not a git repository, so this spec is not committed.
+- For branches and commits, follow the git workflow in `AGENTS.md`.
 
 ## Probe results
 
