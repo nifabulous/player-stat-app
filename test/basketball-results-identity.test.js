@@ -52,3 +52,19 @@ test('keeps a unique short team alias when no sibling is observed', () => {
   assert.equal(resolved.created, false);
   db.close();
 });
+
+test('does not collapse a longer team into an observed short-name sibling', () => {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('arizona', 'basketball', 'NCAA Division I Men''s Basketball', 'Arizona', 1)`).run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-ncaa-team-northern-arizona',
+    season: '2026/27',
+    league: "NCAA Division I Men's Basketball",
+    name: 'Northern Arizona',
+    observedTeamNames: ['Arizona', 'Northern Arizona'],
+  });
+  assert.notEqual(resolved.teamId, 'arizona');
+  assert.equal(resolved.created, true);
+  db.close();
+});
