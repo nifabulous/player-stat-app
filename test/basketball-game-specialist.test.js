@@ -52,7 +52,9 @@ function seedMultiLeagueDb() {
     VALUES
     ('sportybet', '2026-12-21T18:00:00.000Z', 'nba_next_1', 'game', 'moneyline', 'home', 1.25, '{}', '2026-12-21T18:00:00.000Z'),
     ('sportybet', '2026-12-21T18:00:00.000Z', 'nba_next_1', 'game', 'moneyline', 'away', 4.10, '{}', '2026-12-21T18:00:00.000Z'),
-    ('sportybet', '2026-12-21T18:05:00.000Z', 'nba_next_1', 'game', 'h2h', 'home', 9.99, '{}', '2026-12-21T18:05:00.000Z')`).run();
+    ('sportybet', '2026-12-21T18:05:00.000Z', 'nba_next_1', 'game', 'h2h', 'home', 9.99, '{}', '2026-12-21T18:05:00.000Z'),
+    ('sportybet', '2026-12-21T18:10:00.000Z', 'nba_next_1', 'game', 'moneyline', 'home', 2.00, '{}', '2026-12-21T18:45:00.000Z'),
+    ('sportybet', '2026-12-21T18:10:00.000Z', 'nba_next_1', 'game', 'moneyline', 'away', 1.90, '{}', '2026-12-21T18:45:00.000Z')`).run();
 
   return db;
 }

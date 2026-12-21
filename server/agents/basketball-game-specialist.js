@@ -115,10 +115,10 @@ function loadLatestMoneyline(db, {gameId, asOf}) {
     FROM market_lines
     WHERE game_id = ? AND scope = 'game'
       AND LOWER(market) IN ('moneyline', 'winner', 'h2h', '1x2', '2way')
-      AND odds > 1 AND captured_at <= ?
+      AND odds > 1 AND captured_at <= ? AND imported_at <= ?
     ORDER BY captured_at DESC
     LIMIT 40
-  `).all(gameId, asOf);
+  `).all(gameId, asOf, asOf);
   const snapshots = new Map();
   for (const r of rows) {
     const key = `${r.provider}\0${r.market}\0${r.capturedAt}`;
