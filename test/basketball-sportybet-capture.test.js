@@ -121,6 +121,7 @@ test('uses a SportyBet event id fallback when the feed exposes id instead of eve
   assert.equal(result.status, 'succeeded');
   assert.equal(result.matched, 1);
   assert.equal(result.captures[0].eventId, 'sr:match:bb-id-fallback');
+  assert.equal(listMarketLines(db, {gameId: 'euro-game', provider: 'sportybet', limit: null})[0].payload.sourceEventId, 'sr:match:bb-id-fallback');
   db.close();
 });
 

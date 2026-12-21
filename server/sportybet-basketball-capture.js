@@ -159,7 +159,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
         baseUrl: env.PSL_SPORTYBET_BASE_URL,
         country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
       });
-      const quotes = normalizeSportyBetBasketballMarketQuotes({...event, eventId: String(eventId), ...(detail.event || {})});
+      const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {}), eventId: String(eventId)});
       const rows = pairQuotes(game, quotes, now);
       if (!rows.length) { skipped += 1; continue; }
       if (!options.dryRun) {
