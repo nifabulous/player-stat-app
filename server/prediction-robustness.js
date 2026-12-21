@@ -281,10 +281,11 @@ function evaluatePredictionRobustness({
 
 function calculatePushAwareEv({conditionalWinProb, pushProb = 0, odds}) {
   const win = finite(conditionalWinProb);
-  const push = Math.max(0, Math.min(0.9999, finite(pushProb) ?? 0));
+  const push = finite(pushProb);
   const price = finite(odds);
-  if (win === null || price === null || !(price > 1)) return null;
-  if (win < 0 || win > 1) return null;
+  if (win === null || push === null || price === null || !(price > 1)) return null;
+  if (win < 0 || win > 1 || push < 0 || push > 1) return null;
+  if (push === 1) return 0;
   return round((1 - push) * (win * price - 1), 4);
 }
 

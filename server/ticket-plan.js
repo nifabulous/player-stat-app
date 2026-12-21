@@ -147,10 +147,11 @@ function buildTicketPlan(rawLegs, options = {}) {
 
   const singles = distinctPlayerLegs(eligible, limits.maxPerPlayer).slice(0, limits.maxSingles);
   // Group SGMs by (gameId, provider, product) so legs from different bookmakers
-  // or incompatible products (standalone vs SGM) can never be combined.
+  // or standalone products can never be emitted as a same-game multi.
   const byGameProvider = new Map();
   for (const leg of eligible) {
     if (!leg.provider) continue;
+    if (leg.product === 'standalone') continue;
     const prod = leg.product || 'unspecified';
     const key = `${leg.gameId}\0${leg.provider}\0${prod}`;
     if (!byGameProvider.has(key)) byGameProvider.set(key, {gameId: leg.gameId, provider: leg.provider, product: prod, legs: []});
@@ -191,25 +192,27 @@ function buildTicketPlan(rawLegs, options = {}) {
       };
     });
 
-  // Multi-game parlays must share one single (provider, product) pair so
-  // Stake + SportyBet or standalone + SGM legs can never mix in one ticket.
+  // Multi-game parlays must share one single (provider, product) pair. Choose
+  // the best viable cohort (most distinct games, then highest top edge).
   const distinctEligible = distinctPlayerLegs(eligible, limits.maxPerPlayer);
-  const anchorLeg = distinctEligible.find(leg => leg.provider);
-  const comboPool = anchorLeg
-    ? distinctEligible.filter(leg => leg.provider === anchorLeg.provider && (leg.product || 'unspecified') === (anchorLeg.product || 'unspecified'))
-    : [];
-  const multiLegs = [];
-  const gamesUsed = new Set();
-  for (const leg of comboPool) {
-    if (gamesUsed.has(leg.gameId)) continue;
-    gamesUsed.add(leg.gameId);
-    multiLegs.push(leg);
-    if (multiLegs.length >= Math.min(limits.maxLegs, limits.maxMultiLegs)) break;
+  const cohorts = new Map();
+  for (const leg of distinctEligible) {
+    if (!leg.provider) continue;
+    const prod = leg.product || 'unspecified';
+    const key = `${leg.provider}\0${prod}`;
+    if (!cohorts.has(key)) cohorts.set(key, {key, legs: [], games: new Set()});
+    const cohort = cohorts.get(key);
+    if (!cohort.games.has(leg.gameId)) {
+      cohort.games.add(leg.gameId);
+      cohort.legs.push(leg);
+    }
   }
-  const shortLegs = comboPool.filter((leg, index, list) => {
-    const firstForGame = list.findIndex(candidate => candidate.gameId === leg.gameId);
-    return firstForGame === index;
-  });
+  const bestCohort = [...cohorts.values()]
+    .sort((a, b) => b.games.size - a.games.size
+      || ((b.legs[0]?.edge ?? -Infinity) - (a.legs[0]?.edge ?? -Infinity))
+      || a.key.localeCompare(b.key))[0];
+  const shortLegs = bestCohort ? bestCohort.legs : [];
+  const multiLegs = shortLegs.slice(0, Math.min(limits.maxLegs, limits.maxMultiLegs));
   const twoLegs = shortLegs.slice(0, 2);
   const threeLegs = shortLegs.slice(0, 3);
   return {

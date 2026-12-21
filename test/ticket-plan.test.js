@@ -190,5 +190,20 @@ test('ticket planning isolates provider and product across multi-game parlays an
   ], {requireRobustness: true});
   assert.equal(strictRobust.eligible.length, 0);
   assert.deepEqual(strictRobust.rejected[0].reasons, ['missing-robustness-inputs']);
+
+  // Standalone legs in the same game must never be emitted as a same-game multi.
+  const standaloneSameGame = buildTicketPlan([
+    leg('sa-1', {gameId: 'g-sa', playerId: 'p1', provider: 'stake', product: 'standalone'}),
+    leg('sa-2', {gameId: 'g-sa', playerId: 'p2', provider: 'stake', product: 'standalone'}),
+  ]);
+  assert.equal(standaloneSameGame.sameGameMultis.length, 0);
+
+  // Best viable provider/product cohort wins over a single higher-edge leg from another cohort.
+  const cohorts = buildTicketPlan([
+    leg('solo-sporty', {gameId: 'g1', playerId: 'p1', provider: 'sportybet', product: 'standalone', edge: 0.20}),
+    leg('pair-stake-1', {gameId: 'g2', playerId: 'p2', provider: 'stake', product: 'standalone', edge: 0.10}),
+    leg('pair-stake-2', {gameId: 'g3', playerId: 'p3', provider: 'stake', product: 'standalone', edge: 0.09}),
+  ]);
+  assert.deepEqual(cohorts.multiGame.legs.map(l => l.id), ['pair-stake-1', 'pair-stake-2']);
 });
 

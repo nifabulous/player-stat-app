@@ -190,6 +190,10 @@ function evaluateAlternateLineLadder({
   maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS,
   options = {},
 } = {}) {
+  const numericMaxAge = finite(maxAgeHours);
+  if (numericMaxAge === null || numericMaxAge <= 0 || numericMaxAge > 168) {
+    throw new Error('maxAgeHours must be between 1 and 168');
+  }
   const proj = finite(projection);
   if (proj === null || proj < 0) {
     throw new Error('projection must be a non-negative finite number');
@@ -204,7 +208,7 @@ function evaluateAlternateLineLadder({
   const rejectedQuotes = [];
   for (const quote of Array.isArray(quotes) ? quotes : []) {
     if (!quote || typeof quote !== 'object') continue;
-    const quoteIssues = validateQuote(quote, {asOf, scheduledAt, maxAgeHours});
+    const quoteIssues = validateQuote(quote, {asOf, scheduledAt, maxAgeHours: numericMaxAge});
     if (quoteIssues.length) {
       rejectedQuotes.push({line: finite(quote.line), provider: quote.provider || null, product: quote.product || null, capturedAt: quote.capturedAt || null, reasons: quoteIssues});
       continue;
