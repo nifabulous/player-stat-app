@@ -168,7 +168,8 @@ async function fetchFlashscoreBasketballCompetition({
     }
   }
 
-  const finished = parseFlashscoreFeed(resultsFeed).filter(event => event.status === 'finished' && event.kickoffTime);
+  const finished = parseFlashscoreFeed(resultsFeed).filter(event => event.status === 'finished' && event.kickoffTime
+    && Number.isFinite(event.score?.home) && Number.isFinite(event.score?.away));
   const finishedIds = new Set(finished.map(event => event.id));
   const scheduled = parseFlashscoreFeed(fixtureFeed).filter(event => event.status === 'scheduled' && event.kickoffTime)
     .filter(event => !finishedIds.has(event.id));

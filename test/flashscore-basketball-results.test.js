@@ -120,3 +120,16 @@ test('skips malformed same-team events before canonical import', async () => {
   assert.equal(batch.skippedGames, 1);
   assert.equal(batch.games.length, 1);
 });
+
+test('does not import a finished event when Flashscore omits its scores', async () => {
+  const scoreless = eventFeed({id: 'scoreless', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000)});
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(resultsPageHtml(scoreless));
+    if (parsed.pathname.endsWith('/fixtures/')) return response(fixturesPageHtml(''));
+    return response('');
+  };
+  const batch = await fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl});
+  assert.equal(batch.finishedGames, 0);
+  assert.equal(batch.games.length, 0);
+});
