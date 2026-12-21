@@ -107,7 +107,8 @@ function importBasketballBatch(db, batch, {
             db.prepare("UPDATE game_sources SET status = 'cancelled', fetched_at = ? WHERE provider = ? AND provider_game_id = ?")
               .run(fetchedAt, batch.provider, String(game.providerGameId));
             const alternateSource = db.prepare(`SELECT provider, status, scheduled_at AS scheduledAt, home_score AS homeScore, away_score AS awayScore FROM game_sources
-              WHERE game_id = ? AND provider <> ? AND status IN ('scheduled', 'live', 'final') LIMIT 1`)
+              WHERE game_id = ? AND provider <> ? AND status IN ('scheduled', 'live', 'final')
+              ORDER BY CASE status WHEN 'final' THEN 0 WHEN 'live' THEN 1 ELSE 2 END, provider LIMIT 1`)
               .get(existingSource.gameId, batch.provider);
             if (!alternateSource) {
               db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
