@@ -85,6 +85,16 @@ function stableGameId(config, providerGameId) {
   return `flashscore-basketball-${config.key}-game-${providerGameId}`;
 }
 
+function normalizeSeasonForCompetition(requestedSeason, configuredSeason) {
+  const requested = String(requestedSeason || configuredSeason).trim();
+  const configured = String(configuredSeason || '').trim();
+  if (/^\d{4}$/.test(configured) && /^\d{4}\/\d{2}$/.test(requested)) return requested.slice(0, 4);
+  if (/^\d{4}\/\d{2}$/.test(configured) && /^\d{4}$/.test(requested)) {
+    return `${requested}/${String((Number(requested) + 1) % 100).padStart(2, '0')}`;
+  }
+  return requested;
+}
+
 function normalizeEvents(config, events) {
   const teams = new Map();
   const games = events.map(event => {
@@ -120,7 +130,7 @@ async function fetchFlashscoreBasketballCompetition({
   env = process.env,
 } = {}) {
   const configured = configuredCompetition(competition);
-  const requestedSeason = season || configured.season;
+  const requestedSeason = normalizeSeasonForCompetition(season || configured.season, configured.season);
   const pagePath = buildFlashscoreSeasonPath(configured.path, requestedSeason, configured.season);
   const pageUrl = `https://www.flashscore.com${pagePath}`;
   const pageHtml = await fetchText(pageUrl, fetchImpl, env);
@@ -190,6 +200,7 @@ module.exports = {
   fetchFlashscoreBasketballResults,
   normalizeEvents,
   boundedMaxPages,
+  normalizeSeasonForCompetition,
   parseFlashscorePageFeed,
   requestHeaders,
 };
