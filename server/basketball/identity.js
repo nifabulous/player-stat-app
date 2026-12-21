@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const {normalizePersonName} = require('../identity');
 const {getTeamAlias, putTeamAlias, getPlayerAlias, putPlayerAlias} = require('../canonical-store');
 const {resolveBasketballCompetition} = require('./competitions');
-const {teamNamesMatch} = require('./team-matching');
+const {normalizeTeamName, teamNamesMatch} = require('./team-matching');
 
 function hasTable(db, tableName) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(tableName));
@@ -30,6 +30,7 @@ function resolveBasketballClubAndTeam(db, {
   name,
   country = null,
   sourceUrl = null,
+  observedTeamNames = [],
   now = new Date().toISOString(),
 }) {
   const competition = resolveBasketballCompetition(league);
@@ -46,7 +47,16 @@ function resolveBasketballClubAndTeam(db, {
     const variants = exact.length === 0
       ? db.prepare('SELECT id, name FROM canonical_teams WHERE sport = ? AND league = ?')
         .all('basketball', competition.league)
-        .filter(team => teamNamesMatch(team.name, name))
+        .filter(team => {
+          const canonicalTokens = normalizeTeamName(team.name).split(' ').filter(Boolean);
+          const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
+          // A short city label such as "Beijing" must not bind to a longer
+          // existing club when several clubs share that city.
+          const hasObservedSibling = observedTokens.length === 1 && canonicalTokens.length > 1
+            && observedTeamNames.some(observedName => observedName !== name && teamNamesMatch(name, observedName));
+          if (hasObservedSibling) return false;
+          return teamNamesMatch(team.name, name);
+        })
       : exact;
     if (variants.length === 1) {
       teamId = variants[0].id;

@@ -73,6 +73,7 @@ function importBasketballBatch(db, batch, {
           league: competition.league,
           name: team.name,
           sourceUrl: team.sourceUrl || null,
+          observedTeamNames: batch.teams.map(observedTeam => observedTeam.name),
           now: runNow,
         });
         teamMap.set(String(team.providerTeamId), resolved);

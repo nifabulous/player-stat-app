@@ -20,3 +20,35 @@ test('reuses a canonical basketball team when a result provider adds sponsor tok
   assert.equal(resolved.resolution, 'name-team');
   db.close();
 });
+
+test('does not bind a short city label to a longer canonical club', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('royal-fighters', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters', 1)").run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-chinese-cba-team-beijing',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing',
+    observedTeamNames: ['Beijing Royal Fighters', 'Beijing'],
+  });
+  assert.notEqual(resolved.teamId, 'royal-fighters');
+  assert.equal(resolved.created, true);
+  db.close();
+});
+
+test('keeps a unique short team alias when no sibling is observed', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('unique-beijing', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters', 1)").run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-chinese-cba-team-beijing-unique',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing',
+    observedTeamNames: ['Beijing'],
+  });
+  assert.equal(resolved.teamId, 'unique-beijing');
+  assert.equal(resolved.created, false);
+  db.close();
+});
