@@ -185,9 +185,15 @@ function predictMatchup(state, {homeTeamId, awayTeamId, spreadLine = null, total
     result.homeCoverProb = round(clamp(normalCdf((expectedMargin + Number(spreadLine)) / marginStd), 0.01, 0.99), 4);
   }
   if (finite(totalLine) !== null) {
-    result.totalLine = Number(totalLine);
-    result.overProb = round(clamp(normalCdf((expectedTotal - Number(totalLine)) / totalStd), 0.01, 0.99), 4);
-    result.underProb = round(1 - result.overProb, 4);
+    const line = Number(totalLine);
+    const isInteger = Number.isInteger(line);
+    const overProb = clamp(normalCdf((expectedTotal - (isInteger ? line + 0.5 : line)) / totalStd), 0.001, 0.999);
+    const underProb = clamp(normalCdf(((isInteger ? line - 0.5 : line) - expectedTotal) / totalStd), 0.001, 0.999);
+    const pushProb = isInteger ? clamp(1 - overProb - underProb, 0, 1) : 0;
+    result.totalLine = line;
+    result.overProb = round(overProb, 4);
+    result.underProb = round(underProb, 4);
+    result.pushProb = round(pushProb, 4);
   }
   if (finite(homeTotalLine) !== null) {
     result.homeTotalLine = Number(homeTotalLine);
@@ -212,11 +218,21 @@ function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, .
   let totalAbsError = 0;
   let brierSum = 0;
   let logLossSum = 0;
-  const seen = [];
 
   for (const game of valid) {
-    if (seen.length >= minHistoryGames) {
-      const state = fitLeagueState(seen, options);
+    const targetMs = Date.parse(game.scheduledAt);
+    if (!Number.isFinite(targetMs)) continue;
+    // Include only prior games strictly finished before this game's tipoff
+    // so simultaneous or late-finishing games never leak into training.
+    const available = valid.filter(prior => {
+      if (prior.gameId === game.gameId) return false;
+      const priorStartMs = Date.parse(prior.scheduledAt);
+      const priorDoneMs = Date.parse(prior.completedAt || prior.updatedAt || '');
+      if (!Number.isFinite(priorStartMs) || priorStartMs >= targetMs) return false;
+      return Number.isFinite(priorDoneMs) ? priorDoneMs < targetMs : priorStartMs < targetMs;
+    });
+    if (available.length >= minHistoryGames) {
+      const state = fitLeagueState(available, options);
       const pred = predictMatchup(state, game);
       if (pred.homeGames >= 3 && pred.awayGames >= 3 && game.homeScore !== game.awayScore) {
         const actualHomeWin = game.homeScore > game.awayScore ? 1 : 0;
@@ -232,7 +248,6 @@ function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, .
         logLossSum += -(actualHomeWin * Math.log(p) + (1 - actualHomeWin) * Math.log(1 - p));
       }
     }
-    seen.push(game);
   }
 
   return {

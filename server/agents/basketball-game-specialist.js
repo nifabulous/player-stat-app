@@ -57,6 +57,7 @@ function loadFinalGamesByLeague(db, {league = null, asOf}) {
   }
   const rows = db.prepare(`
     SELECT g.id AS gameId, g.league, g.season, g.scheduled_at AS scheduledAt,
+           g.updated_at AS updatedAt,
            g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
            g.home_score AS homeScore, g.away_score AS awayScore
     FROM games g
@@ -75,9 +76,9 @@ function loadUpcomingGames(db, {league = null, asOf, horizonHours = DEFAULT_HORI
   const end = new Date(Date.parse(asOf) + Number(horizonHours) * 60 * 60 * 1000).toISOString();
   const clauses = [
     "g.sport = 'basketball'", "g.status = 'scheduled'",
-    'g.scheduled_at >= ?', 'g.scheduled_at < ?',
+    'g.scheduled_at >= ?', 'g.scheduled_at < ?', 'g.updated_at <= ?',
   ];
-  const args = [asOf, end];
+  const args = [asOf, end, asOf];
   if (league && league !== 'all') {
     clauses.push('LOWER(g.league) = LOWER(?)');
     args.push(league);

@@ -78,7 +78,30 @@ test('fitLeagueState and predictMatchup keep league scoring averages isolated', 
   assert.ok(euPred.expectedTotal < 170);
   assert.ok(nbaPred.homeWinProb > 0.5);
   assert.ok(nbaPred.overProb > 0 && nbaPred.overProb < 1);
+  assert.ok(nbaPred.pushProb > 0, 'integer total line should expose positive push probability');
+  assert.ok(Math.abs(nbaPred.overProb + nbaPred.underProb + nbaPred.pushProb - 1) < 0.002);
+  const halfPred = predictMatchup(fitLeagueState(nbaGames), {homeTeamId: 'A', awayTeamId: 'B', totalLine: 230.5});
+  assert.equal(halfPred.pushProb, 0);
   assert.ok(nbaPred.homeCoverProb > 0 && nbaPred.homeCoverProb < 1);
+});
+
+test('evaluateChronologicalBacktest prevents simultaneous-game leakage', () => {
+  const games = Array.from({length: 12}, (_, i) => ({
+    gameId: `prior_${i}`,
+    scheduledAt: new Date(Date.parse('2026-11-01T00:00:00Z') + i * 86400000).toISOString(),
+    updatedAt: new Date(Date.parse('2026-11-01T03:00:00Z') + i * 86400000).toISOString(),
+    homeTeamId: i % 2 === 0 ? 'A' : 'B',
+    awayTeamId: i % 2 === 0 ? 'B' : 'A',
+    homeScore: 110,
+    awayScore: 100,
+  }));
+  // Two games at the exact same tipoff time: neither should train on the other.
+  games.push(
+    {gameId: 'sim_1', scheduledAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T03:00:00Z', homeTeamId: 'A', awayTeamId: 'B', homeScore: 140, awayScore: 80},
+    {gameId: 'sim_2', scheduledAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T03:00:00Z', homeTeamId: 'B', awayTeamId: 'A', homeScore: 110, awayScore: 100},
+  );
+  const res = evaluateChronologicalBacktest(games, {minHistoryGames: 12});
+  assert.equal(res.evaluatedGames, 2);
 });
 
 test('evaluateChronologicalBacktest computes accuracy, MAE, Brier, and log loss', () => {
