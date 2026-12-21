@@ -86,3 +86,21 @@ test('keeps the longer canonical sibling for a fuzzy result-provider name', () =
   assert.equal(resolved.created, false);
   db.close();
 });
+
+test('rejects only the observed long sibling when multiple canonical teams share a city', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('beijing-royal', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters');
+  insert.run('beijing-ducks', 'basketball', 'Chinese Basketball Association', 'Beijing Ducks');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-cba-team-beijing-ducks',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing Ducks',
+    observedTeamNames: ['Beijing', 'Beijing Royal Fighters', 'Beijing Ducks'],
+  });
+  assert.equal(resolved.teamId, 'beijing-ducks');
+  assert.equal(resolved.created, false);
+  db.close();
+});
