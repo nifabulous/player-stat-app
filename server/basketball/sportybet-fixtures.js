@@ -10,7 +10,7 @@ const HINTS = Object.freeze([
   ['EuroLeague', /\beuroleague\b/],
   ['EuroCup', /\beurocup\b/],
   ['WNBA', /\bwnba\b/],
-  ['NCAA Division I Men\'s Basketball', /\bncaa\b/],
+  ['NCAA Division I Men\'s Basketball', /\bncaa\b.*\bmen\b/],
   ['Australian NBL', /(?:australia|australian).*\bnbl\b/],
   ['Chinese Basketball Association', /\bcba\b/],
   ['Spanish Liga ACB', /\bliga\s*acb\b|\bacb\b/],

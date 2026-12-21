@@ -11,6 +11,8 @@ test('maps SportyBet tournament labels to configured basketball competitions', (
   assert.equal(resolveSportyBetCompetition('Spain Liga ACB').league, 'Spanish Liga ACB');
   assert.equal(resolveSportyBetCompetition('Turkiye Super Lig').league, 'Turkish Basketball Super League');
   assert.equal(resolveSportyBetCompetition('Australia NBL').league, 'Australian NBL');
+  assert.equal(resolveSportyBetCompetition("NCAA Division I Men's Basketball").league, "NCAA Division I Men's Basketball");
+  assert.equal(resolveSportyBetCompetition("NCAA Division I Women's Basketball"), null);
   assert.equal(resolveSportyBetCompetition('Made Up League'), null);
 });
 
