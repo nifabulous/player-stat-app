@@ -1,4 +1,5 @@
 name: CI
+# Keep pull request checks enabled for every basketball data refresh change.
 
 on:
   push:
