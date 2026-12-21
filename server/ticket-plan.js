@@ -2,6 +2,7 @@
 
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 const {calculatePushAwareEv, evaluatePredictionRobustness} = require('./prediction-robustness');
+const {hydrateTicketLegsWithRobustness} = require('./robustness-resolver');
 
 const DEFAULT_TICKET_LIMITS = {
   maxLegs: 3,
@@ -134,10 +135,16 @@ function buildTicketPlan(rawLegs, options = {}) {
     requireRobustness: Boolean(options.requireRobustness),
   };
   const normalized = rawLegs.map(normalizeLeg);
+  const hydrated = options.db
+    ? hydrateTicketLegsWithRobustness(options.db, normalized, {
+      season: options.season || '2026/27',
+      asOf: options.before || new Date().toISOString(),
+    })
+    : normalized;
   const ids = new Set();
   const eligible = [];
   const rejected = [];
-  for (const [index, leg] of normalized.entries()) {
+  for (const [index, leg] of hydrated.entries()) {
     if (ids.has(leg.id)) {
       rejected.push({...leg, reasons: ['duplicate-id']});
       continue;
