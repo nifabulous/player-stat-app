@@ -96,8 +96,9 @@ function normalizeSeasonForCompetition(requestedSeason, configuredSeason) {
 }
 
 function normalizeEvents(config, events) {
+  const validEvents = events.filter(event => event.teams?.length === 2 && event.teams[0].id !== event.teams[1].id);
   const teams = new Map();
-  const games = events.map(event => {
+  const games = validEvents.map(event => {
     const home = event.teams[0];
     const away = event.teams[1];
     const homeProviderTeamId = stableTeamId(config, home.id);
@@ -117,7 +118,7 @@ function normalizeEvents(config, events) {
       playerLines: [],
     };
   });
-  return {teams: [...teams.values()], games};
+  return {teams: [...teams.values()], games, skippedGames: events.length - validEvents.length};
 }
 
 async function fetchFlashscoreBasketballCompetition({
@@ -185,6 +186,7 @@ async function fetchFlashscoreBasketballCompetition({
     fetchedAt: new Date(fetchedAt).toISOString(),
     teams: normalized.teams,
     games: normalized.games,
+    skippedGames: normalized.skippedGames,
     finishedGames: finished.length,
     scheduledGames: scheduled.length,
     fetchedEvents: events.length,
