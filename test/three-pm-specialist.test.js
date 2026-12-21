@@ -549,3 +549,23 @@ test('measureTeammateAbsenceImpact separates minutes lift from per-minute 3PA ra
   ], 't1', teamGameStats);
   assert.equal(picked.absentPlayerId, 'p_a');
 });
+
+test('three-pm specialist emits monotonic p1Plus..p10Plus ladder in both raw and reconciled outputs', () => {
+  const history = Array.from({length: 10}, (_, i) => ({
+    minutes: 34, tpa: 10, tpm: 4, scheduledAt: `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+  }));
+  const scored = scoreThreePmPlayer(history, {
+    line: 2.5,
+    overOdds: 1.9,
+    underOdds: 1.9,
+    opponentFactor: 1.0,
+    leagueTpp: 0.36,
+    asOf: '2026-12-20T00:00:00.000Z',
+  });
+  for (let k = 1; k <= 10; k += 1) {
+    assert.equal(scored[`p${k}Plus`], scored.probabilities[`p${k}Plus`]);
+    assert.ok(scored[`p${k}Plus`] >= 0 && scored[`p${k}Plus`] <= 1);
+    if (k > 1) assert.ok(scored[`p${k - 1}Plus`] >= scored[`p${k}Plus`], `p${k - 1}Plus must be >= p${k}Plus`);
+  }
+  assert.ok(scored.p5Plus > 0, 'high-volume shooter must have positive p5Plus probability');
+});

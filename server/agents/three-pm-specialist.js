@@ -158,10 +158,8 @@ function scoreThreePmPlayer(history, {
   const overEdge = marketOverProbability === null ? null : conditionalOverProbability - marketOverProbability;
   const overEv = overOdds > 1 ? (overProbability * (overOdds - 1)) - underProbability : null;
 
-  const p1Plus = negbinProbAtLeast(expTpm, 1, phi);
-  const p2Plus = negbinProbAtLeast(expTpm, 2, phi);
-  const p3Plus = negbinProbAtLeast(expTpm, 3, phi);
-  const p4Plus = negbinProbAtLeast(expTpm, 4, phi);
+  const ladder = {};
+  for (let k = 1; k <= 10; k += 1) ladder[`p${k}Plus`] = round(negbinProbAtLeast(expTpm, k, phi), 6);
 
   const reasonCodes = [];
   if (games < 10) reasonCodes.push('LOW_SAMPLE_SIZE');
@@ -191,10 +189,8 @@ function scoreThreePmPlayer(history, {
     expectedTpa: round(expTpa, 3),
     expectedTpp: round(expTpp, 4),
     expectedTpm: round(expTpm, 3),
-    p1Plus: round(p1Plus, 6),
-    p2Plus: round(p2Plus, 6),
-    p3Plus: round(p3Plus, 6),
-    p4Plus: round(p4Plus, 6),
+    ...ladder,
+    probabilities: ladder,
     line: Number(line),
     threshold,
     overProbability: round(overProbability, 6),
@@ -433,10 +429,8 @@ function runThreePmSpecialist(db, {
               expectedTpa: scored.expectedTpa,
               expectedTpp: scored.expectedTpp,
               expectedTpm: scored.expectedTpm,
-              p1Plus: scored.p1Plus,
-              p2Plus: scored.p2Plus,
-              p3Plus: scored.p3Plus,
-              p4Plus: scored.p4Plus,
+              ...scored.probabilities,
+              probabilities: scored.probabilities,
               l5Tpa: scored.l5Tpa,
               l5Tpm: scored.l5Tpm,
               l5Tpp: scored.l5Tpp,
