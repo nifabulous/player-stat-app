@@ -101,9 +101,12 @@ test('reconcileTeamMinutes caps upward starter minutes realistically when teamma
     playerPlayedGameIds: played,
   });
   const s1 = teamItems.find(i => i.playerId === 's1');
+  assert.equal(s1.rawExpectedMinutes, 33.5);
   assert.ok(s1.expectedMinutes <= 38.5, `starter should not spike past 38.5 min, got ${s1.expectedMinutes}`);
   assert.ok(s1.expectedMinutes <= s1.rawExpectedMinutes + 4.1, `starter gain too large: ${s1.rawExpectedMinutes} -> ${s1.expectedMinutes}`);
   assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1, `team total should stay ~240, got ${summary.reconciledTotal}`);
+  const summed = teamItems.reduce((sum, i) => sum + i.expectedMinutes, 0);
+  assert.ok(Math.abs(summed - 240) <= 0.1, `summed player minutes should stay ~240, got ${summed}`);
 });
 
 test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summaries', () => {

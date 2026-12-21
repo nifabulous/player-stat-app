@@ -240,7 +240,13 @@ function runBasketballStatSpecialist(db, {
           {teamId: game.homeTeamId, teamName: game.homeTeamName, opponentTeamId: game.awayTeamId, opponentName: game.awayTeamName},
           {teamId: game.awayTeamId, teamName: game.awayTeamName, opponentTeamId: game.homeTeamId, opponentName: game.homeTeamName},
         ]) {
-          const roster = ctx.rosterByTeam.get(side.teamId) || [];
+          const rawRoster = ctx.rosterByTeam.get(side.teamId) || [];
+          const seenRosterIds = new Set();
+          const roster = rawRoster.filter(entry => {
+            if (!entry?.playerId || seenRosterIds.has(entry.playerId)) return false;
+            seenRosterIds.add(entry.playerId);
+            return true;
+          });
           const opponentFactor = ctx.opponentFactorFor(side.opponentTeamId);
           const teamItems = roster.map(rosterEntry => {
             const playerId = rosterEntry.playerId;
