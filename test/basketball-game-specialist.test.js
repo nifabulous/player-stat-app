@@ -46,11 +46,13 @@ function seedMultiLeagueDb() {
     ('nba_next_2', 'basketball', 'NBA', '2026/27', '2026-12-22T03:30:00.000Z', 'scheduled', 'nba_lac2', 'nba_den', 'espn-schedule', '2026-12-21T18:00:00.000Z'),
     ('eu_next_1', 'basketball', 'EuroLeague', '2026/27', '2026-12-22T18:00:00.000Z', 'scheduled', 'eu_rma', 'eu_oly', 'sportybet', '2026-12-21T18:00:00.000Z')`).run();
 
-  // Add moneyline odds heavily favoring LA Clippers to trigger RECHECK flag.
+  // Add a complete moneyline snapshot plus a newer incomplete row under another alias
+  // to verify quotes are never mixed across timestamps or market names.
   db.prepare(`INSERT INTO market_lines (provider, captured_at, game_id, scope, market, selection, odds, payload_json, imported_at)
     VALUES
     ('sportybet', '2026-12-21T18:00:00.000Z', 'nba_next_1', 'game', 'moneyline', 'home', 1.25, '{}', '2026-12-21T18:00:00.000Z'),
-    ('sportybet', '2026-12-21T18:00:00.000Z', 'nba_next_1', 'game', 'moneyline', 'away', 4.10, '{}', '2026-12-21T18:00:00.000Z')`).run();
+    ('sportybet', '2026-12-21T18:00:00.000Z', 'nba_next_1', 'game', 'moneyline', 'away', 4.10, '{}', '2026-12-21T18:00:00.000Z'),
+    ('sportybet', '2026-12-21T18:05:00.000Z', 'nba_next_1', 'game', 'h2h', 'home', 9.99, '{}', '2026-12-21T18:05:00.000Z')`).run();
 
   return db;
 }
@@ -137,6 +139,8 @@ test('runs across NBA and EuroLeague, deduplicates LA/Los Angeles Clippers, and 
   assert.ok(nba.expectedTotal > 200);
   assert.ok(eu.expectedTotal < 180);
   assert.equal(nba.market.available, true);
+  assert.equal(nba.market.homeOdds, 1.25);
+  assert.equal(nba.market.awayOdds, 4.10);
   assert.equal(nba.market.flag, 'RECHECK');
 
   const bt = runBasketballGameBacktest(db, {league: 'all', asOf: now});

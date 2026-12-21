@@ -111,26 +111,30 @@ function loadUpcomingGames(db, {league = null, asOf, horizonHours = DEFAULT_HORI
 
 function loadLatestMoneyline(db, {gameId, asOf}) {
   const rows = db.prepare(`
-    SELECT provider, selection, odds, captured_at AS capturedAt
+    SELECT provider, LOWER(market) AS market, selection, odds, captured_at AS capturedAt
     FROM market_lines
     WHERE game_id = ? AND scope = 'game'
       AND LOWER(market) IN ('moneyline', 'winner', 'h2h', '1x2', '2way')
       AND odds > 1 AND captured_at <= ?
     ORDER BY captured_at DESC
-    LIMIT 10
+    LIMIT 40
   `).all(gameId, asOf);
-  let homeOdds = null;
-  let awayOdds = null;
-  let provider = null;
-  let capturedAt = null;
+  const snapshots = new Map();
   for (const r of rows) {
+    const key = `${r.provider}\0${r.market}\0${r.capturedAt}`;
+    if (!snapshots.has(key)) {
+      snapshots.set(key, {provider: r.provider, market: r.market, capturedAt: r.capturedAt, homeOdds: null, awayOdds: null});
+    }
+    const snap = snapshots.get(key);
     const sel = String(r.selection || '').toLowerCase();
-    if (!provider) { provider = r.provider; capturedAt = r.capturedAt; }
-    if (r.provider !== provider) continue;
-    if (homeOdds === null && (sel === 'home' || sel === '1')) homeOdds = Number(r.odds);
-    if (awayOdds === null && (sel === 'away' || sel === '2')) awayOdds = Number(r.odds);
+    if (snap.homeOdds === null && (sel === 'home' || sel === '1')) snap.homeOdds = Number(r.odds);
+    if (snap.awayOdds === null && (sel === 'away' || sel === '2')) snap.awayOdds = Number(r.odds);
   }
-  if (!(homeOdds > 1 && awayOdds > 1)) return null;
+  const complete = [...snapshots.values()]
+    .filter(s => s.homeOdds > 1 && s.awayOdds > 1)
+    .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt));
+  if (!complete.length) return null;
+  const {provider, capturedAt, homeOdds, awayOdds} = complete[0];
   const invH = 1 / homeOdds;
   const invA = 1 / awayOdds;
   const margin = invH + invA;
