@@ -115,13 +115,13 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const args = parseArgs(argv, env);
   if (args.help) {
     process.stdout.write('Usage: npm run refresh-basketball-results -- [--competition KEY[,KEY...]] [--season YYYY/YY] [--max-pages N] [--dry-run] [--refresh-final] [--no-fixtures]\n');
-    return result.status === 'failed' ? 1 : 0;
+    return 0;
   }
   const db = openDb(args.db || DEFAULT_DB);
   try {
     const result = await runBasketballResultsRefresh({db, args, now: new Date().toISOString(), fetchImpl: globalThis.fetch, log: item => process.stdout.write(`${JSON.stringify(item)}\n`)});
     process.stdout.write(`${JSON.stringify(result)}\n`);
-    return 0;
+    return result.status === 'failed' ? 1 : 0;
   } finally { db.close(); }
 }
 

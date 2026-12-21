@@ -155,3 +155,18 @@ test('runs results-only mode even when the base market cycle fails', async () =>
   assert.equal(result.basketballResults.status, 'succeeded');
   scheduler.stop();
 });
+
+test('backs off a failed results-only attempt until the interval elapses', async () => {
+  let resultsCalls = 0;
+  const scheduler = createMarketCaptureScheduler({
+    env: {PSL_BASKETBALL_RESULTS_DIRECT: 'true', PSL_BASKETBALL_RESULTS_INTERVAL_MS: '3600000'},
+    runCycle: async () => ({status: 'succeeded'}),
+    runBasketballResultsCycle: async () => { resultsCalls += 1; throw new Error('Flashscore outage'); },
+    now: () => '2026-12-04T00:00:00.000Z',
+    setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn() {}},
+  });
+  await scheduler.start();
+  await scheduler.tick();
+  assert.equal(resultsCalls, 1);
+  scheduler.stop();
+});
