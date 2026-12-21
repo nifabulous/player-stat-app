@@ -117,3 +117,51 @@ test('keeps overtime scope unknown for an unqualified full-game market', () => {
   assert.equal(quotes[0].market, 'points');
   assert.equal(quotes[0].includesOvertime, null);
 });
+
+test('normalizes SportyBet NBA player total props and milestone alternate ladders without polluting game totals', () => {
+  const quotes = normalizeSportyBetBasketballMarketQuotes({
+    eventId: 'sr:match:nba-1',
+    homeTeamName: 'Orlando Magic',
+    awayTeamName: 'Sacramento Kings',
+    markets: [
+      {id: '921', name: 'Player total points', desc: 'Bane, Desmond total points (incl. overtime)', specifier: 'total=19.5|player=sr:player:1168552', outcomes: [
+        {id: '12', desc: 'Over 19.5', odds: '1.81'},
+        {id: '13', desc: 'Under 19.5', odds: '1.90'},
+      ]},
+      {id: '922', name: 'Player total assists', desc: 'Suggs, Jalen total assists (incl. overtime)', specifier: 'total=5.5|player=sr:player:2080521', outcomes: [
+        {id: '12', desc: 'Over 5.5', odds: '1.78'},
+        {id: '13', desc: 'Under 5.5', odds: '1.93'},
+      ]},
+      {id: '923', name: 'Player total rebounds', desc: 'Sabonis, Domantas total rebounds (incl. overtime)', specifier: 'total=10.5|player=sr:player:996309', outcomes: [
+        {id: '12', desc: 'Over 10.5', odds: '1.85'},
+        {id: '13', desc: 'Under 10.5', odds: '1.85'},
+      ]},
+      {id: '924', name: 'Player total 3-point field goals', desc: 'LaVine, Zach total 3-point field goals (incl. overtime)', specifier: 'total=2.5|player=sr:player:607400', outcomes: [
+        {id: '12', desc: 'Over 2.5', odds: '2.10'},
+        {id: '13', desc: 'Under 2.5', odds: '1.67'},
+      ]},
+      {id: '770', name: 'Player assists', desc: 'Player assists (incl. overtime)', specifier: 'variant=pre:playerprops:73720006:607400', outcomes: [
+        {id: '1', desc: 'LaVine, Zach 2+', odds: '1.25'},
+        {id: '2', desc: 'LaVine, Zach 3+', odds: '2.05'},
+        {id: '3', desc: 'LaVine, Zach 4+', odds: '3.60', isActive: false},
+      ]},
+    ],
+  });
+  assert.equal(quotes.length, 10);
+  assert.equal(quotes.filter(q => q.entityType === 'match').length, 0, 'player props must never leak into match totals');
+  const ptsOver = quotes.find(q => q.sourceMarketId === '921' && q.selection === 'over');
+  assert.equal(ptsOver.market, 'points');
+  assert.equal(ptsOver.entityName, 'Desmond Bane');
+  assert.equal(ptsOver.entityKey, 'sr:player:1168552');
+  assert.equal(ptsOver.line, 19.5);
+  assert.equal(ptsOver.product, 'standalone');
+  const threeUnder = quotes.find(q => q.sourceMarketId === '924' && q.selection === 'under');
+  assert.equal(threeUnder.market, 'threes');
+  assert.equal(threeUnder.entityName, 'Zach LaVine');
+  const ladder = quotes.filter(q => q.sourceMarketId === '770');
+  assert.equal(ladder.length, 2, 'inactive milestone outcome must be skipped');
+  assert.deepEqual(ladder.map(q => [q.entityName, q.threshold, q.line, q.selection, q.odds]), [
+    ['Zach LaVine', 2, 1.5, 'over', 1.25],
+    ['Zach LaVine', 3, 2.5, 'over', 2.05],
+  ]);
+});
