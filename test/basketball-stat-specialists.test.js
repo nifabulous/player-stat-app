@@ -109,6 +109,33 @@ test('reconcileTeamMinutes caps upward starter minutes realistically when teamma
   assert.ok(Math.abs(summed - 240) <= 0.1, `summed player minutes should stay ~240, got ${summed}`);
 });
 
+test('reconcileTeamMinutes prioritizes same-position backup when a center is out', () => {
+  const {reconcileTeamMinutes} = require('../server/nba-specialist-minutes');
+  const teamItems = [
+    {playerId: 'g1', position: 'PG', expectedMinutes: 32, reasonCodes: []},
+    {playerId: 'g2', position: 'SG', expectedMinutes: 30, reasonCodes: []},
+    {playerId: 'w1', position: 'SF', expectedMinutes: 28, reasonCodes: []},
+    {playerId: 'w2', position: 'SF', expectedMinutes: 26, reasonCodes: []},
+    {playerId: 'f1', position: 'PF', expectedMinutes: 24, reasonCodes: []},
+    {playerId: 'bg', position: 'PG', expectedMinutes: 14, reasonCodes: []},
+    {playerId: 'bw', position: 'SF', expectedMinutes: 14, reasonCodes: []},
+    {playerId: 'bc', position: 'C', expectedMinutes: 14, reasonCodes: []},
+    {playerId: 'b2', position: 'SG', expectedMinutes: 12, reasonCodes: []},
+    {playerId: 'b3', position: 'SF', expectedMinutes: 10, reasonCodes: []},
+    {playerId: 'out_c', position: 'C', expectedMinutes: 34, reasonCodes: ['INJURY_OUT']},
+  ];
+  const played = new Map(teamItems.map(i => [`t1:${i.playerId}`, new Set(['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9'])]));
+  const summary = reconcileTeamMinutes(teamItems, {
+    teamId: 't1',
+    teamRecentGameIds: ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10'],
+    playerPlayedGameIds: played,
+  });
+  const backupC = teamItems.find(i => i.playerId === 'bc');
+  const backupG = teamItems.find(i => i.playerId === 'bg');
+  assert.ok(backupC.expectedMinutes > backupG.expectedMinutes + 2, `backup center (${backupC.expectedMinutes}) should gain noticeably more than backup guard (${backupG.expectedMinutes})`);
+  assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1);
+});
+
 test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summaries', () => {
   const spec = resolveStatSpec('steals');
   const history = Array.from({length: 12}, (_, i) => ({minutes: 30, value: i % 2 === 0 ? 2 : 1}));
