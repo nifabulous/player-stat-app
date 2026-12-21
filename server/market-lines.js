@@ -271,7 +271,7 @@ const VERIFIED_SPORTYBET_FULL_GAME_TOTAL_IDS = new Set(['18', '225']);
 function isVerifiedGameTotalRow(row) {
   if (String(row?.provider || '').toLowerCase() !== 'sportybet') return true;
   const sourceMarketId = row?.payload?.sourceMarketId ?? row?.payload?.metadata?.sourceMarketId ?? null;
-  if (sourceMarketId === null || sourceMarketId === undefined || sourceMarketId === '') return true;
+  if (sourceMarketId === null || sourceMarketId === undefined || sourceMarketId === '') return false;
   return VERIFIED_SPORTYBET_FULL_GAME_TOTAL_IDS.has(String(sourceMarketId));
 }
 

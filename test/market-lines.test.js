@@ -290,10 +290,10 @@ test('gameTotalSnapshot keeps newest odds instead of letting older quotes overwr
   const db = openDb(':memory:');
   marketFixture(db);
   importMarketLines(db, {provider: 'sportybet', capturedAt: '2026-11-27T16:00:00.000Z', now: '2026-11-27T16:01:00.000Z', rows: [
-    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.75, underOdds: 2.05},
+    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.75, underOdds: 2.05, sourceMarketId: '225'},
   ]});
   importMarketLines(db, {provider: 'sportybet', capturedAt: '2026-11-27T17:00:00.000Z', now: '2026-11-27T17:01:00.000Z', rows: [
-    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.92, underOdds: 1.86},
+    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.92, underOdds: 1.86, sourceMarketId: '225'},
   ]});
   const snap = gameMarketSnapshot(db, {gameId: 'market-game', cutoffAt: '2026-11-27T18:00:00.000Z'});
   assert.equal(snap.total.line, 224.5);
@@ -312,6 +312,7 @@ test('gameTotalSnapshot excludes unverified SportyBet sub-period market IDs', ()
   importMarketLines(db, {provider: 'sportybet', capturedAt: '2026-11-27T17:00:00.000Z', now: '2026-11-27T17:01:00.000Z', rows: [
     {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 33.5, overOdds: 1.85, underOdds: 1.85, sourceMarketId: '921'},
     {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 49.5, overOdds: 1.85, underOdds: 1.85, sourceMarketId: '1193'},
+    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 61.5, overOdds: 1.85, underOdds: 1.85},
   ]});
   const snap = gameMarketSnapshot(db, {gameId: 'market-game', cutoffAt: '2026-11-27T18:00:00.000Z'});
   assert.equal(snap.total.line, 222.5);
