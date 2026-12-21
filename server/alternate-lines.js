@@ -107,7 +107,7 @@ function evaluateSingleLine({
     options,
   });
 
-  const expectedValue = round(conditionalProb * numericOdds - 1, 4);
+  const expectedValue = round(nonPushMass * (conditionalProb * numericOdds - 1), 4);
   const edge = marketProb !== null ? round(conditionalProb - marketProb, 4) : null;
 
   return {
