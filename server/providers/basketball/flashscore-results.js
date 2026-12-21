@@ -17,8 +17,11 @@ const DEFAULT_HEADERS = Object.freeze({
   'accept-language': 'en-US,en;q=0.9',
   origin: 'https://www.flashscore.com',
   referer: 'https://www.flashscore.com/',
-  'x-fsign': process.env.PSL_FLASHSCORE_FEED_SIGN || 'SW9D1eZo',
 });
+
+function requestHeaders() {
+  return {...DEFAULT_HEADERS, 'x-fsign': process.env.PSL_FLASHSCORE_FEED_SIGN || 'SW9D1eZo'};
+}
 
 const COMPETITIONS = Object.freeze({
   euroleague: {key: 'euroleague', league: 'EuroLeague', season: '2026/27', path: '/basketball/europe/euroleague/results/'},
@@ -55,7 +58,7 @@ function feedUrl(config, page, type) {
 }
 
 async function fetchText(url, fetchImpl) {
-  const response = await fetchWithTimeout(fetchImpl, url, {headers: DEFAULT_HEADERS});
+  const response = await fetchWithTimeout(fetchImpl, url, {headers: requestHeaders()});
   if (!response?.ok) {
     const error = new Error(`Flashscore request returned HTTP ${response?.status || 'error'}`);
     error.status = response?.status;
