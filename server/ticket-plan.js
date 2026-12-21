@@ -1,6 +1,7 @@
 'use strict';
 
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
+const {evaluatePredictionRobustness} = require('./prediction-robustness');
 
 const DEFAULT_TICKET_LIMITS = {
   maxLegs: 3,
@@ -59,6 +60,25 @@ function rejectionReasons(leg, limits) {
   if (leg.edge === null || leg.edge < limits.minEdge) return ['edge-below-floor'];
   const effectiveEv = (leg.modelProbability * leg.odds) - 1;
   if (!Number.isFinite(effectiveEv) || effectiveEv <= limits.minExpectedValue) return ['expected-value-below-floor'];
+  // Production robustness gate: when projection + history are supplied, block
+  // fragile (PASS) or extreme-disagreement (RECHECK) legs automatically.
+  const proj = finite(leg.projection);
+  if (proj !== null && leg.line !== null && Array.isArray(leg.history) && leg.history.length > 0 && (leg.side === 'over' || leg.side === 'under')) {
+    const robustness = evaluatePredictionRobustness({
+      side: leg.side,
+      line: leg.line,
+      projection: proj,
+      history: leg.history,
+      expectedMinutes: finite(leg.expectedMinutes),
+      odds: leg.odds,
+      modelProbability: leg.modelProbability,
+      marketProbability: finite(leg.marketProbability),
+      phi: finite(leg.phi) ?? 0.12,
+    });
+    leg.robustness = robustness;
+    if (robustness.decision === 'RECHECK') return ['robustness-recheck'];
+    if (robustness.decision === 'PASS') return ['robustness-pass'];
+  }
   return [];
 }
 

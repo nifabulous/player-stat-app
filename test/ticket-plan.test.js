@@ -142,3 +142,35 @@ test('ticket planning rejects missing EV when recalculated EV is non-positive an
   assert.equal(plan.sameGameMultis.length, 0, 'cross-provider and un-providered legs must not form SGMs');
 });
 
+test('ticket planning blocks fragile and RECHECK legs when robustness inputs are provided', () => {
+  const plan = buildTicketPlan([
+    leg('fragile', {
+      side: 'under',
+      line: 5.5,
+      projection: 5.25,
+      history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+      expectedMinutes: 32,
+      odds: 1.91,
+      modelProbability: 0.60,
+      marketProbability: 0.48,
+      edge: 0.12,
+    }),
+    leg('recheck', {
+      side: 'under',
+      line: 7.5,
+      projection: 3.8,
+      history: [4, 3, 5, 4, 2, 3, 4, 5, 3, 4],
+      expectedMinutes: 19,
+      odds: 1.78,
+      modelProbability: 0.91,
+      marketProbability: 0.52,
+      edge: 0.39,
+    }),
+  ]);
+  assert.equal(plan.eligible.length, 0);
+  assert.deepEqual(plan.rejected.map(r => [r.id, r.reasons]), [
+    ['fragile', ['robustness-pass']],
+    ['recheck', ['robustness-recheck']],
+  ]);
+});
+

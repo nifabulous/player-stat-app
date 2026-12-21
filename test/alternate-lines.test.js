@@ -68,3 +68,33 @@ test('ranks strong stress-tested alternate line as bestCandidate over fragile li
 test('rejects negative projections', () => {
   assert.throws(() => evaluateAlternateLineLadder({market: 'assists', projection: -1, quotes: []}), /non-negative/);
 });
+
+test('POST /api/agents/alternate-lines validates input and returns ranked ladder', async () => {
+  const {handleAgentInsightsRequest} = require('../server/agent-insights-route');
+  const send = (status, body) => ({status, body});
+
+  const badMethod = await handleAgentInsightsRequest({
+    url: new URL('http://localhost/api/agents/alternate-lines'),
+    req: {method: 'GET'},
+    readJsonBody: async () => ({}),
+    send,
+  });
+  assert.equal(badMethod.status, 405);
+
+  const okRes = await handleAgentInsightsRequest({
+    url: new URL('http://localhost/api/agents/alternate-lines'),
+    req: {method: 'POST'},
+    readJsonBody: async () => ({
+      playerName: 'Giannis Antetokounmpo',
+      market: 'assists',
+      projection: 4.99,
+      history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+      expectedMinutes: 31.71,
+      phi: 0.18,
+      quotes: [{line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm'}],
+    }),
+    send,
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.totalLinesEvaluated, 2);
+});

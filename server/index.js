@@ -186,7 +186,7 @@ function createHandler({db, env = process.env}) {
       return send(res, 400, {error: 'malformed request target'});
     }
     try {
-      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists', '/api/agents/basketball-games'].includes(url.pathname);
+      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists', '/api/agents/basketball-games', '/api/agents/alternate-lines'].includes(url.pathname);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
 
     if (url.pathname === '/favicon.ico') {
@@ -240,7 +240,7 @@ function createHandler({db, env = process.env}) {
 
     if (handleMonitoringRequest({db, url, send: (status, body) => send(res, status, body)})) return;
 
-    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/specialist-changes' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/three-pm' || url.pathname === '/api/agents/three-pm/eval' || url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/') || url.pathname === '/api/agents/basketball-specialists' || url.pathname === '/api/agents/basketball-games' || url.pathname === '/api/agents/basketball-games/backtest' || url.pathname === '/api/agents/chat') {
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/specialist-changes' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/three-pm' || url.pathname === '/api/agents/three-pm/eval' || url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/') || url.pathname === '/api/agents/basketball-specialists' || url.pathname === '/api/agents/basketball-games' || url.pathname === '/api/agents/basketball-games/backtest' || url.pathname === '/api/agents/alternate-lines' || url.pathname === '/api/agents/chat') {
       return await handleAgentInsightsRequest({db, url, req, readJsonBody, send: (status, body) => send(res, status, body)});
     }
 
