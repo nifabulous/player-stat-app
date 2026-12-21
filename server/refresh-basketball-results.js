@@ -121,7 +121,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   try {
     const result = await runBasketballResultsRefresh({db, args, now: new Date().toISOString(), fetchImpl: globalThis.fetch, log: item => process.stdout.write(`${JSON.stringify(item)}\n`)});
     process.stdout.write(`${JSON.stringify(result)}\n`);
-    return result.status === 'failed' ? 1 : 0;
+    return result.status === 'succeeded' ? 0 : 1;
   } finally { db.close(); }
 }
 
