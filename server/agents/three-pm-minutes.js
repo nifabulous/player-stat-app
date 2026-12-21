@@ -61,10 +61,12 @@ function reconcileTeamMinutes(teamItems, {
       item.expectedMinutes = 0;
       item.expectedTpa = 0;
       item.expectedTpm = 0;
-      item.p1Plus = 0;
-      item.p2Plus = 0;
-      item.p3Plus = 0;
-      item.p4Plus = 0;
+      const zeroLadder = {};
+      for (let k = 1; k <= 10; k += 1) {
+        zeroLadder[`p${k}Plus`] = 0;
+        item[`p${k}Plus`] = 0;
+      }
+      item.probabilities = zeroLadder;
       continue;
     }
     rawTotal += rawMin;
@@ -161,10 +163,13 @@ function reconcileTeamMinutes(teamItems, {
     item.expectedTpa = round(expTpa, 3);
     item.expectedTpm = round(expTpm, 3);
     if (typeof negbinProbAtLeast === 'function') {
-      item.p1Plus = round(negbinProbAtLeast(expTpm, 1, phi), 6);
-      item.p2Plus = round(negbinProbAtLeast(expTpm, 2, phi), 6);
-      item.p3Plus = round(negbinProbAtLeast(expTpm, 3, phi), 6);
-      item.p4Plus = round(negbinProbAtLeast(expTpm, 4, phi), 6);
+      const ladder = {};
+      for (let k = 1; k <= 10; k += 1) {
+        const val = round(negbinProbAtLeast(expTpm, k, phi), 6);
+        ladder[`p${k}Plus`] = val;
+        item[`p${k}Plus`] = val;
+      }
+      item.probabilities = ladder;
     }
     if (Array.isArray(item.reasonCodes)) {
       const hasLow = item.reasonCodes.includes('LOW_VOLUME');
