@@ -48,27 +48,26 @@ function resolveBasketballClubAndTeam(db, {
       ? db.prepare('SELECT id, name FROM canonical_teams WHERE sport = ? AND league = ?')
         .all('basketball', competition.league)
         .filter(team => {
-          const canonicalTokens = normalizeTeamName(team.name).split(' ').filter(Boolean);
-          const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
           const siblingShortNames = observedTeamNames.filter(observedName => {
             if (observedName === name) return false;
             const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
             return siblingTokens.length === 1 && teamNamesMatch(name, observedName);
           });
-          const longSiblingNames = observedTeamNames.filter(observedName => {
-            if (observedName === name) return false;
-            const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
-            return siblingTokens.length > 1 && teamNamesMatch(name, observedName);
-          });
-          // A short city label such as "Beijing" must not bind to a longer
-          // existing club when several clubs share that city.
-          if (siblingShortNames.some(sibling => normalizeTeamName(team.name) === normalizeTeamName(sibling))) return false;
-          if (observedTokens.length === 1
-            && longSiblingNames.some(sibling => normalizeTeamName(team.name) === normalizeTeamName(sibling))) return false;
+          const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
+          if (observedTokens.length > 1
+            && siblingShortNames.some(sibling => normalizeTeamName(team.name) === normalizeTeamName(sibling))) return false;
           return teamNamesMatch(team.name, name);
         })
       : exact;
-    if (variants.length === 1) {
+    const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
+    const longSiblingNames = observedTeamNames.filter(observedName => {
+      if (observedName === name) return false;
+      const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
+      return siblingTokens.length > 1 && teamNamesMatch(name, observedName);
+    });
+    const ambiguousShortName = exact.length === 0 && observedTokens.length === 1
+      && (variants.length > 1 || longSiblingNames.length > 0);
+    if (variants.length === 1 && !ambiguousShortName) {
       teamId = variants[0].id;
       resolution = 'name-team';
     } else {

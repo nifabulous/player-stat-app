@@ -104,3 +104,22 @@ test('rejects only the observed long sibling when multiple canonical teams share
   assert.equal(resolved.created, false);
   db.close();
 });
+
+test('does not bind a short city label when another canonical sibling is unobserved', () => {
+  const db = openDb(':memory:');
+  const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
+  insert.run('beijing-royal', 'basketball', 'Chinese Basketball Association', 'Beijing Royal Fighters');
+  insert.run('beijing-ducks', 'basketball', 'Chinese Basketball Association', 'Beijing Ducks');
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-cba-team-beijing-short',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing',
+    observedTeamNames: ['Beijing Ducks'],
+  });
+  assert.equal(resolved.created, true);
+  assert.notEqual(resolved.teamId, 'beijing-royal');
+  assert.notEqual(resolved.teamId, 'beijing-ducks');
+  db.close();
+});
