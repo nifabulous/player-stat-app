@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {importBasketballBatch} = require('../server/basketball/history-import');
-const {fetchFlashscoreBasketballCompetition} = require('../server/providers/basketball/flashscore-results');
+const {fetchFlashscoreBasketballCompetition, requestHeaders} = require('../server/providers/basketball/flashscore-results');
 
 function response(body, status = 200) {
   return {ok: status >= 200 && status < 300, status, text: async () => body};
@@ -21,6 +21,10 @@ function pageHtml(results, fixtures) {
     + `initialFeeds['results'] = { data: \`${results}\`, allEventsCount: 1, seasonId: 190 };\n`
     + `initialFeeds['fixtures'] = { data: \`${fixtures}\`, allEventsCount: 1, seasonId: 190 };`;
 }
+
+test('uses an injected Flashscore feed signature when provided', () => {
+  assert.equal(requestHeaders({PSL_FLASHSCORE_FEED_SIGN: 'custom-signature'})['x-fsign'], 'custom-signature');
+});
 
 test('fetches Flashscore basketball final scores and scheduled fixtures without player lines', async () => {
   const finalFeed = eventFeed({id: 'final-1', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000), homeScore: 91, awayScore: 84, home: 'Alpha', away: 'Beta'});

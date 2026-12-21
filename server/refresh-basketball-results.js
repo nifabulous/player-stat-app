@@ -15,7 +15,9 @@ const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 
 function parseArgs(argv = [], env = process.env) {
   const out = {
-    competitions: DEFAULT_COMPETITION_KEYS,
+    competitions: env.PSL_BASKETBALL_RESULTS_COMPETITIONS
+      ? env.PSL_BASKETBALL_RESULTS_COMPETITIONS.split(',').map(item => item.trim()).filter(Boolean)
+      : DEFAULT_COMPETITION_KEYS,
     season: env.PSL_BASKETBALL_RESULTS_SEASON || null,
     maxPages: Number(env.PSL_BASKETBALL_RESULTS_MAX_PAGES) || 20,
     db: env.PSL_DB || DEFAULT_DB,
@@ -84,6 +86,7 @@ async function runBasketballResultsRefresh({
       maxPages: options.maxPages || 20,
       includeFixtures: !options.noFixtures,
       now,
+      env,
       fetchImpl,
     });
     const imported = importBasketballBatch(db, batch, {

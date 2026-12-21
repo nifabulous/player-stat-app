@@ -14,6 +14,7 @@ test('refresh basketball results defaults to every non-NBA P1 competition', () =
   assert.equal(parsed.season, '2026/27');
   assert.equal(parsed.maxPages, 5);
   assert.equal(parsed.noFixtures, true);
+  assert.deepEqual(parseArgs([], {PSL_BASKETBALL_RESULTS_COMPETITIONS: 'eurocup,wnba'}).competitions, ['eurocup', 'wnba']);
 });
 
 test('refresh basketball results validates page bounds and competition names', () => {

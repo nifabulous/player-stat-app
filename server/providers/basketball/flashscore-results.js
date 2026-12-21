@@ -19,8 +19,8 @@ const DEFAULT_HEADERS = Object.freeze({
   referer: 'https://www.flashscore.com/',
 });
 
-function requestHeaders() {
-  return {...DEFAULT_HEADERS, 'x-fsign': process.env.PSL_FLASHSCORE_FEED_SIGN || 'SW9D1eZo'};
+function requestHeaders(env = process.env) {
+  return {...DEFAULT_HEADERS, 'x-fsign': env.PSL_FLASHSCORE_FEED_SIGN || 'SW9D1eZo'};
 }
 
 const COMPETITIONS = Object.freeze({
@@ -57,8 +57,8 @@ function feedUrl(config, page, type) {
   return `${FEED_HOST}/2/x/feed/${type}_1_${config.countryId}_${config.tournamentId}_${config.seasonId}_${page}_0_en_1`;
 }
 
-async function fetchText(url, fetchImpl) {
-  const response = await fetchWithTimeout(fetchImpl, url, {headers: requestHeaders()});
+async function fetchText(url, fetchImpl, env = process.env) {
+  const response = await fetchWithTimeout(fetchImpl, url, {headers: requestHeaders(env)});
   if (!response?.ok) {
     const error = new Error(`Flashscore request returned HTTP ${response?.status || 'error'}`);
     error.status = response?.status;
@@ -111,19 +111,20 @@ async function fetchFlashscoreBasketballCompetition({
   maxPages = 20,
   includeFixtures = true,
   now = new Date().toISOString(),
+  env = process.env,
 } = {}) {
   const configured = configuredCompetition(competition);
   const requestedSeason = season || configured.season;
   const pagePath = buildFlashscoreSeasonPath(configured.path, requestedSeason, configured.season);
   const pageUrl = `https://www.flashscore.com${pagePath}`;
-  const pageHtml = await fetchText(pageUrl, fetchImpl);
+  const pageHtml = await fetchText(pageUrl, fetchImpl, env);
   const initial = parseFlashscoreResultsPage(pageHtml);
   const pageConfig = parseFlashscoreTournamentPage(pageHtml);
   const config = {...configured, ...pageConfig, season: requestedSeason, seasonId: initial.seasonId};
 
   let resultsFeed = initial.feed;
   for (let page = 1; page <= maxPages; page += 1) {
-    const next = await fetchText(feedUrl(config, page, 'tr'), fetchImpl);
+    const next = await fetchText(feedUrl(config, page, 'tr'), fetchImpl, env);
     if (!next) break;
     resultsFeed += `¬${next}`;
   }
@@ -133,7 +134,7 @@ async function fetchFlashscoreBasketballCompetition({
       const initialFixtures = parseFlashscoreFixturesPage(pageHtml);
       fixtureFeed = initialFixtures.feed;
       for (let page = 1; page <= maxPages; page += 1) {
-        const next = await fetchText(feedUrl(config, page, 'tf'), fetchImpl);
+        const next = await fetchText(feedUrl(config, page, 'tf'), fetchImpl, env);
         if (!next) break;
         fixtureFeed += `¬${next}`;
       }
@@ -179,4 +180,5 @@ module.exports = {
   fetchFlashscoreBasketballResults,
   normalizeEvents,
   parseFlashscorePageFeed,
+  requestHeaders,
 };
