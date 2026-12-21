@@ -87,4 +87,23 @@ test('applies full five-minute shock consistently for low-minute under projectio
   const minuteScenario = res.stressTest.scenarios.find(s => s.key === 'minutes');
   assert.equal(minuteScenario.pass, false);
   assert.ok(minuteScenario.projection > 5, `expected low-minute +5 min shock above 5, got ${minuteScenario.projection}`);
+  assert.equal(res.decision, 'FORECAST_ONLY', 'missing odds/probability/history must not return CONSIDER');
+});
+
+test('fails stress test when stressed probability drops below break-even even if projection clears line', () => {
+  const res = evaluatePredictionRobustness({
+    side: 'under',
+    line: 6.5,
+    projection: 4.99,
+    history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+    expectedMinutes: 31.71,
+    odds: 1.50,
+    modelProbability: 0.7285,
+    marketProbability: 0.6667,
+    phi: 0.18,
+  });
+  const minuteScenario = res.stressTest.scenarios.find(s => s.key === 'minutes');
+  assert.equal(minuteScenario.clearsLine, true);
+  assert.equal(minuteScenario.clearsBreakEven, false);
+  assert.equal(minuteScenario.pass, false);
 });

@@ -286,3 +286,20 @@ test('accepts negative handicap lines from sportsbook markets', () => {
   db.close();
 });
 
+test('gameTotalSnapshot keeps newest odds instead of letting older quotes overwrite them', () => {
+  const db = openDb(':memory:');
+  marketFixture(db);
+  importMarketLines(db, {provider: 'sportybet', capturedAt: '2026-11-27T16:00:00.000Z', now: '2026-11-27T16:01:00.000Z', rows: [
+    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.75, underOdds: 2.05},
+  ]});
+  importMarketLines(db, {provider: 'sportybet', capturedAt: '2026-11-27T17:00:00.000Z', now: '2026-11-27T17:01:00.000Z', rows: [
+    {gameId: 'market-game', scope: 'game', market: 'points', selection: 'match', line: 224.5, overOdds: 1.92, underOdds: 1.86},
+  ]});
+  const snap = gameMarketSnapshot(db, {gameId: 'market-game', cutoffAt: '2026-11-27T18:00:00.000Z'});
+  assert.equal(snap.total.line, 224.5);
+  assert.equal(snap.total.capturedAt, '2026-11-27T17:00:00.000Z');
+  assert.equal(snap.total.over.odds, 1.92);
+  assert.equal(snap.total.under.odds, 1.86);
+  db.close();
+});
+
