@@ -49,7 +49,7 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     return handleBasketballGameRequest({db, url, req, readJsonBody, send});
   }
   if (url.pathname === '/api/agents/alternate-lines') {
-    return handleAlternateLinesRequest({url, req, readJsonBody, send});
+    return handleAlternateLinesRequest({db, url, req, readJsonBody, send});
   }
   if (url.pathname === '/api/agents/three-pm') {
     if (req?.method === 'POST') {
