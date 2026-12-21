@@ -95,6 +95,36 @@ test('reports no-matches when the feed has no canonical event or usable market',
   db.close();
 });
 
+test('uses a SportyBet event id fallback when the feed exposes id instead of eventId', async () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const feedEvent = {...detail, eventId: undefined, id: 'sr:match:bb-id-fallback', markets: []};
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/pcUpcomingEvents')) {
+      return response({bizCode: 10000, data: {totalNum: 1, tournaments: [{
+        id: 'sr:tournament:138', name: 'Euroleague', events: [feedEvent],
+      }]}});
+    }
+    if (parsed.pathname.endsWith('/event')) {
+      assert.equal(parsed.searchParams.get('eventId'), 'sr:match:bb-id-fallback');
+      return response({bizCode: 10000, data: detail});
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+  const result = await runSportyBetBasketballCapture({
+    db,
+    env: {PSL_SPORTYBET_BASE_URL: 'https://www.sportybet.com/api/ng'},
+    options: {competition: 'EuroLeague', season: '2026/27', now: '2026-12-05T10:00:00.000Z', captureWindow: 't1'},
+    fetchImpl,
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.matched, 1);
+  assert.equal(result.captures[0].eventId, 'sr:match:bb-id-fallback');
+  assert.equal(listMarketLines(db, {gameId: 'euro-game', provider: 'sportybet', limit: null})[0].payload.sourceEventId, 'sr:match:bb-id-fallback');
+  db.close();
+});
+
 test('bootstraps SportyBet fixtures when the direct scheduler has no due canonical games', async () => {
   const db = openDb(':memory:');
   const event = {
