@@ -12,7 +12,7 @@ function loadLatestRosterByTeam(db, {
              ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY confidence DESC, retrieved_at DESC) AS pos_rn
       FROM player_positions
       WHERE season = ? AND primary_position IS NOT NULL AND TRIM(primary_position) != ''
-        AND (retrieved_at IS NULL OR retrieved_at <= ?)
+        AND retrieved_at IS NOT NULL AND retrieved_at <= ?
     ),
     ranked AS (
       SELECT pgl.player_id AS playerId, pgl.team_id AS teamId,
