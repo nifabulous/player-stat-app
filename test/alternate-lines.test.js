@@ -98,3 +98,26 @@ test('POST /api/agents/alternate-lines validates input and returns ranked ladder
   assert.equal(okRes.status, 200);
   assert.equal(okRes.body.totalLinesEvaluated, 2);
 });
+
+test('rejects suspended, stale, unobserved, expired, and post-kickoff quotes', () => {
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Giannis Antetokounmpo',
+    market: 'assists',
+    projection: 4.99,
+    history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+    expectedMinutes: 31.71,
+    phi: 0.18,
+    asOf: '2026-12-21T20:00:00.000Z',
+    scheduledAt: '2026-12-22T00:30:00.000Z',
+    quotes: [
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', stale: true},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', suspended: true},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', estimated: true},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2025-01-15T12:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2026-12-22T01:00:00.000Z'},
+    ],
+  });
+  assert.equal(ladder.totalLinesEvaluated, 0);
+  assert.equal(ladder.bestCandidate, null);
+  assert.equal(ladder.rejectedQuoteCount, 5);
+});

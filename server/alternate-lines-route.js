@@ -23,6 +23,9 @@ async function handleAlternateLinesRequest({url, req, readJsonBody, send} = {}) 
       expectedMinutes: body.expectedMinutes,
       phi: body.phi,
       quotes: body.quotes,
+      asOf: body.asOf || null,
+      scheduledAt: body.scheduledAt || null,
+      ...(body.maxAgeHours !== undefined ? {maxAgeHours: Number(body.maxAgeHours)} : {}),
     });
     return send(200, result);
   } catch (error) {

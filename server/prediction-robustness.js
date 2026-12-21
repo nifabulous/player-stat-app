@@ -279,9 +279,19 @@ function evaluatePredictionRobustness({
   };
 }
 
+function calculatePushAwareEv({conditionalWinProb, pushProb = 0, odds}) {
+  const win = finite(conditionalWinProb);
+  const push = Math.max(0, Math.min(0.9999, finite(pushProb) ?? 0));
+  const price = finite(odds);
+  if (win === null || price === null || !(price > 1)) return null;
+  if (win < 0 || win > 1) return null;
+  return round((1 - push) * (win * price - 1), 4);
+}
+
 module.exports = {
   CUSHION_BANDS,
   DEFAULTS,
+  calculatePushAwareEv,
   classifyCushion,
   evaluatePredictionRobustness,
   runStressTests,
