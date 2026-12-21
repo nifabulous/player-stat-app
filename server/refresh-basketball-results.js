@@ -8,6 +8,7 @@ const {importBasketballBatch} = require('./basketball/history-import');
 const {
   COMPETITIONS,
   DEFAULT_COMPETITION_KEYS,
+  boundedMaxPages,
   fetchFlashscoreBasketballCompetition,
 } = require('./providers/basketball/flashscore-results');
 
@@ -19,7 +20,7 @@ function parseArgs(argv = [], env = process.env) {
       ? env.PSL_BASKETBALL_RESULTS_COMPETITIONS.split(',').map(item => item.trim()).filter(Boolean)
       : DEFAULT_COMPETITION_KEYS,
     season: env.PSL_BASKETBALL_RESULTS_SEASON || null,
-    maxPages: Number(env.PSL_BASKETBALL_RESULTS_MAX_PAGES) || 20,
+    maxPages: boundedMaxPages(Number(env.PSL_BASKETBALL_RESULTS_MAX_PAGES) || 20),
     db: env.PSL_DB || DEFAULT_DB,
     dryRun: false,
     refreshFinal: false,
@@ -48,7 +49,7 @@ function parseArgs(argv = [], env = process.env) {
     }
   }
   if (out.season && !/^\d{4}(?:\/\d{2})?$/.test(out.season)) throw new Error('--season must be a start year or season label');
-  if (!Number.isInteger(out.maxPages) || out.maxPages < 1 || out.maxPages > 100) throw new Error('--max-pages must be between 1 and 100');
+  out.maxPages = boundedMaxPages(out.maxPages);
   return out;
 }
 
@@ -70,11 +71,12 @@ async function runBasketballResultsRefresh({
       ? env.PSL_BASKETBALL_RESULTS_COMPETITIONS.split(',').map(item => item.trim()).filter(Boolean)
       : DEFAULT_COMPETITION_KEYS,
     season: env.PSL_BASKETBALL_RESULTS_SEASON || null,
-    maxPages: Number(env.PSL_BASKETBALL_RESULTS_MAX_PAGES) || 20,
+    maxPages: boundedMaxPages(Number(env.PSL_BASKETBALL_RESULTS_MAX_PAGES) || 20),
     dryRun: false,
     refreshFinal: false,
     noFixtures: false,
   };
+  options.maxPages = boundedMaxPages(options.maxPages || 20);
   const competitions = options.competitions || DEFAULT_COMPETITION_KEYS;
   const results = [];
   for (const requested of competitions) {

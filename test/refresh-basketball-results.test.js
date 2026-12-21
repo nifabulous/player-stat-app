@@ -19,5 +19,6 @@ test('refresh basketball results defaults to every non-NBA P1 competition', () =
 
 test('refresh basketball results validates page bounds and competition names', () => {
   assert.throws(() => parseArgs(['--max-pages', '0']), /between 1 and 100/);
+  assert.throws(() => parseArgs([], {PSL_BASKETBALL_RESULTS_MAX_PAGES: '101'}), /between 1 and 100/);
   assert.throws(() => parseArgs(['--competition', 'not-a-league']), /unknown Flashscore basketball competition/);
 });

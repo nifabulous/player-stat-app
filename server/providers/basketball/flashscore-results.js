@@ -57,6 +57,12 @@ function feedUrl(config, page, type) {
   return `${FEED_HOST}/2/x/feed/${type}_1_${config.countryId}_${config.tournamentId}_${config.seasonId}_${page}_0_en_1`;
 }
 
+function boundedMaxPages(value = 20) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) throw new Error('maxPages must be between 1 and 100');
+  return parsed;
+}
+
 async function fetchText(url, fetchImpl, env = process.env) {
   const response = await fetchWithTimeout(fetchImpl, url, {headers: requestHeaders(env)});
   if (!response?.ok) {
@@ -121,25 +127,29 @@ async function fetchFlashscoreBasketballCompetition({
   const initial = parseFlashscoreResultsPage(pageHtml);
   const pageConfig = parseFlashscoreTournamentPage(pageHtml);
   const config = {...configured, ...pageConfig, season: requestedSeason, seasonId: initial.seasonId};
+  const pageLimit = boundedMaxPages(maxPages);
 
   let resultsFeed = initial.feed;
-  for (let page = 1; page <= maxPages; page += 1) {
+  for (let page = 1; page <= pageLimit; page += 1) {
     const next = await fetchText(feedUrl(config, page, 'tr'), fetchImpl, env);
     if (!next) break;
     resultsFeed += `¬${next}`;
   }
   let fixtureFeed = '';
   if (includeFixtures) {
+    let initialFixtures;
     try {
-      const initialFixtures = parseFlashscoreFixturesPage(pageHtml);
+      initialFixtures = parseFlashscoreFixturesPage(pageHtml);
+    } catch (error) {
+      if (!/did not contain a fixtures feed/i.test(error.message)) throw error;
+    }
+    if (initialFixtures) {
       fixtureFeed = initialFixtures.feed;
-      for (let page = 1; page <= maxPages; page += 1) {
+      for (let page = 1; page <= pageLimit; page += 1) {
         const next = await fetchText(feedUrl(config, page, 'tf'), fetchImpl, env);
         if (!next) break;
         fixtureFeed += `¬${next}`;
       }
-    } catch (error) {
-      if (error?.status === 403 || error?.status === 429) throw error;
     }
   }
 
@@ -179,6 +189,7 @@ module.exports = {
   fetchFlashscoreBasketballCompetition,
   fetchFlashscoreBasketballResults,
   normalizeEvents,
+  boundedMaxPages,
   parseFlashscorePageFeed,
   requestHeaders,
 };

@@ -64,3 +64,15 @@ test('fetches Flashscore basketball final scores and scheduled fixtures without 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM player_game_lines').get().n, 0);
   db.close();
 });
+
+test('surfaces scheduled-feed network failures instead of dropping fixtures', async () => {
+  const finalFeed = eventFeed({id: 'final-1', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000), homeScore: 91, awayScore: 84});
+  const html = pageHtml(finalFeed, finalFeed);
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(html);
+    if (parsed.pathname.includes('/tf_')) throw new Error('fixture network outage');
+    return response('');
+  };
+  await assert.rejects(fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl}), /fixture network outage/);
+});
