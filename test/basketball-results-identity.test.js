@@ -123,3 +123,19 @@ test('does not bind a short city label when another canonical sibling is unobser
   assert.notEqual(resolved.teamId, 'beijing-ducks');
   db.close();
 });
+
+test('keeps an exact short label when the provider observes it beside a longer sibling', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('beijing', 'basketball', 'Chinese Basketball Association', 'Beijing', 1)").run();
+  const resolved = resolveBasketballClubAndTeam(db, {
+    provider: 'flashscore-web',
+    providerTeamId: 'flashscore-basketball-cba-team-beijing-exact',
+    season: '2026/27',
+    league: 'Chinese Basketball Association',
+    name: 'Beijing',
+    observedTeamNames: ['Beijing', 'Beijing Royal Fighters'],
+  });
+  assert.equal(resolved.teamId, 'beijing');
+  assert.equal(resolved.created, false);
+  db.close();
+});
