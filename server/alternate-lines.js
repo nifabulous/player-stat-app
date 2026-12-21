@@ -22,7 +22,9 @@ function validateQuote(quote, {asOf = null, scheduledAt = null, maxAgeHours = DE
   if (quote.observed === false || quote.estimated === true) reasons.push('unobserved-quote');
   const line = finite(quote.line);
   if (line === null) reasons.push('missing-line');
-  if (quote.capturedAt) {
+  if (!quote.capturedAt) {
+    reasons.push('missing-captured-at');
+  } else {
     const capMs = Date.parse(quote.capturedAt);
     if (!Number.isFinite(capMs)) {
       reasons.push('invalid-captured-at');
@@ -36,8 +38,6 @@ function validateQuote(quote, {asOf = null, scheduledAt = null, maxAgeHours = DE
         if (capMs >= kickMs) reasons.push('post-kickoff-quote');
       }
     }
-  } else if (asOf || scheduledAt) {
-    reasons.push('missing-captured-at');
   }
   return reasons;
 }
@@ -139,7 +139,7 @@ function evaluateSingleLine({
     options,
   });
 
-  const expectedValue = calculatePushAwareEv({conditionalWinProb: conditionalProb, pushProb: pushProb, odds: numericOdds});
+  const expectedValue = round(calculatePushAwareEv({conditionalWinProb: conditionalProb, pushProb: pushProb, odds: numericOdds}), 4);
   const edge = marketProb !== null ? round(conditionalProb - marketProb, 4) : null;
 
   return {

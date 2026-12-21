@@ -30,8 +30,12 @@ function normalizeLeg(raw, index) {
   const leg = raw && typeof raw === 'object' ? {...raw} : {};
   const odds = finite(leg.odds);
   const modelProbability = finite(leg.modelProbability ?? leg.probability);
-  const pushProbability = Math.max(0, Math.min(0.9999, finite(leg.pushProbability) ?? 0));
-  const computedEv = odds !== null && odds > 1 && modelProbability !== null && modelProbability > 0 && modelProbability < 1
+  const rawPush = leg.pushProbability;
+  const pushSupplied = rawPush !== undefined && rawPush !== null;
+  const parsedPush = pushSupplied ? finite(rawPush) : 0;
+  const pushInvalid = pushSupplied && (parsedPush === null || parsedPush < 0 || parsedPush > 1);
+  const pushProbability = pushInvalid ? null : parsedPush;
+  const computedEv = !pushInvalid && odds !== null && odds > 1 && modelProbability !== null && modelProbability > 0 && modelProbability < 1
     ? calculatePushAwareEv({conditionalWinProb: modelProbability, pushProb: pushProbability, odds})
     : null;
   return {
@@ -60,6 +64,7 @@ function rejectionReasons(leg, limits) {
   if (leg.stale) return ['stale-market'];
   if (leg.suspended) return ['suspended-market'];
   if (leg.playerId && leg.line === null) return ['missing-line'];
+  if (leg.pushProbability === null) return ['invalid-push-probability'];
   if (leg.odds === null || leg.odds <= 1) return ['missing-price'];
   if (leg.modelProbability === null || leg.modelProbability <= 0 || leg.modelProbability >= 1) return ['probability-below-floor'];
   if (leg.modelProbability < limits.minProbability) return ['probability-below-floor'];
@@ -207,9 +212,10 @@ function buildTicketPlan(rawLegs, options = {}) {
       cohort.legs.push(leg);
     }
   }
+  const maxEdge = list => Math.max(...list.map(leg => leg.edge ?? -Infinity));
   const bestCohort = [...cohorts.values()]
     .sort((a, b) => b.games.size - a.games.size
-      || ((b.legs[0]?.edge ?? -Infinity) - (a.legs[0]?.edge ?? -Infinity))
+      || (maxEdge(b.legs) - maxEdge(a.legs))
       || a.key.localeCompare(b.key))[0];
   const shortLegs = bestCohort ? bestCohort.legs : [];
   const multiLegs = shortLegs.slice(0, Math.min(limits.maxLegs, limits.maxMultiLegs));

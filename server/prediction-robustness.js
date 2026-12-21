@@ -286,7 +286,7 @@ function calculatePushAwareEv({conditionalWinProb, pushProb = 0, odds}) {
   if (win === null || push === null || price === null || !(price > 1)) return null;
   if (win < 0 || win > 1 || push < 0 || push > 1) return null;
   if (push === 1) return 0;
-  return round((1 - push) * (win * price - 1), 4);
+  return (1 - push) * (win * price - 1);
 }
 
 module.exports = {
