@@ -69,5 +69,6 @@ test('reuses a preloaded scheduled game when SportyBet adds sponsor or city toke
   assert.equal(result.gamesCreated, 0);
   assert.equal(result.gameIds[0], 'pre-game');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM games WHERE league='EuroLeague'").get().n, 1);
+  assert.equal(db.prepare("SELECT selected_source AS source FROM games WHERE id='pre-game'").get().source, 'euroleague-api');
   db.close();
 });

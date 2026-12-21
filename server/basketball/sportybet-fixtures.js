@@ -118,7 +118,7 @@ function syncSportyBetBasketballFixtures(db, {events = [], season = '2026/27', n
         VALUES (?, 'basketball', ?, ?, ?, 'scheduled', ?, ?, NULL, NULL, 'sportybet', ?)
         ON CONFLICT(id) DO UPDATE SET league = excluded.league, season = excluded.season,
           scheduled_at = excluded.scheduled_at, home_team_id = excluded.home_team_id,
-          away_team_id = excluded.away_team_id, selected_source = excluded.selected_source,
+          away_team_id = excluded.away_team_id, selected_source = games.selected_source,
           updated_at = excluded.updated_at
         WHERE games.status = 'scheduled'`).run(resolvedGame.id, resolved.league, season, scheduledAt, teams.homeTeamId, teams.awayTeamId, now);
       if (!existing) gamesCreated += 1;
