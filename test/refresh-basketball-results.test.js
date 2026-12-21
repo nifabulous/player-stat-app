@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const {DEFAULT_COMPETITION_KEYS, parseArgs} = require('../server/refresh-basketball-results');
+const {DEFAULT_COMPETITION_KEYS, main, parseArgs} = require('../server/refresh-basketball-results');
 
 test('refresh basketball results defaults to every non-NBA P1 competition', () => {
   assert.equal(DEFAULT_COMPETITION_KEYS.includes('nba'), false);
@@ -21,4 +21,8 @@ test('refresh basketball results validates page bounds and competition names', (
   assert.throws(() => parseArgs(['--max-pages', '0']), /between 1 and 100/);
   assert.throws(() => parseArgs([], {PSL_BASKETBALL_RESULTS_MAX_PAGES: '101'}), /between 1 and 100/);
   assert.throws(() => parseArgs(['--competition', 'not-a-league']), /unknown Flashscore basketball competition/);
+});
+
+test('refresh help exits successfully', async () => {
+  assert.equal(await main(['--help']), 0);
 });

@@ -104,3 +104,32 @@ test('fetches upcoming fixtures from the separate Flashscore fixtures page', asy
   assert.equal(batch.finishedGames, 1);
   assert.equal(batch.scheduledGames, 1);
 });
+
+test('skips malformed same-team events before canonical import', async () => {
+  const malformed = eventFeed({id: 'same-team', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000), homeScore: 80, awayScore: 80})
+    .replace('¬PY÷same-team-away', '¬PY÷same-team-home');
+  const valid = eventFeed({id: 'valid-game', timestamp: Math.floor(Date.parse('2026-12-20T19:00:00.000Z') / 1000), homeScore: 90, awayScore: 80});
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(resultsPageHtml(`${malformed}${valid}`));
+    if (parsed.pathname.endsWith('/fixtures/')) return response(fixturesPageHtml(''));
+    return response('');
+  };
+  const batch = await fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl});
+  assert.equal(batch.fetchedEvents, 2);
+  assert.equal(batch.skippedGames, 1);
+  assert.equal(batch.games.length, 1);
+});
+
+test('does not import a finished event when Flashscore omits its scores', async () => {
+  const scoreless = eventFeed({id: 'scoreless', timestamp: Math.floor(Date.parse('2026-12-20T18:00:00.000Z') / 1000)});
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/results/')) return response(resultsPageHtml(scoreless));
+    if (parsed.pathname.endsWith('/fixtures/')) return response(fixturesPageHtml(''));
+    return response('');
+  };
+  const batch = await fetchFlashscoreBasketballCompetition({competition: 'Chinese Basketball Association', fetchImpl});
+  assert.equal(batch.finishedGames, 0);
+  assert.equal(batch.games.length, 0);
+});
