@@ -65,7 +65,10 @@ function resolveBasketballClubAndTeam(db, {
       const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
       return siblingTokens.length > 1 && teamNamesMatch(name, observedName);
     });
-    const ambiguousShortName = exact.length === 0 && observedTokens.length === 1
+    const exactObserved = exact.length === 1 && observedTeamNames.includes(name);
+    // An exact provider label observed in the same batch is positive identity
+    // evidence, even when another club shares its city token.
+    const ambiguousShortName = !exactObserved && observedTokens.length === 1
       && (variants.length > 1 || longSiblingNames.length > 0);
     if (variants.length === 1 && !ambiguousShortName) {
       teamId = variants[0].id;
