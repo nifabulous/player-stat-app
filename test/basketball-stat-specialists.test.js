@@ -164,6 +164,12 @@ test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summa
   assert.ok(scored.probabilities.p1Plus >= scored.probabilities.p2Plus);
   assert.ok(scored.probabilities.p2Plus >= scored.probabilities.p3Plus);
   assert.ok(scored.probabilities.p3Plus >= scored.probabilities.p4Plus);
+  assert.ok(scored.probabilities.p4Plus >= scored.probabilities.p5Plus);
+  assert.ok(scored.probabilities.p5Plus >= scored.probabilities.p6Plus);
+  const astSpec = resolveStatSpec('assists');
+  for (const rung of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    assert.ok(astSpec.thresholds.includes(rung), `assists ladder should include ${rung}+`);
+  }
 });
 
 test('runs all five specialists end-to-end with injury exclusions and strict runId retrieval', () => {

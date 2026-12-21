@@ -4,6 +4,8 @@ const common = require('./sportybet-common');
 
 const SPORT_ID = 'sr:sport:2';
 const DEFAULT_MARKET_IDS = Object.freeze(['1', '18', '219']);
+const VERIFIED_FULL_GAME_TOTAL_IDS = new Set(['18', '225']);
+const EXCLUDED_GAME_TOTAL_TEXT = /highest|lowest|quarter|half|race|margin|consecutive|odd\s*\/\s*even|home|away|team|player|3-?point|three|assist|rebound|steal|block|turnover|foul/i;
 
 function number(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -81,12 +83,19 @@ function inactiveOutcome(outcome) {
 function normalizeSportyBetBasketballMarketQuotes(event) {
   const quotes = [];
   for (const market of Array.isArray(event?.markets) ? event.markets : []) {
+    const marketId = String(market?.id || '').trim();
     const text = `${market?.name || ''} ${market?.desc || ''} ${market?.marketName || ''}`.toLowerCase();
-    const looksLikeTotal = String(market?.id || '') === '18' || /over\s*\/\s*under|over.?under|total\s*points/.test(text);
+    const looksLikeTotal = VERIFIED_FULL_GAME_TOTAL_IDS.has(marketId)
+      || /over\s*\/\s*under|over.?under|total\s*points/.test(text);
     if (!looksLikeTotal) continue;
     const period = periodForMarket(market);
     const overtime = includesOvertime(market, period);
     const side = teamSide(market, event);
+    // Reject unverified full-game total market IDs and special/sub-period
+    // totals so they can never pollute `points` (full-game total).
+    if (!side && period === 'ft' && !VERIFIED_FULL_GAME_TOTAL_IDS.has(marketId)) {
+      if (EXCLUDED_GAME_TOTAL_TEXT.test(text) || marketId !== '') continue;
+    }
     const entityType = side ? 'team' : 'match';
     const entityKey = side || '';
     const marketKeyValue = marketKey(period, overtime, side);
@@ -143,6 +152,7 @@ async function fetchSportyBetBasketballEventMarkets(options = {}) {
 module.exports = {
   DEFAULT_BASE_URL: common.DEFAULT_BASE_URL,
   DEFAULT_MARKET_IDS,
+  VERIFIED_FULL_GAME_TOTAL_IDS,
   SPORT_ID,
   fetchSportyBetBasketballEventMarkets,
   fetchSportyBetBasketballEvents,

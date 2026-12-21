@@ -5,6 +5,10 @@
 // genuine zeros. Each stat uses tailored half-lives, shrinkage priors, and
 // Negative Binomial overdispersion matching its empirical variance.
 
+function range(start, end) {
+  return Object.freeze(Array.from({length: end - start + 1}, (_, i) => start + i));
+}
+
 const BASKETBALL_STAT_SPECS = Object.freeze({
   points: Object.freeze({
     key: 'points',
@@ -21,7 +25,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.1,
     fallbackLeagueRate: 11.5 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([10, 15, 20, 25, 30, 35]),
+    thresholds: range(5, 40),
     shortlistThreshold: 20,
     shortlistMinProb: 0.5,
     highRateMultiplier: 1.25,
@@ -42,7 +46,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.14,
     fallbackLeagueRate: 4.5 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([2, 4, 6, 8, 10, 12]),
+    thresholds: range(1, 18),
     shortlistThreshold: 8,
     shortlistMinProb: 0.45,
     highRateMultiplier: 1.25,
@@ -63,7 +67,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.18,
     fallbackLeagueRate: 2.6 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([2, 4, 6, 8, 10]),
+    thresholds: range(1, 15),
     shortlistThreshold: 6,
     shortlistMinProb: 0.45,
     highRateMultiplier: 1.3,
@@ -84,7 +88,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.1,
     fallbackLeagueRate: 0.8 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([1, 2, 3, 4]),
+    thresholds: range(1, 6),
     shortlistThreshold: 2,
     shortlistMinProb: 0.35,
     highRateMultiplier: 1.25,
@@ -105,7 +109,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.2,
     fallbackLeagueRate: 0.5 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([1, 2, 3, 4]),
+    thresholds: range(1, 6),
     shortlistThreshold: 2,
     shortlistMinProb: 0.35,
     highRateMultiplier: 1.35,
@@ -126,7 +130,7 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     overdispersionPhi: 0.12,
     fallbackLeagueRate: 1.4 / 24,
     fallbackLeagueMinutes: 24,
-    thresholds: Object.freeze([1, 2, 3, 4, 5]),
+    thresholds: range(1, 8),
     shortlistThreshold: 3,
     shortlistMinProb: 0.4,
     highRateMultiplier: 1.25,
