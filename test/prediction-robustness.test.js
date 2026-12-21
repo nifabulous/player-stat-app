@@ -69,7 +69,22 @@ test('classifies adjusted cushion bands accurately', () => {
   assert.equal(classifyCushion(1.0).key, 'very-strong');
 });
 
-test('rejects invalid side or non-finite projection/line', () => {
+test('rejects invalid side, negative projection, or out-of-range probabilities', () => {
   assert.throws(() => evaluatePredictionRobustness({side: 'draw', line: 2.5, projection: 3}), /side must be/);
   assert.throws(() => evaluatePredictionRobustness({side: 'over', line: null, projection: 3}), /finite numbers/);
+  assert.throws(() => evaluatePredictionRobustness({side: 'under', line: 5, projection: -1}), /non-negative/);
+  assert.throws(() => evaluatePredictionRobustness({side: 'over', line: 5, projection: 6, modelProbability: 1.1}), /between 0 and 1/);
+  assert.throws(() => evaluatePredictionRobustness({side: 'over', line: 5, projection: 6, marketProbability: -0.05}), /between 0 and 1/);
+});
+
+test('applies full five-minute shock consistently for low-minute under projections', () => {
+  const res = evaluatePredictionRobustness({
+    side: 'under',
+    line: 3,
+    projection: 2.5,
+    expectedMinutes: 4,
+  });
+  const minuteScenario = res.stressTest.scenarios.find(s => s.key === 'minutes');
+  assert.equal(minuteScenario.pass, false);
+  assert.ok(minuteScenario.projection > 5, `expected low-minute +5 min shock above 5, got ${minuteScenario.projection}`);
 });

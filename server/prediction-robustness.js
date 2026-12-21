@@ -106,13 +106,17 @@ function runStressTests({projection, line, side, expectedMinutes = null, options
   }
   const minutes = finite(expectedMinutes);
   const sign = side === 'over' ? -1 : 1;
-  const minuteFactor = minutes && minutes > cfg.minuteShock
-    ? Math.max(0.5, (minutes + sign * cfg.minuteShock) / minutes)
+  const hasMinutes = minutes !== null && minutes > 0;
+  const minuteFactor = hasMinutes
+    ? Math.max(0, (minutes + sign * cfg.minuteShock) / minutes)
     : 1 + sign * 0.15;
+  const minuteLabel = hasMinutes
+    ? (side === 'over' ? 'Five fewer minutes' : 'Five extra minutes')
+    : (side === 'over' ? '15% fewer minutes' : '15% extra minutes');
 
   const scenarios = [
     {key: 'normal', label: 'Normal conditions', factor: 1},
-    {key: 'minutes', label: side === 'over' ? 'Five fewer minutes' : 'Five extra minutes', factor: minuteFactor},
+    {key: 'minutes', label: minuteLabel, factor: minuteFactor},
     {key: 'rate', label: side === 'over' ? '10% lower production rate' : '10% higher production rate', factor: 1 + sign * cfg.rateShockRatio},
     {key: 'pace', label: side === 'over' ? 'Slower game pace' : 'Faster game pace', factor: 1 + sign * cfg.paceShockRatio},
     {key: 'role', label: side === 'over' ? 'Reduced role' : 'Expanded role', factor: 1 + sign * cfg.roleShockRatio},
@@ -148,6 +152,9 @@ function evaluatePredictionRobustness({
   if (proj === null || target === null) {
     throw new Error('projection and line must be finite numbers');
   }
+  if (proj < 0) {
+    throw new Error('projection must be non-negative');
+  }
 
   const values = (Array.isArray(history) ? history : [])
     .map(v => (typeof v === 'object' && v !== null ? finite(v.value) : finite(v)))
@@ -174,6 +181,12 @@ function evaluatePredictionRobustness({
   const breakEvenProb = numericOdds && numericOdds > 1 ? 1 / numericOdds : null;
   const mProb = finite(modelProbability);
   const mktProb = finite(marketProbability);
+  if (mProb !== null && (mProb < 0 || mProb > 1)) {
+    throw new Error('modelProbability must be between 0 and 1');
+  }
+  if (mktProb !== null && (mktProb < 0 || mktProb > 1)) {
+    throw new Error('marketProbability must be between 0 and 1');
+  }
   const expectedValue = mProb !== null && numericOdds && numericOdds > 1 ? mProb * numericOdds - 1 : null;
   const modelMarketGap = mProb !== null && mktProb !== null ? Math.abs(mProb - mktProb) : null;
 
