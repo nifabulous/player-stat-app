@@ -81,9 +81,98 @@ function matchEventToGame(event, games) {
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-function pairQuotes(game, quotes, capturedAt) {
+function normalizeNameKey(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function resolveCanonicalPlayerId(db, entityName, cache) {
+  if (!db || !entityName) return null;
+  const key = normalizeNameKey(entityName);
+  if (!key) return null;
+  if (cache.has(key)) return cache.get(key);
+  let resolved = null;
+  // Build index once per cache lifecycle.
+  if (!cache.has('__index__')) {
+    const rows = db.prepare(`SELECT id, display_name AS displayName, preferred_name AS preferredName
+      FROM canonical_players WHERE sport = 'basketball'`).all();
+    const idx = new Map();
+    for (const row of rows) {
+      for (const candidate of [row.displayName, row.preferredName]) {
+        const k = normalizeNameKey(candidate);
+        if (!k) continue;
+        if (!idx.has(k)) idx.set(k, new Set());
+        idx.get(k).add(row.id);
+      }
+    }
+    cache.set('__index__', idx);
+  }
+  const hits = cache.get('__index__').get(key);
+  if (hits && hits.size === 1) resolved = [...hits][0];
+  cache.set(key, resolved);
+  return resolved;
+}
+
+function pairQuotes(game, quotes, capturedAt, db = null, playerCache = new Map()) {
   const grouped = new Map();
+  const milestones = [];
   for (const quote of quotes) {
+    if (quote.entityType === 'player') {
+      const playerId = db ? resolveCanonicalPlayerId(db, quote.entityName, playerCache) : (quote.entityKey || null);
+      if (!playerId) continue;
+      const baseMeta = {
+        period: quote.period,
+        includesOvertime: quote.includesOvertime,
+        sourceEventId: quote.sourceEventId,
+        sourceMarketId: quote.sourceMarketId,
+        sourceSpecifier: quote.specifier,
+        sourcePlayerName: quote.entityName,
+        sourcePlayerId: quote.entityKey,
+        capturedAt,
+      };
+      if (quote.ladderKind === 'milestone') {
+        milestones.push({
+          gameId: game.gameId,
+          scope: 'player',
+          playerId,
+          teamId: null,
+          selection: 'over',
+          market: quote.market,
+          line: quote.line,
+          odds: quote.odds,
+          product: quote.product || 'standalone',
+          sourceMarketId: quote.sourceMarketId,
+          sourceUrl: null,
+          metadata: {...baseMeta, ladderKind: 'milestone', threshold: quote.threshold},
+        });
+        continue;
+      }
+      const key = ['player', playerId, quote.market, quote.line, quote.sourceMarketId || '', quote.specifier || ''].join('|');
+      const current = grouped.get(key) || {
+        gameId: game.gameId,
+        scope: 'player',
+        playerId,
+        teamId: null,
+        selection: null,
+        market: quote.market,
+        line: quote.line,
+        overOdds: null,
+        underOdds: null,
+        product: quote.product || 'standalone',
+        sourceMarketId: quote.sourceMarketId,
+        sourceUrl: null,
+        metadata: baseMeta,
+      };
+      if (quote.selection === 'over') current.overOdds = quote.odds;
+      if (quote.selection === 'under') current.underOdds = quote.odds;
+      grouped.set(key, current);
+      continue;
+    }
     const teamId = quote.entityType === 'team'
       ? quote.entityKey === 'home' ? game.homeTeamId : quote.entityKey === 'away' ? game.awayTeamId : null
       : null;
@@ -100,6 +189,7 @@ function pairQuotes(game, quotes, capturedAt) {
       line: quote.line,
       overOdds: null,
       underOdds: null,
+      sourceMarketId: quote.sourceMarketId,
       sourceUrl: null,
       metadata: {
         period: quote.period,
@@ -114,7 +204,10 @@ function pairQuotes(game, quotes, capturedAt) {
     if (quote.selection === 'under') current.underOdds = quote.odds;
     grouped.set(key, current);
   }
-  return [...grouped.values()].filter(row => row.overOdds !== null && row.underOdds !== null);
+  return [
+    ...[...grouped.values()].filter(row => row.overOdds !== null && row.underOdds !== null),
+    ...milestones,
+  ];
 }
 
 async function runSportyBetBasketballCapture({db, env = process.env, options = {}, fetchImpl = globalThis.fetch} = {}) {
@@ -142,6 +235,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     dryRun: options.dryRun,
   });
   const captures = [];
+  const playerCache = new Map();
   let matched = 0;
   let written = 0;
   let skipped = 0;
@@ -160,7 +254,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
         country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
       });
       const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {}), eventId: String(eventId)});
-      const rows = pairQuotes(game, quotes, now);
+      const rows = pairQuotes(game, quotes, now, db, playerCache);
       if (!rows.length) { skipped += 1; continue; }
       if (!options.dryRun) {
         written += importMarketLines(db, {

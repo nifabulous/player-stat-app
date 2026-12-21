@@ -5,7 +5,57 @@ const common = require('./sportybet-common');
 const SPORT_ID = 'sr:sport:2';
 const DEFAULT_MARKET_IDS = Object.freeze(['1', '18', '219']);
 const VERIFIED_FULL_GAME_TOTAL_IDS = new Set(['18', '225']);
+const PLAYER_TOTAL_MARKET_IDS = Object.freeze({
+  921: 'points',
+  922: 'assists',
+  923: 'rebounds',
+  924: 'threes',
+});
+const PLAYER_MILESTONE_MARKET_IDS = Object.freeze({
+  768: 'points',
+  770: 'assists',
+  772: 'rebounds',
+  774: 'threes',
+});
 const EXCLUDED_GAME_TOTAL_TEXT = /highest|lowest|quarter|half|race|margin|consecutive|odd\s*\/\s*even|home|away|team|player|3-?point|three|assist|rebound|steal|block|turnover|foul/i;
+
+function normalizePlayerName(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const comma = text.indexOf(',');
+  if (comma === -1) return text;
+  const last = text.slice(0, comma).trim();
+  const first = text.slice(comma + 1).trim();
+  return first && last ? `${first} ${last}` : text;
+}
+
+function parseSportyBetPlayerId(specifier) {
+  const spec = String(specifier || '');
+  const direct = spec.match(/(?:^|[|&])player=([^|&]+)/i);
+  if (direct) return decodeURIComponent(direct[1]).trim();
+  const variant = spec.match(/pre:playerprops:\d+:(\d+)/i);
+  if (variant) return `sr:player:${variant[1]}`;
+  return null;
+}
+
+function parsePlayerDescName(market) {
+  const desc = String(market?.desc || '').trim();
+  const stripped = desc.replace(/\s+total\s+(?:points|assists|rebounds|3-?point.*|threes?)\b.*$/i, '').trim();
+  return normalizePlayerName(stripped);
+}
+
+function parseMilestoneOutcome(outcome) {
+  const label = String(outcome?.desc || outcome?.name || outcome?.label || '').trim();
+  const match = label.match(/^(.+?)\s+(\d+)\+$/);
+  if (!match) return null;
+  const threshold = Number(match[2]);
+  if (!Number.isInteger(threshold) || threshold < 1) return null;
+  return {
+    playerName: normalizePlayerName(match[1]),
+    threshold,
+    line: threshold - 0.5,
+  };
+}
 
 function number(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -84,6 +134,72 @@ function normalizeSportyBetBasketballMarketQuotes(event) {
   const quotes = [];
   for (const market of Array.isArray(event?.markets) ? event.markets : []) {
     const marketId = String(market?.id || '').trim();
+    const playerTotalMarket = PLAYER_TOTAL_MARKET_IDS[marketId] || null;
+    const playerMilestoneMarket = PLAYER_MILESTONE_MARKET_IDS[marketId] || null;
+    if (playerTotalMarket) {
+      const playerId = parseSportyBetPlayerId(market?.specifier);
+      const playerName = parsePlayerDescName(market);
+      if (!playerName) continue;
+      for (const outcome of Array.isArray(market?.outcomes) ? market.outcomes : []) {
+        const odds = number(outcome?.odds ?? outcome?.price);
+        const selection = selectionSide(outcome);
+        if (inactiveOutcome(outcome) || odds === null || odds <= 1 || !selection) continue;
+        const label = String(outcome?.desc || outcome?.name || outcome?.label || '').trim();
+        const line = parseSpecifierNumber(market?.specifier?.replace(/\|/g, '&'), 'total') ?? outcomeLine(outcome, label);
+        if (line === null) continue;
+        const quoteKey = [marketId, market?.specifier || '', playerTotalMarket, playerId || playerName, line, selection, outcome?.id || ''].join('|');
+        quotes.push({
+          market: playerTotalMarket,
+          period: 'ft',
+          includesOvertime: true,
+          selection,
+          line,
+          odds,
+          entityType: 'player',
+          entityKey: playerId || playerName,
+          entityName: playerName,
+          product: 'standalone',
+          specifier: market?.specifier || null,
+          sourceMarketId: marketId,
+          sourceOutcomeId: String(outcome?.id || ''),
+          sourceEventId: event?.eventId || null,
+          quoteKey,
+          payload: outcome,
+        });
+      }
+      continue;
+    }
+    if (playerMilestoneMarket) {
+      const playerId = parseSportyBetPlayerId(market?.specifier);
+      for (const outcome of Array.isArray(market?.outcomes) ? market.outcomes : []) {
+        const odds = number(outcome?.odds ?? outcome?.price);
+        if (inactiveOutcome(outcome) || odds === null || odds <= 1) continue;
+        const parsed = parseMilestoneOutcome(outcome);
+        if (!parsed || !parsed.playerName) continue;
+        const quoteKey = [marketId, market?.specifier || '', playerMilestoneMarket, playerId || parsed.playerName, parsed.line, 'over', outcome?.id || ''].join('|');
+        quotes.push({
+          market: playerMilestoneMarket,
+          period: 'ft',
+          includesOvertime: true,
+          selection: 'over',
+          line: parsed.line,
+          odds,
+          entityType: 'player',
+          entityKey: playerId || parsed.playerName,
+          entityName: parsed.playerName,
+          product: 'standalone',
+          ladderKind: 'milestone',
+          threshold: parsed.threshold,
+          specifier: market?.specifier || null,
+          sourceMarketId: marketId,
+          sourceOutcomeId: String(outcome?.id || ''),
+          sourceEventId: event?.eventId || null,
+          quoteKey,
+          payload: outcome,
+        });
+      }
+      continue;
+    }
     const text = `${market?.name || ''} ${market?.desc || ''} ${market?.marketName || ''}`.toLowerCase();
     const looksLikeTotal = VERIFIED_FULL_GAME_TOTAL_IDS.has(marketId)
       || /over\s*\/\s*under|over.?under|total\s*points/.test(text);
@@ -152,6 +268,8 @@ async function fetchSportyBetBasketballEventMarkets(options = {}) {
 module.exports = {
   DEFAULT_BASE_URL: common.DEFAULT_BASE_URL,
   DEFAULT_MARKET_IDS,
+  PLAYER_MILESTONE_MARKET_IDS,
+  PLAYER_TOTAL_MARKET_IDS,
   VERIFIED_FULL_GAME_TOTAL_IDS,
   SPORT_ID,
   fetchSportyBetBasketballEventMarkets,
@@ -159,8 +277,11 @@ module.exports = {
   includesOvertime,
   inactiveOutcome,
   marketKey,
+  normalizePlayerName,
   normalizeSportyBetBasketballMarketQuotes,
   outcomeLine,
+  parseMilestoneOutcome,
+  parseSportyBetPlayerId,
   periodForMarket,
   requestHeaders: common.requestHeaders,
   teamSide,
