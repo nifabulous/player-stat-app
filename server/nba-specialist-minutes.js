@@ -15,6 +15,14 @@ function round(value, digits = 2) {
   return Math.round(Number(value) * factor) / factor;
 }
 
+function positionGroup(pos) {
+  const code = String(pos || '').trim().toUpperCase();
+  if (code === 'C' || code === 'PF') return 'big';
+  if (code === 'PG' || code === 'G') return 'guard';
+  if (code === 'SG' || code === 'SF' || code === 'F') return 'wing';
+  return null;
+}
+
 function reconcileTeamMinutes(teamItems, {
   teamId = null,
   targetMinutes = REGULATION_TEAM_MINUTES,
@@ -24,6 +32,7 @@ function reconcileTeamMinutes(teamItems, {
   onReconcile = null,
 } = {}) {
   const active = [];
+  const outMinutesByGroup = {guard: 0, wing: 0, big: 0};
   let rawTotal = 0;
   let outCount = 0;
   for (const item of teamItems) {
@@ -32,6 +41,8 @@ function reconcileTeamMinutes(teamItems, {
     const out = Array.isArray(item.reasonCodes) && item.reasonCodes.includes('INJURY_OUT');
     if (out) {
       outCount += 1;
+      const group = positionGroup(item.position);
+      if (group && raw > 0) outMinutesByGroup[group] += raw;
       item.conditionalMinutes = round(raw);
       item.recentAppearanceRate = 0;
       item.participationProb = 0;
@@ -72,17 +83,42 @@ function reconcileTeamMinutes(teamItems, {
       : clamp((entry.participationProb ?? 0.5) * 0.6, 0, 0.6);
     const weighted = entry.rawMin * participationWeight;
     let cap;
+    const group = positionGroup(entry.item.position);
+    const hasMissingAtPos = group ? outMinutesByGroup[group] >= 12 : false;
     if (feasibleCap > maxPlayerMinutes) {
       cap = feasibleCap;
     } else if (role === 'starter') {
       cap = Math.min(MAX_STARTER_MINUTES, Math.max(weighted, entry.rawMin + MAX_STARTER_INCREASE, entry.rawMin * 1.12));
     } else if (role === 'rotation') {
-      cap = Math.min(feasibleCap, Math.max(entry.rawMin + 8, weighted * 1.45, entry.rawMin * 1.25));
+      const bonusHeadroom = hasMissingAtPos ? 12 : 8;
+      cap = Math.min(feasibleCap, Math.max(entry.rawMin + bonusHeadroom, weighted * 1.45, entry.rawMin * 1.25));
     } else {
-      cap = Math.min(feasibleCap, Math.max(entry.rawMin + 8, weighted * 1.6, 12));
+      const bonusHeadroom = hasMissingAtPos ? 10 : 8;
+      cap = Math.min(feasibleCap, Math.max(entry.rawMin + bonusHeadroom, weighted * 1.6, 12));
     }
-    return {...entry, role, elasticity: ROLE_ELASTICITY[role], minutes: clamp(weighted, 0, feasibleCap), cap};
+    return {...entry, role, group, elasticity: ROLE_ELASTICITY[role], minutes: clamp(weighted, 0, feasibleCap), cap};
   });
+  // Position-aware first pass: route a portion of missing minutes directly to
+  // healthy teammates in the same position group (e.g. backup center for an out
+  // center) before general team-wide redistribution.
+  const preSum = working.reduce((total, entry) => total + entry.minutes, 0);
+  if (working.length && preSum < targetMinutes) {
+    let deficit = targetMinutes - preSum;
+    for (const group of ['big', 'guard', 'wing']) {
+      const missing = outMinutesByGroup[group];
+      if (!(missing > 0) || deficit <= 0.01) continue;
+      const peers = working.filter(entry => entry.group === group && entry.minutes < entry.cap && entry.rawMin >= 5);
+      if (!peers.length) continue;
+      const peerWeightSum = peers.reduce((s, p) => s + Math.max(1, p.rawMin) * (p.role === 'rotation' ? 1.5 : p.role === 'starter' ? 0.6 : 1.0), 0);
+      const pool = Math.min(deficit, missing * 0.65);
+      for (const peer of peers) {
+        const w = Math.max(1, peer.rawMin) * (peer.role === 'rotation' ? 1.5 : peer.role === 'starter' ? 0.6 : 1.0);
+        const add = Math.min(peer.cap - peer.minutes, pool * (w / peerWeightSum));
+        peer.minutes += add;
+        deficit -= add;
+      }
+    }
+  }
   const redistribute = (scaleDown, capFn) => {
     for (let iteration = 0; iteration < 12; iteration += 1) {
       const current = working.reduce((sum, entry) => sum + entry.minutes, 0);
