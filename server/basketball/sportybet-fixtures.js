@@ -28,6 +28,13 @@ function normalizeTournament(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function normalizeSportyBetSeason(value = '2026/27') {
+  const text = String(value || '2026/27').trim();
+  if (!/^\d{4}$/.test(text)) return text;
+  const year = Number(text);
+  return `${text}/${String((year + 1) % 100).padStart(2, '0')}`;
+}
+
 function resolveSportyBetCompetition(tournamentName) {
   const text = normalizeTournament(tournamentName);
   for (const [league, pattern] of HINTS) {
@@ -92,6 +99,7 @@ function resolveFixtureTeams(db, {event, resolved, season, scheduledAt, homeName
 }
 
 function syncSportyBetBasketballFixtures(db, {events = [], season = '2026/27', now = new Date().toISOString(), competition = null, dryRun = false} = {}) {
+  season = normalizeSportyBetSeason(season);
   const allowedLeagues = competitionLeagues(competition);
   const filtered = (Array.isArray(events) ? events : []).map(event => ({event, competition: resolveSportyBetCompetition(event?.tournamentName)}))
     .filter(item => item.competition && (!allowedLeagues || allowedLeagues.has(item.competition.league)));
@@ -136,4 +144,4 @@ function syncSportyBetBasketballFixtures(db, {events = [], season = '2026/27', n
   return {fixturesSeen: filtered.length, gamesCreated, gamesChanged, gameIds, skipped: events.length - filtered.length, runId: run.id};
 }
 
-module.exports = {competitionLeagues, eventScheduledAt, findExistingScheduledGame, normalizeTournament, providerEventId, providerTeamId, resolveSportyBetCompetition, syncSportyBetBasketballFixtures};
+module.exports = {competitionLeagues, eventScheduledAt, findExistingScheduledGame, normalizeSportyBetSeason, normalizeTournament, providerEventId, providerTeamId, resolveSportyBetCompetition, syncSportyBetBasketballFixtures};
