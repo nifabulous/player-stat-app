@@ -181,8 +181,15 @@ function predictMatchup(state, {homeTeamId, awayTeamId, spreadLine = null, total
   };
 
   if (finite(spreadLine) !== null) {
-    result.spreadLine = Number(spreadLine);
-    result.homeCoverProb = round(clamp(normalCdf((expectedMargin + Number(spreadLine)) / marginStd), 0.01, 0.99), 4);
+    const line = Number(spreadLine);
+    const isInteger = Number.isInteger(line);
+    const homeCoverProb = clamp(normalCdf((expectedMargin + (isInteger ? line - 0.5 : line)) / marginStd), 0.001, 0.999);
+    const awayCoverProb = clamp(normalCdf((-(expectedMargin + (isInteger ? line + 0.5 : line))) / marginStd), 0.001, 0.999);
+    const spreadPushProb = isInteger ? clamp(1 - homeCoverProb - awayCoverProb, 0, 1) : 0;
+    result.spreadLine = line;
+    result.homeCoverProb = round(homeCoverProb, 4);
+    result.awayCoverProb = round(awayCoverProb, 4);
+    result.spreadPushProb = round(spreadPushProb, 4);
   }
   if (finite(totalLine) !== null) {
     const line = Number(totalLine);
@@ -212,28 +219,41 @@ function evaluateChronologicalBacktest(finalGames = [], {minHistoryGames = 30, .
     .filter(g => finite(g.homeScore) !== null && finite(g.awayScore) !== null)
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt) || String(a.gameId).localeCompare(String(b.gameId)));
 
+  const readyByDone = valid
+    .map(g => {
+      const startMs = Date.parse(g.scheduledAt);
+      const doneMs = Date.parse(g.completedAt || g.updatedAt || '');
+      return {game: g, startMs, doneMs};
+    })
+    .filter(e => Number.isFinite(e.startMs) && Number.isFinite(e.doneMs) && e.doneMs >= e.startMs)
+    .sort((a, b) => a.doneMs - b.doneMs || String(a.game.gameId).localeCompare(String(b.game.gameId)));
+
   let evaluated = 0;
   let winnerHits = 0;
   let marginAbsError = 0;
   let totalAbsError = 0;
   let brierSum = 0;
   let logLossSum = 0;
+  let doneIdx = 0;
+  const available = [];
+  let cachedState = null;
 
   for (const game of valid) {
     const targetMs = Date.parse(game.scheduledAt);
     if (!Number.isFinite(targetMs)) continue;
-    // Include only prior games strictly finished before this game's tipoff
-    // so simultaneous or late-finishing games never leak into training.
-    const available = valid.filter(prior => {
-      if (prior.gameId === game.gameId) return false;
-      const priorStartMs = Date.parse(prior.scheduledAt);
-      const priorDoneMs = Date.parse(prior.completedAt || prior.updatedAt || '');
-      if (!Number.isFinite(priorStartMs) || priorStartMs >= targetMs) return false;
-      return Number.isFinite(priorDoneMs) ? priorDoneMs < targetMs : priorStartMs < targetMs;
-    });
+    // Advance pointer strictly for games finished before this game's tipoff.
+    // Games without a trustworthy completion/update timestamp are never used.
+    const prevLen = available.length;
+    while (doneIdx < readyByDone.length && readyByDone[doneIdx].doneMs < targetMs) {
+      if (readyByDone[doneIdx].startMs < targetMs) {
+        available.push(readyByDone[doneIdx].game);
+      }
+      doneIdx += 1;
+    }
+    if (available.length !== prevLen) cachedState = null;
     if (available.length >= minHistoryGames) {
-      const state = fitLeagueState(available, options);
-      const pred = predictMatchup(state, game);
+      if (!cachedState) cachedState = fitLeagueState(available, options);
+      const pred = predictMatchup(cachedState, game);
       if (pred.homeGames >= 3 && pred.awayGames >= 3 && game.homeScore !== game.awayScore) {
         const actualHomeWin = game.homeScore > game.awayScore ? 1 : 0;
         const actualMargin = game.homeScore - game.awayScore;

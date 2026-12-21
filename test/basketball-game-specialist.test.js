@@ -83,6 +83,10 @@ test('fitLeagueState and predictMatchup keep league scoring averages isolated', 
   const halfPred = predictMatchup(fitLeagueState(nbaGames), {homeTeamId: 'A', awayTeamId: 'B', totalLine: 230.5});
   assert.equal(halfPred.pushProb, 0);
   assert.ok(nbaPred.homeCoverProb > 0 && nbaPred.homeCoverProb < 1);
+  assert.equal(nbaPred.spreadPushProb, 0);
+  const intSpreadPred = predictMatchup(fitLeagueState(nbaGames), {homeTeamId: 'A', awayTeamId: 'B', spreadLine: -4});
+  assert.ok(intSpreadPred.spreadPushProb > 0, 'integer spread should expose positive push probability');
+  assert.ok(Math.abs(intSpreadPred.homeCoverProb + intSpreadPred.awayCoverProb + intSpreadPred.spreadPushProb - 1) < 0.002);
 });
 
 test('evaluateChronologicalBacktest prevents simultaneous-game leakage', () => {
@@ -108,6 +112,7 @@ test('evaluateChronologicalBacktest computes accuracy, MAE, Brier, and log loss'
   const games = Array.from({length: 45}, (_, i) => ({
     gameId: `g${i}`,
     scheduledAt: new Date(Date.parse('2026-11-01T00:00:00Z') + i * 86400000).toISOString(),
+    updatedAt: new Date(Date.parse('2026-11-01T03:00:00Z') + i * 86400000).toISOString(),
     homeTeamId: i % 2 === 0 ? 'strong' : 'weak',
     awayTeamId: i % 2 === 0 ? 'weak' : 'strong',
     homeScore: i % 2 === 0 ? 115 : 98,
