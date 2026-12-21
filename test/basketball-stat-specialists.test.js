@@ -136,6 +136,23 @@ test('reconcileTeamMinutes prioritizes same-position backup when a center is out
   assert.ok(Math.abs(summary.reconciledTotal - 240) <= 0.1);
 });
 
+test('loadLatestRosterByTeam prefers verified player_positions over box-score position', () => {
+  const {loadLatestRosterByTeam} = require('../server/nba-specialist-roster');
+  const db = seedFixtureDb();
+  db.prepare(`UPDATE player_game_lines SET position = 'SF' WHERE player_id = 'p_out'`).run();
+  db.prepare(`INSERT INTO player_positions (player_id, season, primary_position, source, confidence, retrieved_at)
+    VALUES
+    ('p_out', '2026/27', 'C', 'verified', 1.0, '2026-11-01T00:00:00.000Z'),
+    ('p_role', '2026/27', 'PG', 'verified', 1.0, '2026-12-22T00:00:00.000Z')`).run();
+  db.prepare(`UPDATE player_game_lines SET position = 'SF' WHERE player_id = 'p_role'`).run();
+  const roster = loadLatestRosterByTeam(db, {season: '2026/27', asOf: '2026-12-21T18:30:00.000Z'});
+  const outPlayer = (roster.get('t_home') || []).find(p => p.playerId === 'p_out');
+  const rolePlayer = (roster.get('t_home') || []).find(p => p.playerId === 'p_role');
+  assert.equal(outPlayer?.position, 'C');
+  assert.equal(rolePlayer?.position, 'SF', 'post-cutoff retrieved_at position must not override box-score position');
+  db.close();
+});
+
 test('scoreStatPlayer produces monotonic tail probabilities and L5/L10/L20 summaries', () => {
   const spec = resolveStatSpec('steals');
   const history = Array.from({length: 12}, (_, i) => ({minutes: 30, value: i % 2 === 0 ? 2 : 1}));
