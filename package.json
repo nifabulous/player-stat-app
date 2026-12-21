@@ -29,6 +29,7 @@
     "db:compact-payloads": "node --disable-warning=ExperimentalWarning server/compact-db-payloads.js",
     "agents:run": "node --disable-warning=ExperimentalWarning server/run-agents.js",
     "forward:nba": "node --disable-warning=ExperimentalWarning server/nba-rate-trial.js",
+    "picks:evidence": "node --disable-warning=ExperimentalWarning server/pick-evidence.js",
     "paper:nba": "node --disable-warning=ExperimentalWarning server/nba-paper-report.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",

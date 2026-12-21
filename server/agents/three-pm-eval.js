@@ -357,4 +357,4 @@ function runThreePmEval(db, {sport = 'basketball', competition = 'global', seaso
   });
 }
 
-module.exports = {evaluateFrozenThreePm, runThreePmEval};
+module.exports = {classifyProduct, evaluateFrozenThreePm, runThreePmEval};

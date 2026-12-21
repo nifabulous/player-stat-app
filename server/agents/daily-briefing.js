@@ -107,7 +107,7 @@ function formatBriefingMarkdown({date, season, headline, actionItems, sections})
   lines.push(
     '',
     '## Slate & Tickets',
-    `- **Edges (>= ${pct(sections.slateEdges.minEdge)}):** ${sections.slateEdges.totalEdges} total (${sections.slateEdges.winningPathCount} Winning Path)`,
+    `- **Edges (>= ${pct(sections.slateEdges.minEdge)}):** ${sections.slateEdges.approvedCount} approved bets from ${sections.slateEdges.totalEdges} model candidates`,
     `- **Ticket Readiness:** ${sections.tickets.recommendedSingles} approved singles, ${sections.tickets.recommendedSameGameMultis} approved SGMs (${sections.tickets.blockedSameGameMultis} blocked), ${sections.tickets.criticConflicts} critic conflicts, ${sections.tickets.availabilityRisks} availability risks`,
     `- **Injury Alerts:** ${sections.injuries.count} active pre-cutoff alerts`,
     '',
@@ -120,9 +120,9 @@ function formatBriefingMarkdown({date, season, headline, actionItems, sections})
   );
 
   if (sections.slateEdges.topEdges.length) {
-    lines.push('', '## Top Slate Edges');
+    lines.push('', sections.slateEdges.approvedCount ? '## Approved Bets' : '## Model Candidates (No Bet)');
     for (const e of sections.slateEdges.topEdges) {
-      lines.push(`- **${e.playerName || e.fixture || 'Match'}** (${e.market} ${e.side} ${e.line ?? ''} @ ${num(e.odds)}): Prob ${pct(e.modelProbability)}, Edge ${pct(e.edge)}, EV ${pct(e.expectedValue)}${e.winningPath ? ' [Winning Path]' : ''}`);
+      lines.push(`- **${e.playerName || e.fixture || 'Match'}** (${e.market} ${e.side} ${e.line ?? ''} @ ${num(e.odds)}): Model ${pct(e.modelProbability)}, Bookmaker ${pct(e.marketProbability)}, EV after market check ${pct(e.betExpectedValue)}, ${e.approved ? 'Bet' : 'No bet'}`);
     }
   }
   return lines.join('\n');
@@ -174,8 +174,8 @@ function buildDailyBriefing(db, {
   }) : {edges: [], counts: {}};
   const allEdges = Array.isArray(edgeResult) ? edgeResult : (edgeResult?.edges || []);
   const totalEdges = Number(edgeResult?.counts?.basketball ?? allEdges.length);
-  const winningPathEdges = allEdges.filter(e => e.winningPath);
-  const topEdges = (winningPathEdges.length ? winningPathEdges : allEdges).slice(0, 5).map(e => ({
+  const approvedEdges = allEdges.filter(e => e.approved);
+  const topEdges = (approvedEdges.length ? approvedEdges : allEdges).slice(0, 5).map(e => ({
     id: e.id,
     playerName: e.playerName || null,
     fixture: e.fixture || null,
@@ -186,7 +186,10 @@ function buildDailyBriefing(db, {
     modelProbability: e.modelProbability ?? null,
     edge: e.edge ?? null,
     expectedValue: e.expectedValue ?? null,
-    winningPath: Boolean(e.winningPath),
+    marketProbability: e.marketProbability ?? null,
+    betExpectedValue: e.betExpectedValue ?? null,
+    approved: Boolean(e.approved),
+    decisionReason: e.decisionReason ?? null,
   }));
 
   const injuryFreshStart = new Date(parsedNow.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -270,12 +273,12 @@ function buildDailyBriefing(db, {
       summary: `${injuries.length} active pre-cutoff injury/availability alert(s): ${injuries.slice(0, 3).map(i => `${i.playerName} (${i.status})`).join(', ')}.`,
     });
   }
-  if (topEdges.length) {
+  if (approvedEdges.length) {
     const lead = topEdges[0];
     actionItems.push({
       priority: 'info',
-      category: 'Top Edge',
-      summary: `${lead.playerName || lead.fixture || 'Match'} ${lead.market} ${lead.side} ${lead.line ?? ''} @ ${num(lead.odds)} (${pct(lead.edge)} edge, ${pct(lead.expectedValue)} EV).`,
+      category: 'Approved Bet',
+      summary: `${lead.playerName || lead.fixture || 'Match'} ${lead.market} ${lead.side} ${lead.line ?? ''} @ ${num(lead.odds)} (${pct(lead.betExpectedValue)} EV after market check).`,
     });
   }
 
@@ -290,7 +293,7 @@ function buildDailyBriefing(db, {
     slateEdges: {
       minEdge: safeMinEdge,
       totalEdges,
-      winningPathCount: winningPathEdges.length,
+      approvedCount: approvedEdges.length,
       topEdges,
     },
     tickets: {
@@ -332,7 +335,7 @@ function buildDailyBriefing(db, {
   };
 
   const date = asOf.slice(0, 10);
-  const headline = `${totalEdges} slate edges (${winningPathEdges.length} Winning Path), ${sections.tickets.recommendedSingles} approved singles, ${injuries.length} injury alerts, ${actionItems.filter(a => a.priority === 'high').length} high-priority items.`;
+  const headline = `${approvedEdges.length ? `${approvedEdges.length} approved bets` : 'No bet'} from ${totalEdges} model candidate${totalEdges === 1 ? '' : 's'}, ${sections.tickets.recommendedSingles} approved singles, ${injuries.length} injury alerts, ${actionItems.filter(a => a.priority === 'high').length} high-priority items.`;
   const markdown = formatBriefingMarkdown({date, season, headline, actionItems, sections});
 
   return {

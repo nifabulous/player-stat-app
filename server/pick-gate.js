@@ -8,8 +8,8 @@
 const {clamp, round} = require('./prediction-core');
 
 // Keyed by `sport:market`, for example 'basketball:turnovers': {modelWeight: 0.3}.
-// Add a market only when its settled picks beat the bookmaker on held-out data, and
-// record that evidence in the pull request. An empty registry means "no bet" everywhere.
+// Add a market only when `npm run picks:evidence` reports it as proven, and record
+// that output in the pull request. An empty registry means "no bet" everywhere.
 const PROVEN_MARKETS = Object.freeze({});
 
 const logit = p => Math.log(p / (1 - p));

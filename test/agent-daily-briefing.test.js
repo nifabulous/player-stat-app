@@ -45,6 +45,33 @@ test('buildDailyBriefing synthesizes readiness, pre-cutoff injuries, action item
   }
 });
 
+test('the briefing and the chat analyst call unproven model candidates no bet', () => {
+  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-18T10:30:00.000Z')});
+  const db = openDb(':memory:');
+  try {
+    seedBriefingContext(db);
+    db.prepare(`INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+      VALUES ('pp1', 'run1', 'g1', 'p1', '2026-12-18T09:00:00.000Z', '2026-12-18T09:00:00.000Z', ?, '{}', '{}', '{}')`).run(JSON.stringify({
+      recommendedMarkets: [{market: 'points', side: 'over', line: 20.5, odds: 1.9, modelProbability: 0.8, edge: 0.3, expectedValue: 0.52}],
+      markets: {points: {provider: 'stake', capturedAt: '2026-12-18T08:30:00.000Z', line: 20.5, over: {odds: 1.9}, under: {odds: 1.9}}},
+    }));
+    const briefing = buildDailyBriefing(db, {sport: 'basketball', season: '2026/27', now: '2026-12-18T10:00:00.000Z'});
+    assert.match(briefing.headline, /^No bet from 1 model candidate,/);
+    assert.equal(briefing.sections.slateEdges.approvedCount, 0);
+    assert.ok(!briefing.actionItems.some(item => item.category === 'Approved Bet'));
+    assert.match(briefing.markdown, /Model Candidates \(No Bet\)/);
+    for (const question of ['Are there any approved bets right now?', 'What are the best picks right now?']) {
+      const reply = answerAnalystQuestion(db, {question, sport: 'basketball', season: '2026/27'});
+      assert.equal(reply.intent, 'edges');
+      assert.match(reply.answer, /^No bet/);
+      assert.match(reply.answer, /model 80\.0%, bookmaker 50\.0%, EV after market check -5\.0%/);
+    }
+  } finally {
+    db.close();
+    mock.timers.reset();
+  }
+});
+
 test('buildDailyBriefing supports football shared health and availability sections', () => {
   const db = openDb(':memory:');
   const briefing = buildDailyBriefing(db, {sport: 'football', season: '2026/27', now: '2026-12-18T10:00:00.000Z'});

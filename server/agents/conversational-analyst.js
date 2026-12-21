@@ -16,7 +16,7 @@ const DEFAULT_SUGGESTIONS = Object.freeze([
   'What are the top strategy opportunities and risks?',
   'Why did recent selections miss post-game?',
   'What injuries and readiness issues are open?',
-  'What are the best Winning Path edges right now?',
+  'Are there any approved bets right now?',
 ]);
 
 function pct(value) {
@@ -31,7 +31,7 @@ function classifyQuestion(question) {
   const q = String(question || '').toLowerCase();
   if (/\b(briefings?|daily summary|daily report|morning brief|today'?s brief)\b/.test(q)) return 'daily-briefing';
   if (/\b(tickets?|sgms?|same[- ]game[- ]multis?|parlays?|combos?|betslips?)\b/.test(q)) return 'ticket-analysis';
-  if (/\b(edges?|winning path|props?|best plays?|picks?|ev)\b/.test(q)) return 'edges';
+  if (/\b(edges?|winning path|props?|best plays?|picks?|bets?|ev)\b/.test(q)) return 'edges';
   if (/\b(injur\w*|questionable|out|doubtful|rotation|lineup)\b/.test(q)) return 'injuries';
   if (/\b(post-?game|error code|minutes miss)\b/.test(q)) return 'postgame';
   if (/\b(model\w*|improv\w*|bias|mae|rmse|interval coverage|challenger|retrain|drift)\b/.test(q)) return 'model-improvement';
@@ -156,17 +156,20 @@ function answerAnalystQuestion(db, {question, sport = 'basketball', season = '20
   }
 
   if (intent === 'edges') {
-    const rawEdges = listUnifiedEdges(db, {sport, season, minEdge: 0.03, winningPath: true, limit: 25});
-    const baseEdges = rawEdges.length ? rawEdges : listUnifiedEdges(db, {sport, season, minEdge: 0.03, limit: 25});
-    const edges = player ? baseEdges.filter(e => e.playerId === player.id || e.playerName === player.displayName) : baseEdges;
-    const label = rawEdges.length ? 'Winning Path edges' : 'Top NBA edges (>= 3% edge)';
+    // listUnifiedEdges() always returns an object with an edges array, never a bare array.
+    const {edges: candidates} = listUnifiedEdges(db, {sport, season, minEdge: 0.03, limit: 500});
+    const edges = player ? candidates.filter(e => e.playerId === player.id || e.playerName === player.displayName) : candidates;
+    const approved = edges.filter(e => e.approved);
     if (!edges.length) {
       return {sport, season, question: cleanQuestion, intent, answer: `No priced pregame edges (>= 3% edge) are currently available${player ? ` for ${player.displayName}` : ''}.`, citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
     }
-    const lines = [`${label}${player ? ` for ${player.displayName}` : ''} (${edges.length} shown):`];
-    for (const e of edges.slice(0, 5)) {
-      lines.push(`* ${e.playerName || e.fixture || 'Match'}: ${e.market} ${e.side} ${e.line ?? ''} @ ${num(e.odds)} (model ${pct(e.modelProbability)}, edge ${pct(e.edge)}, EV ${pct(e.expectedValue)}).`);
-      citations.push({type: 'edge', label: `${e.playerName || e.fixture} ${e.market}`, id: e.selectionKey || e.id || e.market, detail: `EV ${pct(e.expectedValue)}`});
+    const scope = player ? ` for ${player.displayName}` : '';
+    const lines = [approved.length
+      ? `${approved.length} approved bets${scope} from ${edges.length} model candidates:`
+      : `No bet${scope}. The model has ${edges.length} candidates, but none passes the market check. The largest model gaps, for research only:`];
+    for (const e of (approved.length ? approved : edges).slice(0, 5)) {
+      lines.push(`* ${e.playerName || e.fixture || 'Match'}: ${e.market} ${e.side} ${e.line ?? ''} @ ${num(e.odds)} (model ${pct(e.modelProbability)}, bookmaker ${pct(e.marketProbability)}, EV after market check ${pct(e.betExpectedValue)}).`);
+      citations.push({type: 'edge', label: `${e.playerName || e.fixture} ${e.market}`, id: e.selectionKey || e.id || e.market, detail: e.approved ? `EV ${pct(e.betExpectedValue)}` : 'No bet'});
     }
     return {sport, season, question: cleanQuestion, intent, answer: lines.join('\n'), citations, suggestions: DEFAULT_SUGGESTIONS, generatedAt: new Date().toISOString()};
   }
