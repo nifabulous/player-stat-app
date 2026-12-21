@@ -30,6 +30,7 @@ function resolveBasketballClubAndTeam(db, {
   name,
   country = null,
   sourceUrl = null,
+  observedTeamNames = [],
   now = new Date().toISOString(),
 }) {
   const competition = resolveBasketballCompetition(league);
@@ -51,7 +52,9 @@ function resolveBasketballClubAndTeam(db, {
           const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
           // A short city label such as "Beijing" must not bind to a longer
           // existing club when several clubs share that city.
-          if (observedTokens.length === 1 && canonicalTokens.length > 1) return false;
+          const hasObservedSibling = observedTokens.length === 1 && canonicalTokens.length > 1
+            && observedTeamNames.some(observedName => observedName !== name && teamNamesMatch(name, observedName));
+          if (hasObservedSibling) return false;
           return teamNamesMatch(team.name, name);
         })
       : exact;
