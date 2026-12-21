@@ -42,3 +42,30 @@ test('football prediction browser modules parse before lazy loading', () => {
     assert.equal(result.status, 0, `${file} must be valid JavaScript: ${result.stderr}`);
   }
 });
+
+test('the football view does not request basketball data and shows forecasts before the backtest', async () => {
+  const runtime = read('public/app/runtime.js');
+  for (const loader of ['loadPredictions', 'loadPredictionSlate', 'loadPredictionHealth', 'loadPredictionEvaluation', 'loadPredictionInjuries', 'loadPredictionStreaks']) {
+    assert.match(runtime, new RegExp(`if \\(basketballPredictionView && [^\\n]*void ${loader}\\(\\);`));
+  }
+  const pending = new Map();
+  const state = {footballPredictions: {}, footballPredictionsRequestToken: 0};
+  const source = read('public/app/football-predictions.js');
+  const {load} = new Function('state', 'FOOTBALL', 'fetch', '$', `${source}\nreturn {load: loadFootballPredictions};`)(
+    state, {datasets: [{id: 1, competition: 'Premier League', season: '2026/27'}], datasetId: 1},
+    url => new Promise(resolve => pending.set(url.split('?')[0].split('/').slice(3).join('/'), body => resolve({ok: !body.error, status: 400, json: async () => body}))),
+    () => null);
+  const loading = load();
+  assert.deepEqual([...pending.keys()], ['predictions'], 'the slower parts wait for the forecasts');
+  pending.get('predictions')({predictions: []});
+  await loading;
+  assert.deepEqual(state.footballPredictions, {data: {predictions: []}, loading: false, error: null});
+  assert.equal(state.footballEvaluation.loading, true);
+  pending.get('player-props')({error: 'no props'});
+  pending.get('predictions/evaluation')({markets: {}});
+  pending.get('market-evaluation')({families: {}, modelSelected: {}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.footballPlayerProps.error, 'no props');
+  assert.deepEqual(state.footballEvaluation, {data: {prediction: {markets: {}}, marketFamilies: {}, modelSelected: {}}, loading: false, error: null});
+  assert.equal(state.footballPredictions.error, null, 'a failed part does not hide the forecasts');
+});

@@ -31,25 +31,26 @@ function actualPlayed(actual) {
 // Recent settled outcomes for one run, or for every run of the champion model version.
 // Across runs, a player-game forecast more than once counts once (its latest cutoff).
 function recentRows(db, {runId = null, sport, season, modelName, modelVersion, limit}) {
+  const columns = `pp.minutes_json AS minutesJson, pp.production_json AS productionJson, pp.actual_json AS actualJson,
+        pp.feature_snapshot_json AS featureSnapshotJson`;
   if (runId) {
-    return db.prepare(`SELECT pp.minutes_json AS minutesJson, pp.production_json AS productionJson, pp.actual_json AS actualJson,
-        pp.feature_snapshot_json AS featureSnapshotJson,
-        json_extract(pp.feature_snapshot_json, '$.recent') AS recentJson
+    return db.prepare(`SELECT ${columns}
       FROM player_predictions pp
       JOIN games g ON g.id = pp.game_id
       WHERE pp.run_id = ? AND pp.actual_json IS NOT NULL AND pp.excluded_reason IS NULL
       ORDER BY g.scheduled_at DESC, pp.id DESC LIMIT ?`).all(runId, limit);
   }
-  return db.prepare(`SELECT minutesJson, productionJson, actualJson, featureSnapshotJson, recentJson FROM (
-      SELECT pp.minutes_json AS minutesJson, pp.production_json AS productionJson, pp.actual_json AS actualJson,
-        pp.feature_snapshot_json AS featureSnapshotJson,
-        json_extract(pp.feature_snapshot_json, '$.recent') AS recentJson, g.scheduled_at AS scheduledAt, pp.id AS id,
+  // Choose the few rows by id first, so the large JSON columns are read only for those rows.
+  return db.prepare(`WITH ranked AS (
+      SELECT g.scheduled_at AS scheduledAt, pp.id AS id,
         ROW_NUMBER() OVER (PARTITION BY pp.player_id, pp.game_id ORDER BY pp.cutoff_at DESC, pp.generated_at DESC, pp.id DESC) AS rn
       FROM player_predictions pp
       JOIN prediction_runs pr ON pr.id = pp.run_id
       JOIN games g ON g.id = pp.game_id
-      WHERE pr.sport = ? AND pr.season = ? AND pr.model_name = ? AND pr.model_version = ? AND pp.actual_json IS NOT NULL AND pp.excluded_reason IS NULL)
-    WHERE rn = 1 ORDER BY scheduledAt DESC, id DESC LIMIT ?`).all(sport, season, modelName, modelVersion, limit);
+      WHERE pr.sport = ? AND pr.season = ? AND pr.model_name = ? AND pr.model_version = ? AND pp.actual_json IS NOT NULL AND pp.excluded_reason IS NULL
+    ), recent AS (SELECT id, scheduledAt FROM ranked WHERE rn = 1 ORDER BY scheduledAt DESC, id DESC LIMIT ?)
+    SELECT ${columns} FROM recent JOIN player_predictions pp ON pp.id = recent.id
+    ORDER BY recent.scheduledAt DESC, recent.id DESC`).all(sport, season, modelName, modelVersion, limit);
 }
 
 function recentMetrics(db, {runId = null, sport = null, season = null, modelName = null, modelVersion = null, limit = 10} = {}) {
@@ -60,11 +61,10 @@ function recentMetrics(db, {runId = null, sport = null, season = null, modelName
       ...parseJson(row.productionJson, {}),
     },
     actual: parseJson(row.actualJson, null),
-    recent: parseJson(row.recentJson, []),
     snapshot: parseJson(row.featureSnapshotJson, {}),
   }));
   // Score the 80% range the page shows (small-sample corrected), not the narrower range stored with the forecast.
-  rows.forEach(row => attachRangeBases(row.forecast.minutes, row.forecast, row.recent, row.snapshot.intervalCalibration));
+  rows.forEach(row => attachRangeBases(row.forecast.minutes, row.forecast, row.snapshot.recent, row.snapshot.intervalCalibration));
   const metrics = Object.fromEntries(METRICS.map(key => {
     const values = rows.map(row => {
       if (!actualPlayed(row.actual)) return null;

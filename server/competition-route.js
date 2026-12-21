@@ -3,6 +3,22 @@
 const {SPORTS} = require('./keys');
 const {listCompetitionCatalog, syncCompetitionRegistry} = require('./platform/competition-store');
 const {listHistoricalDatasets, readSportMeta} = require('./db');
+const {memoByDbVersion} = require('./read-cache');
+
+// The registry is part of the code, so one sync for each process is enough. A write on every read would also discard
+// every payload in read-cache.js. The server calls this at startup; a handler built without it syncs on first use.
+const synced = new WeakSet();
+function ensureCompetitionRegistry(db) {
+  if (synced.has(db)) return;
+  syncCompetitionRegistry(db);
+  synced.add(db);
+}
+
+// Every page load asks for this listing, and it counts each season's players and matches.
+function cachedHistoricalDatasets(db, sport) {
+  const datasets = memoByDbVersion(db, 'historical-datasets', () => listHistoricalDatasets(db));
+  return sport ? datasets.filter(dataset => dataset.sport === sport) : datasets;
+}
 
 function handleCompetitionRequest(db, url, send) {
   if (url.pathname !== '/api/competitions') return false;
@@ -12,9 +28,9 @@ function handleCompetitionRequest(db, url, send) {
   if (!['true', 'false', '1', '0'].includes(activeText)) return send(400, {error: 'activeOnly must be true or false'}), true;
   const season = url.searchParams.get('season');
   if (season !== null && !/^\d{4}(?:\/\d{2})?$/.test(season)) return send(400, {error: 'season must be YYYY or YYYY/YY'}), true;
-  syncCompetitionRegistry(db);
+  ensureCompetitionRegistry(db);
   const competitions = listCompetitionCatalog(db, {sport, activeOnly: ['true', '1'].includes(activeText), season});
-  const historical = listHistoricalDatasets(db, sport || undefined);
+  const historical = cachedHistoricalDatasets(db, sport);
   const liveSeason = sport ? readSportMeta(db, sport).season : null;
   const enriched = competitions.map(item => {
     const seasons = new Set(historical.filter(row => row.sport === item.sport && row.competition === item.label).map(row => row.season));
@@ -24,4 +40,4 @@ function handleCompetitionRequest(db, url, send) {
   return send(200, {sport, season, competitions: enriched}), true;
 }
 
-module.exports = {handleCompetitionRequest};
+module.exports = {cachedHistoricalDatasets, ensureCompetitionRegistry, handleCompetitionRequest};

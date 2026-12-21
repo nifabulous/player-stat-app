@@ -44,3 +44,27 @@ test('keys are independent and the cache stays bounded', () => {
   assert.equal(memoByDbVersion(db, 'key-99', () => -1), 99, 'recent keys stay cached');
   db.close();
 });
+
+test('a payload with an age limit is recomputed once it expires', t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-12-22T10:00:00.000Z')});
+  const db = openDb(':memory:');
+  let computed = 0;
+  const read = () => memoByDbVersion(db, 'player-props', () => ++computed, {maxAgeMs: 60_000});
+  assert.equal(read(), 1);
+  t.mock.timers.tick(59_000);
+  assert.equal(read(), 1);
+  t.mock.timers.tick(1_000);
+  assert.equal(read(), 2, 'a cutoff that defaults to now must move on');
+  db.close();
+});
+
+test('a value read inside a transaction is not kept after a rollback', {skip: new DatabaseSync(':memory:').isTransaction === undefined}, () => {
+  const db = openDb(':memory:');
+  const read = () => memoByDbVersion(db, 'probe', () => db.prepare("SELECT COUNT(*) AS n FROM meta WHERE key = 'probe'").get().n);
+  db.exec('BEGIN');
+  db.prepare("INSERT INTO meta (key, value) VALUES ('probe', '1')").run();
+  assert.equal(read(), 1);
+  db.exec('ROLLBACK');
+  assert.equal(read(), 0);
+  db.close();
+});

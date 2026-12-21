@@ -12,7 +12,7 @@ const {SEASON_FLOOR, readFootballSeason, redirectSeasonId} = require('./football
 
 function handleFootballRequest({db, url, send, memoByDbVersion}) {
   if (url.pathname === '/api/football/match-datasets') {
-    send(200, {datasets: listFootballMatchDatasets(db)}, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=300, stale-while-revalidate=600'});
+    send(200, {datasets: memoByDbVersion(db, 'football-match-datasets', () => listFootballMatchDatasets(db))}, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=300, stale-while-revalidate=600'});
     return true;
   }
   if (url.pathname === '/api/football/availability') {
@@ -50,7 +50,8 @@ function handleFootballRequest({db, url, send, memoByDbVersion}) {
     for (const [label, value] of [['from', from], ['to', to]]) {
       if (value !== null && !Number.isFinite(Date.parse(value))) return send(400, {error: `${label} must be an ISO timestamp`});
     }
-    return send(200, evaluateFootballMarketQuotes(db, {competition, season, market, from, to}),
+    return send(200, memoByDbVersion(db, `football-market-evaluation|${JSON.stringify([competition, season, market, from, to])}`, () =>
+      evaluateFootballMarketQuotes(db, {competition, season, market, from, to})),
       'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
   }
   if (url.pathname === '/api/football/player-props') {
@@ -68,12 +69,13 @@ function handleFootballRequest({db, url, send, memoByDbVersion}) {
     if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 2000) return send(400, {error: 'limit must be between 1 and 2000'});
     if (cutoffText !== null && !Number.isFinite(Date.parse(cutoffText))) return send(400, {error: 'cutoff must be an ISO timestamp'});
     try {
-      const result = listFootballPlayerProps(db, {
+      const key = `football-player-props|${JSON.stringify([matchId, competition, season, market, minEdgeText, limitText, cutoffText])}`;
+      const result = memoByDbVersion(db, key, () => listFootballPlayerProps(db, {
         matchId, competition, season, market,
         minEdge: minEdgeText === null ? -1 : Number(minEdgeText),
         limit: Number(limitText),
         cutoffAt: cutoffText || new Date().toISOString(),
-      });
+      }), {maxAgeMs: 60_000});
       return send(200, result, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
     } catch (error) {
       return send(400, {error: error.message});

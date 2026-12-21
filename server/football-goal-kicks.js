@@ -10,6 +10,7 @@
 const {competitionId: lookupCompetitionId} = require('./football-normalize');
 const {optionalColumns} = require('./football-team-stats');
 const {MS, KICKOFF_OR_END_OF_DAY} = require('./football-sql-time');
+const {memoByDbVersion} = require('./read-cache');
 
 const MIN_COMPETITION_MATCHES = 40;
 const MIN_TEAM_MATCHES = 3;
@@ -40,22 +41,31 @@ function dispersion(values) {
   return Math.min(MAX_DISPERSION, Math.max(MIN_DISPERSION, (m * m) / (variance - m)));
 }
 
-// Finished matches of the competition where both teams' goal kicks were stored and known to the system by the cutoff,
-// and that kicked off before it. The fixture being forecast is never part of its own history.
-function goalKickHistory(db, competitionId, {cutoffAt, kickoffBefore, excludeMatchId}) {
-  return db.prepare(`SELECT m.id AS matchId, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId,
-      hs.goal_kicks AS homeKicks, aws.goal_kicks AS awayKicks
+// Every finished match of the competition with both teams' goal kicks stored, with its times in comparable form.
+// A forecast is made for each quote, so the scan is shared and each forecast applies only its own time limits.
+function goalKickMatches(db, competitionId) {
+  return memoByDbVersion(db, `goal-kick-matches|${competitionId}`, () => db.prepare(`SELECT m.id AS matchId, m.home_team_id AS homeTeamId, m.away_team_id AS awayTeamId,
+      hs.goal_kicks AS homeKicks, aws.goal_kicks AS awayKicks,
+      ${MS('hs.goal_kicks_captured_at')} AS homeCapturedAt, ${MS('aws.goal_kicks_captured_at')} AS awayCapturedAt,
+      m.result_observed_at AS rawObservedAt, ${MS('m.result_observed_at')} AS observedAt, ${MS(KICKOFF_OR_END_OF_DAY)} AS kickoffAt
     FROM football_matches m
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_match_team_stats hs ON hs.match_id = m.id AND hs.team_id = m.home_team_id AND hs.source = 'flashscore'
     JOIN football_match_team_stats aws ON aws.match_id = m.id AND aws.team_id = m.away_team_id AND aws.source = 'flashscore'
     WHERE s.competition_id = ? AND m.status = 'finished'
-      AND hs.goal_kicks IS NOT NULL AND aws.goal_kicks IS NOT NULL
-      AND ${MS('hs.goal_kicks_captured_at')} <= ${MS('?')}
-      AND ${MS('aws.goal_kicks_captured_at')} <= ${MS('?')}
-      AND (m.result_observed_at IS NULL OR ${MS('m.result_observed_at')} <= ${MS('?')})
-      AND ${MS(KICKOFF_OR_END_OF_DAY)} < ${MS('?')}
-      AND m.id <> ?`).all(competitionId, cutoffAt, cutoffAt, cutoffAt, kickoffBefore, excludeMatchId ?? '');
+      AND hs.goal_kicks IS NOT NULL AND aws.goal_kicks IS NOT NULL`).all(competitionId));
+}
+
+// Matches known to the system by the cutoff that kicked off before it. The fixture being forecast is never part of its
+// own history. A time that SQLite cannot read is null and fails every comparison.
+function goalKickHistory(db, competitionId, {cutoffAt, kickoffBefore, excludeMatchId}) {
+  const limits = db.prepare(`SELECT ${MS('?')} AS cutoff, ${MS('?')} AS kickoff`).get(cutoffAt, kickoffBefore);
+  if (limits.cutoff === null || limits.kickoff === null) return [];
+  const byCutoff = value => value !== null && value <= limits.cutoff;
+  return goalKickMatches(db, competitionId).filter(row => byCutoff(row.homeCapturedAt) && byCutoff(row.awayCapturedAt)
+    && (row.rawObservedAt === null || byCutoff(row.observedAt))
+    && row.kickoffAt !== null && row.kickoffAt < limits.kickoff
+    && row.matchId !== (excludeMatchId ?? ''));
 }
 
 function forecastGoalKicks(db, match, {cutoffAt}) {

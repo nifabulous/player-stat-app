@@ -5,6 +5,7 @@
 // never infers a starting XI from an injury feed.
 
 const {teamKey} = require('./football-normalize');
+const {memoByDbVersion} = require('./read-cache');
 
 const STATUS_MAP = Object.freeze({
   a: 'available', available: 'available',
@@ -47,7 +48,8 @@ function matchObservedAt(row) {
 }
 
 function latestStatusRows(db, {seasonLabel, cutoffAt, teamIds = [], playerIds = []} = {}) {
-  const rows = db.prepare(`SELECT s.captured_at AS capturedAt, s.source_player_id AS sourcePlayerId,
+  // One season holds every daily snapshot and each forecast reads it, so the ordered rows are shared.
+  const rows = memoByDbVersion(db, `fpl-status-rows|${seasonLabel}`, () => db.prepare(`SELECT s.captured_at AS capturedAt, s.source_player_id AS sourcePlayerId,
       s.player_id AS playerId, p.display_name AS playerName, s.team_source_id AS teamSourceId,
       team.entity_id AS teamId, team.source_name AS teamName, s.status, s.news,
       s.chance_of_playing_next_round AS chanceOfPlayingNextRound,
@@ -57,13 +59,14 @@ function latestStatusRows(db, {seasonLabel, cutoffAt, teamIds = [], playerIds = 
     LEFT JOIN football_source_ids team
       ON team.source = 'fpl' AND team.kind = 'team'
       AND team.source_id = s.season_label || ':' || s.team_source_id
-    WHERE s.source = 'fpl' AND s.season_label = ? AND s.captured_at <= ?
+    WHERE s.source = 'fpl' AND s.season_label = ? AND s.captured_at IS NOT NULL
       AND s.player_id IS NOT NULL
-    ORDER BY s.captured_at DESC, s.source_player_id DESC`).all(seasonLabel, cutoffAt);
+    ORDER BY s.captured_at DESC, s.source_player_id DESC`).all(seasonLabel));
   const wantedTeams = new Set(teamIds.filter(Boolean));
   const wantedPlayers = new Set(playerIds.filter(Boolean));
   const latest = new Map();
   for (const row of rows) {
+    if (row.capturedAt > cutoffAt) continue;
     if (wantedTeams.size && !wantedTeams.has(row.teamId)) continue;
     if (wantedPlayers.size && !wantedPlayers.has(row.playerId)) continue;
     if (!latest.has(row.playerId)) latest.set(row.playerId, row);

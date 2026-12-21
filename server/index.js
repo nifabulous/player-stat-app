@@ -4,7 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const {openDb, readSport, readSportMeta, countPlayers, listHistoricalDatasets, readHistoricalDataset} = require('./db');
+const {openDb, readSport, readSportMeta, countPlayers, readHistoricalDataset} = require('./db');
 const {toDataset} = require('./dataset');
 const {listFootballMatchDatasets} = require('./football-matches');
 const {listPlayerPhotos} = require('./player-photos');
@@ -39,7 +39,7 @@ const {runFootballMarketCaptureCycle} = require('./football-market-capture-cycle
 const {runSportyBetBasketballCaptureCycle} = require('./sportybet-basketball-capture');
 const {runBasketballResultsRefresh} = require('./refresh-basketball-results');
 const {handleFootballRequest} = require('./football-route');
-const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
+const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {cachedHistoricalDatasets, ensureCompetitionRegistry, handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css', 'shell.css', 'today.css', 'specialists.css']);
 const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'ai-three-pm.js', 'ai-pf.js', 'today-model.js', 'today.js', 'specialist-model.js', 'specialist-table.js', 'specialist-workspace.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js', 'basketball/workload-card.js', 'basketball/competition-profile.js', 'basketball/rotation-predictions.js', 'basketball/index.js']);
@@ -283,8 +283,8 @@ function createHandler({db, env = process.env}) {
       if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(res, 400, {error: 'season must be YYYY/YY'});
       const runId = url.searchParams.get('runId');
       if (runId !== null && !validId(runId)) return send(res, 400, {error: 'run id is invalid'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
-      return send(res, 200, getPredictionTrainingReadiness(db, {sport, season, runId}));
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
+      return send(res, 200, memoByDbVersion(db, `training-readiness|${JSON.stringify([sport, season, runId])}`, () => getPredictionTrainingReadiness(db, {sport, season, runId})));
     }
 
     if (url.pathname === '/api/predictions/health') {
@@ -294,7 +294,7 @@ function createHandler({db, env = process.env}) {
       if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(res, 400, {error: 'season must be YYYY/YY'});
       const runId = url.searchParams.get('runId');
       if (runId !== null && !validId(runId)) return send(res, 400, {error: 'run id is invalid'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
       return send(res, 200, memoByDbVersion(db, `health|${sport}|${season}|${runId || ''}`, () => getPredictionModelHealth(db, {sport, season, runId})));
     }
 
@@ -321,7 +321,7 @@ function createHandler({db, env = process.env}) {
       const confidenceBand = url.searchParams.get('confidenceBand') || null;
       const status = url.searchParams.get('status') || 'all';
       if (!['all', 'settled', 'unsettled'].includes(status)) return send(res, 400, {error: 'status must be all, settled, or unsettled'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
       try {
         return send(res, 200, memoByDbVersion(db, `evaluation|${JSON.stringify([sport, season, runId, scope, playerId, from, to, modelVersion, confidenceBand, status])}`, () => evaluatePredictions(db, {sport, season, runId, scope, playerId, from, to, modelVersion, confidenceBand, status})));
       } catch (error) {
@@ -348,7 +348,7 @@ function createHandler({db, env = process.env}) {
       if (!/^\d+$/.test(limitText)) return send(res, 400, {error: 'limit must be an integer'});
       const limit = Number(limitText);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return send(res, 400, {error: 'limit must be between 1 and 200'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
       const history = listPlayerPredictionHistory(db, {sport, season, playerId, limit});
       if (!history.player) return send(res, 404, {error: 'player not found'});
       return send(res, 200, history);
@@ -361,7 +361,7 @@ function createHandler({db, env = process.env}) {
       if (seasonText !== null && !/^\d{4}\/\d{2}$/.test(seasonText)) return send(res, 400, {error: 'season must be YYYY/YY'});
       const predictionId = url.searchParams.get('predictionId');
       if (!predictionId || !validId(predictionId)) return send(res, 400, {error: 'prediction id is invalid'});
-      const season = seasonText || readSport(db, sport).meta.season || '2026/27';
+      const season = seasonText || readSportMeta(db, sport).season || '2026/27';
       const detail = getPredictionDetail(db, {sport, season, predictionId});
       return detail ? send(res, 200, detail) : send(res, 404, {error: 'prediction not found'});
     }
@@ -388,7 +388,7 @@ function createHandler({db, env = process.env}) {
     if (url.pathname === '/api/team-predictions') {
       const gameId = url.searchParams.get('gameId');
       if (!gameId || !validId(gameId)) return send(res, 400, {error: 'game id is invalid'});
-      const season = url.searchParams.get('season') || readSport(db, 'basketball').meta.season || '2026/27';
+      const season = url.searchParams.get('season') || readSportMeta(db, 'basketball').season || '2026/27';
       if (!/^\d{4}\/\d{2}$/.test(season)) return send(res, 400, {error: 'season must be YYYY/YY'});
       const cutoff = url.searchParams.get('cutoff') || new Date().toISOString();
       if (!Number.isFinite(Date.parse(cutoff))) return send(res, 400, {error: 'cutoff must be an ISO timestamp'});
@@ -410,7 +410,7 @@ function createHandler({db, env = process.env}) {
       if (gameId !== null && !validId(gameId)) return send(res, 400, {error: 'game id is invalid'});
       const targetGame = gameId ? db.prepare("SELECT scheduled_at AS scheduledAt FROM games WHERE id = ? AND sport = 'basketball' AND league = 'NBA'").get(gameId) : null;
       if (gameId && !targetGame) return send(res, 404, {error: 'game not found'});
-      const season = url.searchParams.get('season') || readSport(db, 'basketball').meta.season || '2026/27';
+      const season = url.searchParams.get('season') || readSportMeta(db, 'basketball').season || '2026/27';
       if (!/^\d{4}\/\d{2}$/.test(season)) return send(res, 400, {error: 'season must be YYYY/YY'});
       const before = url.searchParams.get('before') || targetGame?.scheduledAt || new Date().toISOString();
       if (!Number.isFinite(Date.parse(before)) || !before.includes('T')) return send(res, 400, {error: 'before must be an ISO timestamp'});
@@ -603,7 +603,7 @@ function createHandler({db, env = process.env}) {
       if (sport !== null && !SPORTS.includes(sport)) {
         return send(res, 400, {error: 'sport must be football or basketball'});
       }
-      return send(res, 200, {datasets: listHistoricalDatasets(db, sport || undefined)}, 'application/json; charset=utf-8', {cacheControl: STABLE_READ_CACHE});
+      return send(res, 200, {datasets: cachedHistoricalDatasets(db, sport)}, 'application/json; charset=utf-8', {cacheControl: STABLE_READ_CACHE});
     }
       return send(res, 404, {error: 'not found'});
     } catch {
@@ -641,7 +641,7 @@ if (require.main === module) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`Player Stat Lab running at http://localhost:${port}`);
     console.log(`Database: ${file}`);
-    listHistoricalDatasets(db, 'basketball'); listFootballMatchDatasets(db);
+    ensureCompetitionRegistry(db); cachedHistoricalDatasets(db); listFootballMatchDatasets(db);
     void marketCaptureScheduler.start();
   });
 }

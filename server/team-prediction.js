@@ -153,15 +153,16 @@ function availabilityWeight(evidence, cutoffAt) {
 }
 
 function latestAvailabilityForGame(db, {gameId, cutoffAt}) {
+  // A game collects thousands of observations. The lookup index finds each player's latest one without reading the rest.
   const rows = db.prepare(`SELECT e.player_id AS playerId, e.status, e.expected_role AS expectedRole,
       e.starter_status AS starterStatus, e.source, e.source_url AS sourceUrl,
       e.observed_at AS observedAt, e.confidence
-    FROM player_availability_evidence e
-    WHERE e.game_id = ? AND e.observed_at <= ?
+    FROM (SELECT DISTINCT player_id FROM player_availability_evidence WHERE game_id = ?1) p
+    JOIN player_availability_evidence e ON e.id = (SELECT x.id FROM player_availability_evidence x
+      WHERE x.game_id = ?1 AND x.player_id = p.player_id AND x.observed_at <= ?2
+      ORDER BY x.observed_at DESC, x.id DESC LIMIT 1)
     ORDER BY e.observed_at DESC, e.id DESC`).all(gameId, cutoffAt);
-  const latest = new Map();
-  for (const row of rows) if (!latest.has(row.playerId)) latest.set(row.playerId, row);
-  return latest;
+  return new Map(rows.map(row => [row.playerId, row]));
 }
 
 function availabilityAdjustment(db, {gameId, teamId, stats, cutoffAt, baselinePoints, starterRoleMinutesBenchmark = 36}) {
