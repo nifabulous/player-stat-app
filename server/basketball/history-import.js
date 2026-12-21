@@ -82,6 +82,7 @@ function importBasketballBatch(db, batch, {
       let canonicalGamesChanged = 0;
       let playerLinesChanged = 0;
       let skippedFinalGames = 0;
+      let skippedIdentityGames = 0;
       let finalGamesSeen = 0;
 
       const deleteLines = db.prepare('DELETE FROM player_game_lines WHERE game_id = ? AND provider = ?');
@@ -95,6 +96,10 @@ function importBasketballBatch(db, batch, {
         const awayTeam = teamMap.get(String(game.awayProviderTeamId));
         if (!homeTeam || !awayTeam) {
           throw new Error(`Game ${game.providerGameId} references unknown provider team`);
+        }
+        if (homeTeam.teamId === awayTeam.teamId) {
+          skippedIdentityGames += 1;
+          continue;
         }
 
         const existingSource = db.prepare(`SELECT g.id AS gameId, g.status
@@ -254,6 +259,7 @@ function importBasketballBatch(db, batch, {
         canonicalGamesChanged,
         playerLinesChanged,
         skippedFinalGames,
+        skippedIdentityGames,
       };
     });
 
@@ -261,7 +267,7 @@ function importBasketballBatch(db, batch, {
       status: 'succeeded',
       finishedAt: runNow,
       counters,
-      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames},
+      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames},
     });
 
     return {

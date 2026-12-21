@@ -98,7 +98,7 @@ async function runBasketballResultsRefresh({
         refreshFinal: options.refreshFinal === true,
         now,
       });
-      const result = {...imported, fetchedEvents: batch.fetchedEvents, finishedGames: batch.finishedGames, scheduledGames: batch.scheduledGames, skippedGames: batch.skippedGames || 0};
+      const result = {...imported, fetchedEvents: batch.fetchedEvents, finishedGames: batch.finishedGames, scheduledGames: batch.scheduledGames, skippedGames: batch.skippedGames || 0, skippedIdentityGames: imported.skippedIdentityGames || 0};
       results.push(result);
       log(result);
     } catch (error) {
