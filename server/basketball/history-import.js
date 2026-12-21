@@ -83,6 +83,7 @@ function importBasketballBatch(db, batch, {
       let playerLinesChanged = 0;
       let skippedFinalGames = 0;
       let skippedIdentityGames = 0;
+      let quarantinedIdentityGames = 0;
       let finalGamesSeen = 0;
 
       const deleteLines = db.prepare('DELETE FROM player_game_lines WHERE game_id = ? AND provider = ?');
@@ -97,14 +98,19 @@ function importBasketballBatch(db, batch, {
         if (!homeTeam || !awayTeam) {
           throw new Error(`Game ${game.providerGameId} references unknown provider team`);
         }
-        if (homeTeam.teamId === awayTeam.teamId) {
-          skippedIdentityGames += 1;
-          continue;
-        }
-
         const existingSource = db.prepare(`SELECT g.id AS gameId, g.status
           FROM game_sources gs JOIN games g ON g.id = gs.game_id
           WHERE gs.provider = ? AND gs.provider_game_id = ?`).get(batch.provider, String(game.providerGameId));
+        if (homeTeam.teamId === awayTeam.teamId) {
+          skippedIdentityGames += 1;
+          if (existingSource && existingSource.status !== 'final') {
+            db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
+            db.prepare("UPDATE game_sources SET status = 'cancelled', fetched_at = ? WHERE provider = ? AND provider_game_id = ?")
+              .run(fetchedAt, batch.provider, String(game.providerGameId));
+            quarantinedIdentityGames += 1;
+          }
+          continue;
+        }
 
         if (existingSource?.status === 'final' && !refreshFinal) {
           skippedFinalGames += 1;
@@ -260,6 +266,7 @@ function importBasketballBatch(db, batch, {
         playerLinesChanged,
         skippedFinalGames,
         skippedIdentityGames,
+        quarantinedIdentityGames,
       };
     });
 
@@ -267,7 +274,7 @@ function importBasketballBatch(db, batch, {
       status: 'succeeded',
       finishedAt: runNow,
       counters,
-      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames},
+      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames, quarantinedIdentityGames: counters.quarantinedIdentityGames},
     });
 
     return {
