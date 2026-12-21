@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {listMarketLines} = require('../server/market-lines');
-const {matchEventToGame, pairQuotes, runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
+const {matchEventToGame, pairQuotes, runSportyBetBasketballCapture, runSportyBetBasketballCaptureCycle} = require('../server/sportybet-basketball-capture');
 
 function response(body, status = 200) {
   return {ok: status >= 200 && status < 300, status, json: async () => body};
@@ -92,6 +92,39 @@ test('reports no-matches when the feed has no canonical event or usable market',
   });
   assert.equal(result.status, 'no-matches');
   assert.equal(result.written, 0);
+  db.close();
+});
+
+test('bootstraps SportyBet fixtures when the direct scheduler has no due canonical games', async () => {
+  const db = openDb(':memory:');
+  const event = {
+    eventId: 'sr:match:bootstrap-1',
+    estimateStartTime: Date.parse('2026-12-21T17:00:00.000Z'),
+    tournamentName: 'Euroleague',
+    homeTeamId: 'sr:competitor:bootstrap-home',
+    awayTeamId: 'sr:competitor:bootstrap-away',
+    homeTeamName: 'Bootstrap Home',
+    awayTeamName: 'Bootstrap Away',
+    markets: [],
+  };
+  const marketEvent = {...event, markets: detail.markets};
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/pcUpcomingEvents')) {
+      return response({bizCode: 10000, data: {totalNum: 1, tournaments: [{id: 'sr:tournament:138', name: 'Euroleague', events: [event]}]}});
+    }
+    if (parsed.pathname.endsWith('/event')) return response({bizCode: 10000, data: marketEvent});
+    throw new Error(`unexpected URL ${url}`);
+  };
+  const result = await runSportyBetBasketballCaptureCycle({
+    db,
+    env: {PSL_SPORTYBET_BASKETBALL_DIRECT: 'true', PSL_SPORTYBET_BASE_URL: 'https://www.sportybet.com/api/ng'},
+    now: '2026-12-20T10:00:00.000Z',
+    fetchImpl,
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.fixtures.gamesCreated, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM games WHERE league='EuroLeague' AND status='scheduled'").get().n, 1);
   db.close();
 });
 
