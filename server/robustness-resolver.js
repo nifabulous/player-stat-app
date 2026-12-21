@@ -33,6 +33,22 @@ function finite(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function parseUtcMs(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function normalizeIsoCutoff(value) {
+  const ms = parseUtcMs(value);
+  return ms === null ? new Date().toISOString() : new Date(ms).toISOString();
+}
+
+function isTimestampAtOrBefore(value, cutoffMs) {
+  const ms = parseUtcMs(value);
+  return ms !== null && cutoffMs !== null && ms <= cutoffMs;
+}
+
 function marketConfigFor(market) {
   const key = String(market || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   return MARKET_CONFIG[key] || null;
@@ -54,13 +70,14 @@ function loadLatestSpecialistProjections(db, {agentName, season, asOf}, cache) {
   const cacheKey = `${agentName}\0${season}\0${asOf}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
   const run = db.prepare(`
-    SELECT id, started_at AS startedAt, result_json AS resultJson
+    SELECT id, started_at AS startedAt, completed_at AS completedAt, result_json AS resultJson
     FROM agent_runs
     WHERE agent_name = ? AND sport = 'basketball' AND season = ?
       AND status = 'completed' AND started_at <= ?
-    ORDER BY started_at DESC, id DESC
+      AND completed_at IS NOT NULL AND completed_at <= ?
+    ORDER BY completed_at DESC, started_at DESC, id DESC
     LIMIT 1
-  `).get(agentName, season, asOf);
+  `).get(agentName, season, asOf, asOf);
   const byGamePlayer = new Map();
   const byPlayer = new Map();
   if (run?.resultJson) {
@@ -69,12 +86,16 @@ function loadLatestSpecialistProjections(db, {agentName, season, asOf}, cache) {
       const list = parsed?.projections || parsed?.allProjections || [];
       for (const item of list) {
         if (!item?.playerId) continue;
-        if (item.gameId) byGamePlayer.set(`${item.gameId}\0${item.playerId}`, item);
-        if (!byPlayer.has(item.playerId)) byPlayer.set(item.playerId, item);
+        if (item.gameId) {
+          byGamePlayer.set(`${item.gameId}\0${item.playerId}`, item);
+        } else if (!byPlayer.has(item.playerId)) {
+          // Only genuinely game-agnostic projections may populate the fallback map.
+          byPlayer.set(item.playerId, item);
+        }
       }
     } catch { /* ignore malformed run JSON */ }
   }
-  const entry = {runId: run?.id || null, startedAt: run?.startedAt || null, byGamePlayer, byPlayer};
+  const entry = {runId: run?.id || null, startedAt: run?.startedAt || null, completedAt: run?.completedAt || null, byGamePlayer, byPlayer};
   cache.set(cacheKey, entry);
   return entry;
 }
@@ -107,35 +128,51 @@ function hydrateLegWithRobustness(db, leg, {season = '2026/27', asOf = new Date(
   const cfg = marketConfigFor(leg.market);
   if (!cfg) return leg;
 
-  const hasProj = finite(leg.projection) !== null;
-  const hasHist = Array.isArray(leg.history) && leg.history.length > 0;
-  if (hasProj && hasHist) return leg;
-
+  const cutoffIso = normalizeIsoCutoff(asOf);
+  const cutoffMs = parseUtcMs(cutoffIso);
   const runCache = caches?.runCache || new Map();
   const histCache = caches?.histCache || new Map();
 
-  let projection = hasProj ? Number(leg.projection) : null;
-  let expectedMinutes = finite(leg.expectedMinutes);
-  let robustnessSource = leg.robustnessSource || null;
+  // Strip unvalidated prefilled robustness fields; only re-attach DB-resolved
+  // values or prefilled values whose provenance timestamp is <= asOf.
+  const {
+    projection: rawProjection,
+    expectedMinutes: rawExpectedMinutes,
+    history: rawHistory,
+    robustnessSource: rawRobustnessSource,
+    ...rest
+  } = leg;
 
-  if (projection === null) {
-    const spec = loadLatestSpecialistProjections(db, {agentName: cfg.agentName, season, asOf}, runCache);
-    const hit = (leg.gameId && spec.byGamePlayer.get(`${leg.gameId}\0${leg.playerId}`))
-      || spec.byPlayer.get(leg.playerId)
-      || null;
-    if (hit) {
-      const val = finite(hit[cfg.valueKey] ?? hit.expectedValue ?? hit.expectedPersonalFouls ?? hit.expectedFouls ?? hit.expectedTpm);
-      if (val !== null && val >= 0) {
-        projection = val;
-        if (expectedMinutes === null) expectedMinutes = finite(hit.expectedMinutes);
-        robustnessSource = `${cfg.agentName}:${spec.runId}`;
-      }
+  let projection = null;
+  let expectedMinutes = null;
+  let robustnessSource = null;
+
+  const spec = loadLatestSpecialistProjections(db, {agentName: cfg.agentName, season, asOf: cutoffIso}, runCache);
+  const hit = (leg.gameId ? spec.byGamePlayer.get(`${leg.gameId}\0${leg.playerId}`) : null)
+    || spec.byPlayer.get(leg.playerId)
+    || null;
+  if (hit) {
+    const val = finite(hit[cfg.valueKey] ?? hit.expectedValue ?? hit.expectedPersonalFouls ?? hit.expectedFouls ?? hit.expectedTpm);
+    if (val !== null && val >= 0) {
+      projection = val;
+      expectedMinutes = finite(hit.expectedMinutes);
+      robustnessSource = `${cfg.agentName}:${spec.runId}`;
     }
   }
 
-  const history = hasHist ? leg.history : loadPlayerHistory(db, {playerId: leg.playerId, season, asOf, cfg}, histCache);
+  if (projection === null && finite(rawProjection) !== null && isTimestampAtOrBefore(leg.projectionAsOf, cutoffMs)) {
+    projection = Number(rawProjection);
+    expectedMinutes = finite(rawExpectedMinutes);
+    robustnessSource = rawRobustnessSource || 'prefilled-verified';
+  }
+
+  let history = loadPlayerHistory(db, {playerId: leg.playerId, season, asOf: cutoffIso, cfg}, histCache);
+  if (history.length === 0 && Array.isArray(rawHistory) && rawHistory.length > 0 && isTimestampAtOrBefore(leg.historyAsOf, cutoffMs)) {
+    history = rawHistory;
+  }
+
   return {
-    ...leg,
+    ...rest,
     ...(projection !== null ? {projection} : {}),
     ...(expectedMinutes !== null ? {expectedMinutes} : {}),
     ...(history.length ? {history} : {}),

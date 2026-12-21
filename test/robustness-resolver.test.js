@@ -77,3 +77,75 @@ test('buildTicketPlan automatically blocks fragile legacy leg when db is provide
   assert.deepEqual(plan.rejected[0].reasons, ['robustness-pass']);
   db.close();
 });
+
+test('excludes specialist runs that started before cutoff but completed after cutoff', () => {
+  const db = seedDb();
+  db.prepare(`INSERT INTO agent_runs (id, agent_name, agent_version, sport, competition, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json)
+    VALUES ('run_ast_straddle', 'ast-specialist', '1', 'basketball', 'global', '2026/27', '{}', 'h3', 'completed', 'deterministic', 'rules', '2026-12-21T19:59:00.000Z', '2026-12-21T20:01:00.000Z', ?)`).run(
+    JSON.stringify({projections: [{gameId: 'g_next', playerId: 'p_giannis', expectedValue: 9.9, expectedMinutes: 34}]}),
+  );
+  const [hydrated] = hydrateTicketLegsWithRobustness(db, [
+    {id: 'l1', gameId: 'g_next', playerId: 'p_giannis', market: 'assists', side: 'under', line: 5.5, odds: 1.91},
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+
+  assert.equal(hydrated.projection, 5.25, 'must ignore run completed after asOf');
+  assert.equal(hydrated.robustnessSource, 'ast-specialist:run_ast_1');
+  db.close();
+});
+
+test('strips unvalidated or post-cutoff prefilled projection and history', () => {
+  const db = seedDb();
+  const [replaced] = hydrateTicketLegsWithRobustness(db, [
+    {
+      id: 'l-prefill-db',
+      gameId: 'g_next',
+      playerId: 'p_giannis',
+      market: 'assists',
+      side: 'under',
+      line: 5.5,
+      odds: 1.91,
+      projection: 1.2,
+      history: [99, 99, 99],
+    },
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+  assert.equal(replaced.projection, 5.25, 'DB cutoff-filtered projection must override unvalidated prefilled value');
+  assert.equal(replaced.history.length, 20, 'DB cutoff-filtered history must override unvalidated prefilled value');
+
+  const [stripped] = hydrateTicketLegsWithRobustness(db, [
+    {
+      id: 'l-prefill-future',
+      gameId: 'g_unknown',
+      playerId: 'p_unknown',
+      market: 'assists',
+      side: 'under',
+      line: 5.5,
+      odds: 1.91,
+      projection: 2.0,
+      projectionAsOf: '2026-12-22T01:00:00.000Z',
+      history: [1, 2, 3],
+      historyAsOf: '2026-12-22T01:00:00.000Z',
+    },
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+  assert.equal(stripped.projection, undefined, 'future prefilled projection must be stripped');
+  assert.equal(stripped.history, undefined, 'future prefilled history must be stripped');
+  db.close();
+});
+
+test('does not substitute a projection from another game when exact gameId is missing', () => {
+  const db = seedDb();
+  const [wrongGame] = hydrateTicketLegsWithRobustness(db, [
+    {id: 'l-other-game', gameId: 'g_different', playerId: 'p_giannis', market: 'assists', side: 'under', line: 5.5, odds: 1.91},
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+  assert.equal(wrongGame.projection, undefined, 'must not reuse g_next projection for g_different');
+
+  // A genuinely game-agnostic projection may still be used as fallback.
+  db.prepare(`INSERT INTO agent_runs (id, agent_name, agent_version, sport, competition, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json)
+    VALUES ('run_ast_agnostic', 'ast-specialist', '1', 'basketball', 'global', '2026/27', '{}', 'h4', 'completed', 'deterministic', 'rules', '2026-12-21T19:00:00.000Z', '2026-12-21T19:00:05.000Z', ?)`).run(
+    JSON.stringify({projections: [{playerId: 'p_giannis', expectedValue: 5.0, expectedMinutes: 30}]}),
+  );
+  const [agnostic] = hydrateTicketLegsWithRobustness(db, [
+    {id: 'l-agnostic', gameId: 'g_different', playerId: 'p_giannis', market: 'assists', side: 'under', line: 5.5, odds: 1.91},
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+  assert.equal(agnostic.projection, 5.0);
+  db.close();
+});
