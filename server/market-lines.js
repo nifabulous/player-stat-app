@@ -55,12 +55,16 @@ function validateRow(db, row, index) {
   const isFresh = typeof row.isFresh === 'boolean' ? row.isFresh : null;
   const observed = typeof row.observed === 'boolean' ? row.observed : null;
   const estimated = row.estimated === true;
+  const sourceMarketId = row.sourceMarketId !== null && row.sourceMarketId !== undefined && String(row.sourceMarketId).trim() !== ''
+    ? String(row.sourceMarketId).trim()
+    : null;
   const metadata = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
     ? row.metadata
     : null;
   return {
     gameId, playerId, teamId, scope, selection, market, line, odds, overOdds, underOdds,
     sourceUrl: row.sourceUrl ? String(row.sourceUrl) : null,
+    ...(sourceMarketId ? {sourceMarketId} : {}),
     ...(metadata ? {metadata} : {}),
     ...(product ? {product} : {}),
     ...(isFresh !== null ? {isFresh} : {}),
@@ -262,8 +266,19 @@ function pairedTotalSnapshot(rows, {market = 'points'} = {}) {
   };
 }
 
+const VERIFIED_SPORTYBET_FULL_GAME_TOTAL_IDS = new Set(['18', '225']);
+
+function isVerifiedGameTotalRow(row) {
+  if (String(row?.provider || '').toLowerCase() !== 'sportybet') return true;
+  const sourceMarketId = row?.payload?.sourceMarketId ?? row?.payload?.metadata?.sourceMarketId ?? null;
+  if (sourceMarketId === null || sourceMarketId === undefined || sourceMarketId === '') return false;
+  return VERIFIED_SPORTYBET_FULL_GAME_TOTAL_IDS.has(String(sourceMarketId));
+}
+
 function gameTotalSnapshot(db, {gameId, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
-  return pairedTotalSnapshot(listMarketLines(db, {gameId, scope: 'game', market: 'points', selection: 'match', before: cutoffAt, maxAgeHours, limit: 500}));
+  const rows = listMarketLines(db, {gameId, scope: 'game', market: 'points', selection: 'match', before: cutoffAt, maxAgeHours, limit: 500})
+    .filter(isVerifiedGameTotalRow);
+  return pairedTotalSnapshot(rows);
 }
 
 function gameSpreadSnapshot(db, {gameId, game: providedGame = null, cutoffAt, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
