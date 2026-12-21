@@ -7,7 +7,7 @@ const {loadDotEnv} = require('./env');
 const {importMarketLines} = require('./market-lines');
 const {dueCaptureWindows, normalizeCaptureWindow} = require('./market-capture');
 const {resolveBasketballCompetition, listBasketballCompetitions} = require('./basketball/competitions');
-const {syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
+const {providerEventId, syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
 const {normalizeTeamName, teamNamesMatch} = require('./basketball/team-matching');
 const {
   fetchSportyBetBasketballEventMarkets,
@@ -151,13 +151,15 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     for (const event of feed.events) {
       const game = matchEventToGame(event, games);
       if (!game || !wanted.has(game.gameId)) continue;
+      const eventId = providerEventId(event);
+      if (!eventId) { skipped += 1; continue; }
       matched += 1;
       const detail = await fetchSportyBetBasketballEventMarkets({
-        db, fetchImpl, now, eventId: event.eventId,
+        db, fetchImpl, now, eventId: String(eventId),
         baseUrl: env.PSL_SPORTYBET_BASE_URL,
         country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
       });
-      const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {})});
+      const quotes = normalizeSportyBetBasketballMarketQuotes({...event, eventId: String(eventId), ...(detail.event || {})});
       const rows = pairQuotes(game, quotes, now);
       if (!rows.length) { skipped += 1; continue; }
       if (!options.dryRun) {
@@ -166,7 +168,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
           rows, now,
         }).rows;
       } else written += rows.length;
-      captures.push({competition: game.league, gameId: game.gameId, eventId: event.eventId, rows: rows.length});
+      captures.push({competition: game.league, gameId: game.gameId, eventId: String(eventId), rows: rows.length});
     }
   }
   const status = written > 0 ? (options.dryRun ? 'dry-run' : 'succeeded') : 'no-matches';
