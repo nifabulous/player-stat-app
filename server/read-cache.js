@@ -17,7 +17,8 @@ function dbVersion(db) {
   return `${external}|${own}`;
 }
 
-function memoByDbVersion(db, key, compute) {
+// maxAgeMs is for payloads that also depend on the clock, such as a cutoff that defaults to now.
+function memoByDbVersion(db, key, compute, {maxAgeMs = Infinity} = {}) {
   let cache = caches.get(db);
   if (!cache) {
     cache = new Map();
@@ -25,15 +26,18 @@ function memoByDbVersion(db, key, compute) {
   }
   const version = dbVersion(db);
   const hit = cache.get(key);
-  if (hit && hit.version === version) {
+  if (hit && hit.version === version && Date.now() - hit.storedAt < maxAgeMs) {
     // Refresh recency so frequently used payloads survive eviction.
     cache.delete(key);
     cache.set(key, hit);
     return hit.value;
   }
+  const storedAt = Date.now();
   const value = compute();
+  // total_changes() does not go back after a rollback, so a value read inside an open transaction is never kept.
+  if (db.isTransaction) return value;
   cache.delete(key);
-  cache.set(key, {version, value});
+  cache.set(key, {version, value, storedAt});
   while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
   return value;
 }

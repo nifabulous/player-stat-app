@@ -493,32 +493,32 @@ function evaluatePredictions(db, {
       g.scheduled_at AS scheduledAt, pp.generated_at AS generatedAt, pp.cutoff_at AS cutoffAt,
       pr.model_name AS modelName, pr.model_version AS modelVersion,
       pp.feature_snapshot_json AS featureSnapshotJson,
-      json_extract(pp.feature_snapshot_json, '$.recent') AS recentJson,
       pp.minutes_json AS minutesJson, pp.production_json AS productionJson,
       pp.probabilities_json AS probabilitiesJson, pp.actual_json AS actualJson`;
   const rowSource = scope === 'season'
     ? `WITH ranked_predictions AS (
-        SELECT ${rowProjection},
-          ROW_NUMBER() OVER (
+        SELECT pp.id AS rankedId, ROW_NUMBER() OVER (
             PARTITION BY pr.model_name, pr.model_version, pp.player_id, pp.game_id
             ORDER BY pp.cutoff_at DESC, pp.generated_at DESC, pp.id DESC
           ) AS outcome_rank
         FROM player_predictions pp
-        JOIN canonical_players p ON p.id = pp.player_id
         JOIN prediction_runs pr ON pr.id = pp.run_id
-        JOIN games g ON g.id = pp.game_id
         WHERE pp.excluded_reason IS NULL AND pp.run_id IN (${runIds.map(() => '?').join(', ')})
       )
-      SELECT id, playerId, gameId, playerName, scheduledAt, generatedAt, cutoffAt, modelName, modelVersion,
-        featureSnapshotJson, recentJson, minutesJson, productionJson, probabilitiesJson, actualJson
-      FROM ranked_predictions WHERE outcome_rank = 1`
+      SELECT ${rowProjection}
+      FROM ranked_predictions
+      JOIN player_predictions pp ON pp.id = rankedId
+      JOIN canonical_players p ON p.id = pp.player_id
+      JOIN prediction_runs pr ON pr.id = pp.run_id
+      JOIN games g ON g.id = pp.game_id
+      WHERE outcome_rank = 1`
     : `SELECT ${rowProjection}
     FROM player_predictions pp
     JOIN canonical_players p ON p.id = pp.player_id
     JOIN prediction_runs pr ON pr.id = pp.run_id
     JOIN games g ON g.id = pp.game_id
     WHERE pp.excluded_reason IS NULL AND pp.run_id IN (${runIds.map(() => '?').join(', ')})`;
-  const orderSql = scope === 'season' ? 'ORDER BY playerName ASC, id ASC' : 'ORDER BY COALESCE(p.preferred_name, p.display_name) ASC, pp.id ASC';
+  const orderSql = 'ORDER BY COALESCE(p.preferred_name, p.display_name) ASC, pp.id ASC';
   const rows = db.prepare(`${rowSource} ${orderSql}`).all(...runIds).map(row => ({
     ...row,
     minutes: parseJson(row.minutesJson, {}),
@@ -527,7 +527,7 @@ function evaluatePredictions(db, {
     actual: row.actualJson ? parseJson(row.actualJson, null) : null,
     snapshot: parseJson(row.featureSnapshotJson, {}),
   }));
-  for (const row of rows) attachRangeBases(row.minutes, row.production, parseJson(row.recentJson, []), row.snapshot?.intervalCalibration);
+  for (const row of rows) attachRangeBases(row.minutes, row.production, row.snapshot?.recent, row.snapshot?.intervalCalibration);
   const availablePlayers = [...new Map(rows.map(row => [row.playerId, {id: row.playerId, name: row.playerName}])).values()]
     .sort((a, b) => a.name.localeCompare(b.name));
   const models = [...new Map(runRows.map(row => [`${row.modelName}:${row.modelVersion}`, {name: row.modelName, version: row.modelVersion}])).values()];

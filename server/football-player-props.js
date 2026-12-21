@@ -47,11 +47,13 @@ const PROP_MARKET_SPECS = Object.freeze({
 // season is at or before it, the link from the line's source player id to our player was made by then, and any
 // recorded result observation is too. Imports rewrite a source's lines and there is no per-record timestamp, so
 // this fails closed: it can understate old-cutoff history, never leak.
-// Uses aliases l (player line) and m (match) and three cutoff placeholders: import, identity link, result.
-const LINE_AVAILABLE = `${MS(`(SELECT MAX(r.finished_at) FROM football_import_runs r
-        JOIN football_seasons rs ON rs.id = m.season_id
-        WHERE r.status = 'succeeded' AND r.source = l.source AND r.competition_id = rs.competition_id
-          AND r.season_label = rs.label)`)} <= ${MS('?')}
+// Uses aliases l (player line) and m (match) and three cutoff placeholders: import, identity link, result. The query
+// must start with WITH_IMPORT_TIMES, which reads the import runs once instead of once for each line.
+const WITH_IMPORT_TIMES = `WITH import_times AS MATERIALIZED (
+      SELECT rs.id AS season_id, r.source, MAX(r.finished_at) AS finished_at
+      FROM football_import_runs r JOIN football_seasons rs ON rs.competition_id = r.competition_id AND rs.label = r.season_label
+      WHERE r.status = 'succeeded' GROUP BY rs.id, r.source)`;
+const LINE_AVAILABLE = `${MS('(SELECT it.finished_at FROM import_times it WHERE it.season_id = m.season_id AND it.source = l.source)')} <= ${MS('?')}
       AND ${MS(`(SELECT MIN(pl.linked_at) FROM football_source_ids pl
         WHERE pl.kind = 'player' AND pl.source = l.source AND pl.source_id = l.source_player_id
           AND pl.entity_id = l.player_id)`)} <= ${MS('?')}
@@ -132,7 +134,8 @@ const RECENCY_GAP_MS = 30 * 86_400_000;
 
 function indexSquadPlayers(db, {matchId = null, homeTeamId, awayTeamId, cutoffAt}) {
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
-  const rows = db.prepare(`SELECT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId,
+  const rows = db.prepare(`${WITH_IMPORT_TIMES}
+    SELECT p.id AS playerId, p.display_name AS displayName, l.team_id AS teamId,
       COUNT(DISTINCT l.match_id) AS teamGames,
       MAX(${KICKOFF_OR_END_OF_DAY}) AS lastPlayedAt,
       0 AS inLineup
@@ -297,7 +300,8 @@ function batchPlayerHistoryBefore(db, playerIds, cutoffAt) {
   const aliases = aliasPlayerIds(db, playerIds, cutoffAt);
   const queryIds = [...new Set([...aliases.values()].flatMap(set => [...set]))];
   const floorDate = recentHistoryFloorDate(cutoffAt, 730);
-  const rows = db.prepare(`SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
+  const rows = db.prepare(`${WITH_IMPORT_TIMES}
+    SELECT l.player_id AS playerId, l.position, l.minutes, l.goals, l.assists, l.shots,
       l.shots_on_target, l.yellow_cards, l.red_cards, l.fouls, l.passes, l.tackles, l.xg, l.xa,
       ${KICKOFF_OR_END_OF_DAY} AS playedAt, m.id AS matchId
     FROM football_player_lines l

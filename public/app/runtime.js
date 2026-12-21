@@ -65,6 +65,8 @@ function renderCompare(){
 
 /* ---- Shared rendering and events ---- */
 
+// The edge list is slower than the football forecasts, so it waits for them.
+let footballForecasts = Promise.resolve();
 function renderAll({syncUrl = true} = {}){
   const previousSuppression = suppressUrlSync;
   suppressUrlSync = previousSuppression || !syncUrl;
@@ -74,6 +76,8 @@ function renderAll({syncUrl = true} = {}){
     const predictionAvailable = (state.sport === 'basketball' && state.dataset.basketball === 'live')
       || (state.sport === 'football' && state.dataset.football === 'live');
     const footballPredictionView = state.view === 'predictions' && state.sport === 'football';
+    // The football view hides every basketball panel, so it must not request their data.
+    const basketballPredictionView = state.view === 'predictions' && state.sport === 'basketball' && predictionAvailable;
   if (!matchAvailable && state.view === 'match') state.view = 'players';
   if (!predictionAvailable && state.view === 'predictions') state.view = 'players';
   // The shell may also move state.view when a destination is unavailable, so it runs before the URL and views sync.
@@ -147,14 +151,14 @@ function renderAll({syncUrl = true} = {}){
     if ((state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && state.specialistSection === 'changes' && typeof loadSpecialistChanges === 'function') void loadSpecialistChanges(state.insightsSection);
     if (state.insightsSection === 'pf') { const loadPf = typeof ensurePfModule === 'function' ? ensurePfModule() : Promise.resolve(); void loadPf.then(() => { const stalePf = state.aiPf.season !== targetSeason; if (stalePf || (!state.aiPf.loading && !state.aiPf.data && !state.aiPf.error)) void loadAiPf(); }); }
   }
-  if (state.view === 'predictions' && predictionAvailable && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
-  if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) void loadFootballPredictions();
-  if (state.view === 'predictions' && predictionAvailable && typeof loadEdgeWorkbench === 'function' && !state.edgeWorkbench?.loading && !state.edgeWorkbench?.data && !state.edgeWorkbench?.error) void loadEdgeWorkbench();
-  if (state.view === 'predictions' && predictionAvailable && !state.predictionSlate.loading && !state.predictionSlate.data && !state.predictionSlate.error) void loadPredictionSlate();
-  if (state.view === 'predictions' && predictionAvailable && !state.predictionHealth.loading && !state.predictionHealth.data && !state.predictionHealth.error) void loadPredictionHealth();
-  if (state.view === 'predictions' && predictionAvailable && !state.predictionEvaluation.loading && !state.predictionEvaluation.data && !state.predictionEvaluation.error) void loadPredictionEvaluation();
-  if (state.view === 'predictions' && predictionAvailable && !state.predictionInjuries.loading && !state.predictionInjuries.data && !state.predictionInjuries.error) void loadPredictionInjuries();
-  if (state.view === 'predictions' && predictionAvailable && state.predictionSection === 'streaks' && !state.predictionStreaks.loading && !state.predictionStreaks.data && !state.predictionStreaks.error) void loadPredictionStreaks();
+  if (basketballPredictionView && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();
+  if (state.view === 'predictions' && state.sport === 'football' && predictionAvailable && !state.footballPredictions.loading && !state.footballPredictions.data && !state.footballPredictions.error) footballForecasts = loadFootballPredictions();
+  if (state.view === 'predictions' && predictionAvailable && typeof loadEdgeWorkbench === 'function' && !state.edgeWorkbench?.loading && !state.edgeWorkbench?.data && !state.edgeWorkbench?.error) void footballForecasts.then(() => loadEdgeWorkbench());
+  if (basketballPredictionView && !state.predictionSlate.loading && !state.predictionSlate.data && !state.predictionSlate.error) void loadPredictionSlate();
+  if (basketballPredictionView && !state.predictionHealth.loading && !state.predictionHealth.data && !state.predictionHealth.error) void loadPredictionHealth();
+  if (basketballPredictionView && !state.predictionEvaluation.loading && !state.predictionEvaluation.data && !state.predictionEvaluation.error) void loadPredictionEvaluation();
+  if (basketballPredictionView && !state.predictionInjuries.loading && !state.predictionInjuries.data && !state.predictionInjuries.error) void loadPredictionInjuries();
+  if (basketballPredictionView && state.predictionSection === 'streaks' && !state.predictionStreaks.loading && !state.predictionStreaks.data && !state.predictionStreaks.error) void loadPredictionStreaks();
   } finally {
     suppressUrlSync = previousSuppression;
   }

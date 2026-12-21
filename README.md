@@ -40,6 +40,10 @@ Transitions are progressive enhancements, and reduced-motion preferences disable
 shell also lazy-loads history, prediction, profile, and Match Center code on first use, then reuses each loaded module
 for the rest of the session.
 
+The server runs on one thread, so a slow read delays every other request. `server/read-cache.js` keeps the result of
+each expensive read until the database changes. For this reason, a `GET` route must not write to the database: each
+write clears every cached result. Results that depend on the current time also have an age limit.
+
 ## Use live data
 
 1. Create a free account at API-Sports and copy your key for each product: API-Football and API-NBA. Both free plans

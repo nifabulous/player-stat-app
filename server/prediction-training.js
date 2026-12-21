@@ -33,7 +33,8 @@ function compareModelVersion(left, right) {
   return String(left ?? '').localeCompare(String(right ?? ''), 'en', {numeric: true});
 }
 
-function loadPredictionTrainingRows(db, {sport = 'basketball', season = '2026/27', runId = null} = {}) {
+// outcomesOnly leaves out the forecast and feature JSON, which is most of each row, for callers that only count outcomes.
+function loadPredictionTrainingRows(db, {sport = 'basketball', season = '2026/27', runId = null, outcomesOnly = false} = {}) {
   const clauses = ['pp.actual_json IS NOT NULL', 'pp.excluded_reason IS NULL', 'pr.sport = ?', 'pr.season = ?'];
   const params = [sport, season];
   if (runId) {
@@ -44,8 +45,8 @@ function loadPredictionTrainingRows(db, {sport = 'basketball', season = '2026/27
       pp.player_id AS playerId, COALESCE(p.preferred_name, p.display_name) AS playerName, g.sport, g.league, g.season,
       g.scheduled_at AS scheduledAt, pp.generated_at AS generatedAt, pp.cutoff_at AS cutoffAt,
       pr.model_name AS modelName, pr.model_version AS modelVersion,
-      pp.feature_snapshot_json AS featureSnapshotJson, pp.minutes_json AS minutesJson,
-      pp.production_json AS productionJson, pp.probabilities_json AS probabilitiesJson,
+      ${outcomesOnly ? '' : `pp.feature_snapshot_json AS featureSnapshotJson, pp.minutes_json AS minutesJson,
+      pp.production_json AS productionJson, pp.probabilities_json AS probabilitiesJson,`}
       pp.actual_json AS actualJson, pp.actual_recorded_at AS actualRecordedAt
     FROM player_predictions pp
     JOIN prediction_runs pr ON pr.id = pp.run_id
@@ -68,17 +69,20 @@ function loadPredictionTrainingRows(db, {sport = 'basketball', season = '2026/27
     cutoffAt: row.cutoffAt,
     modelName: row.modelName,
     modelVersion: row.modelVersion,
-    featureSnapshot: parseJson(row.featureSnapshotJson, {}),
-    forecast: {
-      minutes: parseJson(row.minutesJson, {}),
-      production: parseJson(row.productionJson, {}),
-      probabilities: parseJson(row.probabilitiesJson, {}),
-    },
+    ...(outcomesOnly ? {} : {
+      featureSnapshot: parseJson(row.featureSnapshotJson, {}),
+      forecast: {
+        minutes: parseJson(row.minutesJson, {}),
+        production: parseJson(row.productionJson, {}),
+        probabilities: parseJson(row.probabilitiesJson, {}),
+      },
+    }),
     actual: parseJson(row.actualJson, null),
     actualRecordedAt: row.actualRecordedAt,
   }));
-  const dnpRows = settledRows.filter(row => row.actual?.played === false || row.actual?.status === 'did-not-play');
-  const eligibleRows = settledRows.filter(row => !dnpRows.includes(row));
+  const didNotPlay = row => row.actual?.played === false || row.actual?.status === 'did-not-play';
+  const dnpRows = settledRows.filter(didNotPlay);
+  const eligibleRows = settledRows.filter(row => !didNotPlay(row));
   const deduped = new Map();
   for (const row of eligibleRows) {
     const key = predictionOutcomeKey(row);
@@ -119,7 +123,7 @@ function getPredictionTrainingReadiness(db, {
 } = {}) {
   if (!Number.isSafeInteger(minimumRows) || minimumRows < 1) throw new Error('minimumRows must be a positive integer');
   if (!Number.isSafeInteger(preferredRows) || preferredRows < minimumRows) throw new Error('preferredRows must be at least minimumRows');
-  const loaded = loadPredictionTrainingRows(db, {sport, season, runId});
+  const loaded = loadPredictionTrainingRows(db, {sport, season, runId, outcomesOnly: true});
   const rows = loaded.rows;
   const statRows = Object.fromEntries(TRAINING_STAT_KEYS.map(key => [key, rows.filter(row => Number.isFinite(Number(row.actual?.[key]))).length]));
   const ids = rows.map(row => row.predictionId);

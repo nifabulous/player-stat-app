@@ -38,7 +38,8 @@ function footballPropMarketLabel(market){
 
 function renderFootballPlayerProps(){
   const propsState = state.footballPlayerProps;
-  if (!propsState || propsState.loading || propsState.error) return '';
+  if (propsState?.loading) return '<section class="card gap"><h3>Football player props</h3><p class="note">Loading player props...</p></section>';
+  if (!propsState || propsState.error) return '';
   const body = propsState.data;
   const rows = body?.recommendations || [];
   if (!rows.length) {
@@ -77,6 +78,17 @@ function renderFootballPredictions(){
   el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Dixon-Coles xG model; probabilities are research outputs, not automatic bets. SportyBet is preferred when imported, with Stake as fallback.</p></div><span class="dataset-meta">${predictions.length.toLocaleString('en-GB')} fixtures</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Fixture</th><th>Most likely result</th><th>Goals 2.5</th><th>BTTS yes</th><th>Expected goals</th><th>Model candidates</th><th>Odds source</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">A model candidate is a gap between the model and the imported line. It is not a bet. The Edge screener shows the bet decision.</p></section>${renderFootballPlayerProps()}${renderFootballBacktest()}`;
 }
 
+// Never rejects, so one failed part cannot hide the others.
+async function footballJson(url, options){
+  try {
+    const response = await fetch(url, options);
+    const body = await response.json();
+    return response.ok ? {body, error: null} : {body: null, error: body.error || `request failed (${response.status})`};
+  } catch (error) {
+    return {body: null, error: error.message};
+  }
+}
+
 async function loadFootballPredictions({force = false} = {}){
   if (state.footballPredictions.loading && !force) return;
   if (force) state.footballPredictionsAbortController?.abort();
@@ -96,36 +108,32 @@ async function loadFootballPredictions({force = false} = {}){
     const marketParams = new URLSearchParams({competition: dataset.competition, season: dataset.season});
     const propParams = new URLSearchParams({competition: dataset.competition, season: dataset.season, limit: '60'});
     state.footballEvaluationAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
-    const [response, evaluationResponse, marketResponse, propsResponse] = await Promise.all([
-      fetch(`/api/football/predictions?${params.toString()}`, {signal: state.footballPredictionsAbortController?.signal}),
-      fetch(`/api/football/predictions/evaluation?${evaluationParams.toString()}`, {signal: state.footballEvaluationAbortController?.signal}),
-      fetch(`/api/football/market-evaluation?${marketParams.toString()}`, {signal: state.footballEvaluationAbortController?.signal}),
-      fetch(`/api/football/player-props?${propParams.toString()}`, {signal: state.footballEvaluationAbortController?.signal}),
-    ]);
-    const body = await response.json();
-    const evaluationBody = await evaluationResponse.json();
-    const marketBody = await marketResponse.json();
-    const propsBody = await propsResponse.json();
-    if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
+    const evaluationOptions = {signal: state.footballEvaluationAbortController?.signal};
+    const {body, error} = await footballJson(`/api/football/predictions?${params.toString()}`, {signal: state.footballPredictionsAbortController?.signal});
     if (token !== state.footballPredictionsRequestToken) return;
+    if (error) throw new Error(error);
     state.footballPredictions = {data: body, loading: false, error: null};
-    state.footballPlayerProps = {
-      data: propsResponse.ok ? propsBody : null,
-      loading: false,
-      error: propsResponse.ok ? null : (propsBody.error || 'player props request failed'),
-    };
-    state.footballEvaluation = {
-      data: {
-        prediction: evaluationResponse.ok ? evaluationBody : null,
-        marketFamilies: marketResponse.ok ? marketBody.families : {},
-        modelSelected: marketResponse.ok ? marketBody.modelSelected : null,
-      },
-      loading: false,
-      error: evaluationResponse.ok && marketResponse.ok ? null : (evaluationBody.error || marketBody.error || 'backtest request failed'),
-    };
     renderFootballPredictions();
+    // The server handles one request at a time, so the slower parts wait until the forecasts are on screen.
+    void Promise.all([
+      footballJson(`/api/football/predictions/evaluation?${evaluationParams.toString()}`, evaluationOptions),
+      footballJson(`/api/football/market-evaluation?${marketParams.toString()}`, evaluationOptions),
+    ]).then(([evaluation, market]) => {
+      if (token !== state.footballPredictionsRequestToken) return;
+      state.footballEvaluation = {
+        data: {prediction: evaluation.body, marketFamilies: market.body?.families || {}, modelSelected: market.body?.modelSelected || null},
+        loading: false,
+        error: evaluation.error || market.error,
+      };
+      renderFootballPredictions();
+    });
+    void footballJson(`/api/football/player-props?${propParams.toString()}`, evaluationOptions).then(props => {
+      if (token !== state.footballPredictionsRequestToken) return;
+      state.footballPlayerProps = {data: props.body, loading: false, error: props.error};
+      renderFootballPredictions();
+    });
   } catch (error) {
-    if (token !== state.footballPredictionsRequestToken || error.name === 'AbortError') return;
+    if (token !== state.footballPredictionsRequestToken) return;
     state.footballPredictions = {data: null, loading: false, error: error.message};
     state.footballPlayerProps = {data: null, loading: false, error: error.message};
     state.footballEvaluation = {data: null, loading: false, error: error.message};

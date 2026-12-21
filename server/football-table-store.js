@@ -34,20 +34,26 @@ function sourceForSeason(db, seasonId) {
 
 function seasonListing(db) {
   if (!hasCanonicalTables(db)) return [];
-  return db.prepare(`SELECT s.id, s.competition_id AS competitionId, s.label, c.name AS competition,
-      COALESCE(MAX(r.finished_at), '') AS importedAt,
-      COUNT(DISTINCT m.id) AS matchTotal,
-      COUNT(DISTINCT CASE WHEN m.lines_source IS NOT NULL THEN m.id END) AS matches,
-      COUNT(DISTINCT CASE WHEN l.match_id IS NOT NULL THEN l.player_id END) AS players,
-      COALESCE((SELECT fm.lines_source FROM football_matches fm
-        WHERE fm.season_id = s.id AND fm.lines_source IS NOT NULL
-        GROUP BY fm.lines_source ORDER BY COUNT(*) DESC, fm.lines_source LIMIT 1), 'flashscore-football') AS source
-    FROM football_seasons s JOIN football_competitions c ON c.id = s.competition_id
-    LEFT JOIN football_matches m ON m.season_id = s.id
-    LEFT JOIN football_player_lines l ON l.match_id = m.id AND l.source = m.lines_source
-    LEFT JOIN football_import_runs r ON r.competition_id = s.competition_id AND r.season_label = s.label AND r.status = 'succeeded'
-    GROUP BY s.id ORDER BY s.id`).all()
-    .filter(row => row.matchTotal > 0)
+  // Each count is grouped on its own. One joined query multiplies every player line by every import run.
+  return db.prepare(`WITH match_counts AS (
+    SELECT season_id, COUNT(lines_source) AS withLines FROM football_matches GROUP BY season_id
+  ), player_counts AS (
+    SELECT m.season_id, COUNT(DISTINCT l.player_id) AS players FROM football_matches m
+      JOIN football_player_lines l ON l.match_id = m.id AND l.source = m.lines_source GROUP BY m.season_id
+  ), sources AS (
+    SELECT season_id, lines_source, ROW_NUMBER() OVER (PARTITION BY season_id ORDER BY COUNT(*) DESC, lines_source) AS place
+    FROM football_matches WHERE lines_source IS NOT NULL GROUP BY season_id, lines_source
+  ), imports AS (
+    SELECT competition_id, season_label, MAX(finished_at) AS finishedAt FROM football_import_runs WHERE status = 'succeeded' GROUP BY competition_id, season_label
+  )
+  SELECT s.id, s.competition_id AS competitionId, s.label, c.name AS competition, COALESCE(i.finishedAt, '') AS importedAt,
+    mc.withLines AS matches, COALESCE(pc.players, 0) AS players, COALESCE(src.lines_source, 'flashscore-football') AS source
+  FROM football_seasons s JOIN football_competitions c ON c.id = s.competition_id
+    JOIN match_counts mc ON mc.season_id = s.id
+    LEFT JOIN player_counts pc ON pc.season_id = s.id
+    LEFT JOIN sources src ON src.season_id = s.id AND src.place = 1
+    LEFT JOIN imports i ON i.competition_id = s.competition_id AND i.season_label = s.label
+  ORDER BY s.id`).all()
     .map(row => ({id: row.id, sport: 'football', source: row.source, competition: row.competition,
       season: row.label, importedAt: row.importedAt || null, players: row.players, matches: row.matches}));
 }
