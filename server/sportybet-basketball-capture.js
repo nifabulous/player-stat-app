@@ -7,7 +7,7 @@ const {loadDotEnv} = require('./env');
 const {importMarketLines} = require('./market-lines');
 const {dueCaptureWindows, normalizeCaptureWindow} = require('./market-capture');
 const {resolveBasketballCompetition, listBasketballCompetitions} = require('./basketball/competitions');
-const {providerEventId, syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
+const {normalizeSportyBetSeason, providerEventId, syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
 const {normalizeTeamName, teamNamesMatch} = require('./basketball/team-matching');
 const {
   fetchSportyBetBasketballEventMarkets,
@@ -120,7 +120,7 @@ function pairQuotes(game, quotes, capturedAt) {
 async function runSportyBetBasketballCapture({db, env = process.env, options = {}, fetchImpl = globalThis.fetch} = {}) {
   if (!db) throw new Error('db is required');
   const now = options.now || new Date().toISOString();
-  const season = options.season || env.PSL_BASKETBALL_SEASON || '2026/27';
+  const season = normalizeSportyBetSeason(options.season || env.PSL_BASKETBALL_SEASON || '2026/27');
   const competitions = options.competition
     ? options.competition.split(',').map(value => value.trim()).filter(Boolean)
     : listBasketballCompetitions().map(comp => comp.league);
@@ -200,7 +200,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   if (String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() !== 'true') {
     return {status: 'disabled', reason: 'PSL_SPORTYBET_BASKETBALL_DIRECT is not true'};
   }
-  const season = env.PSL_BASKETBALL_SEASON || '2026/27';
+  const season = normalizeSportyBetSeason(env.PSL_BASKETBALL_SEASON || '2026/27');
   const due = selectDueBasketballCaptureWindows(db, {now, toleranceMinutes, season});
   if (!due.length) {
     const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, options: {season, now, dryRun, hours: 24}});

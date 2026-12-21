@@ -4,7 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
-const {resolveSportyBetCompetition, syncSportyBetBasketballFixtures} = require('../server/basketball/sportybet-fixtures');
+const {normalizeSportyBetSeason, resolveSportyBetCompetition, syncSportyBetBasketballFixtures} = require('../server/basketball/sportybet-fixtures');
+
+test('normalizes SportyBet season start years to canonical season labels', () => {
+  assert.equal(normalizeSportyBetSeason('2026'), '2026/27');
+  assert.equal(normalizeSportyBetSeason('2026/27'), '2026/27');
+});
 
 test('maps SportyBet tournament labels to configured basketball competitions', () => {
   assert.equal(resolveSportyBetCompetition('International - Eurocup 26/27').league, 'EuroCup');
