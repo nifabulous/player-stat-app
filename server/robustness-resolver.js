@@ -40,8 +40,23 @@ function parseUtcMs(value) {
 }
 
 function normalizeIsoCutoff(value) {
+  if (value === undefined || value === null) return new Date().toISOString();
   const ms = parseUtcMs(value);
-  return ms === null ? new Date().toISOString() : new Date(ms).toISOString();
+  return ms === null ? null : new Date(ms).toISOString();
+}
+
+function stripPrefilledRobustness(leg) {
+  const {
+    projection: _rawProjection,
+    projectionAsOf: _rawProjectionAsOf,
+    expectedMinutes: _rawExpectedMinutes,
+    history: _rawHistory,
+    historyAsOf: _rawHistoryAsOf,
+    phi: _rawPhi,
+    robustnessSource: _rawRobustnessSource,
+    ...rest
+  } = leg;
+  return rest;
 }
 
 function marketConfigFor(market) {
@@ -118,27 +133,21 @@ function loadPlayerHistory(db, {playerId, season, asOf, cfg}, cache) {
   return history;
 }
 
-function hydrateLegWithRobustness(db, leg, {season = '2026/27', asOf = new Date().toISOString()} = {}, caches = null) {
-  if (!db || !leg || !leg.playerId || !leg.market) return leg;
+function hydrateLegWithRobustness(db, leg, {season = '2026/27', asOf} = {}, caches = null) {
+  if (!db || !leg) return leg;
+  // Strip untrusted prefilled robustness fields before any early return so
+  // DB-backed planning never accepts unvalidated inputs on unconfigured markets
+  // or malformed cutoffs.
+  const rest = stripPrefilledRobustness(leg);
+  if (!leg.playerId || !leg.market) return rest;
   const cfg = marketConfigFor(leg.market);
-  if (!cfg) return leg;
+  if (!cfg) return rest;
 
   const cutoffIso = normalizeIsoCutoff(asOf);
+  if (cutoffIso === null) return rest;
+
   const runCache = caches?.runCache || new Map();
   const histCache = caches?.histCache || new Map();
-
-  // Strip untrusted prefilled robustness fields; when hydrating from db, only
-  // cutoff-filtered persisted sources and configured market defaults apply.
-  const {
-    projection: _rawProjection,
-    projectionAsOf: _rawProjectionAsOf,
-    expectedMinutes: _rawExpectedMinutes,
-    history: _rawHistory,
-    historyAsOf: _rawHistoryAsOf,
-    phi: _rawPhi,
-    robustnessSource: _rawRobustnessSource,
-    ...rest
-  } = leg;
 
   let projection = null;
   let expectedMinutes = null;

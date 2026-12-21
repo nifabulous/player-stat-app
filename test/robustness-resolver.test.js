@@ -151,3 +151,43 @@ test('does not substitute a projection from another game when exact gameId is mi
   assert.equal(agnostic.projection, 5.0);
   db.close();
 });
+
+test('fails closed on invalid explicit cutoff and strips prefilled fields on unconfigured markets', () => {
+  const db = seedDb();
+  const [badCutoff] = hydrateTicketLegsWithRobustness(db, [
+    {
+      id: 'l-bad-cutoff',
+      gameId: 'g_next',
+      playerId: 'p_giannis',
+      market: 'assists',
+      side: 'under',
+      line: 5.5,
+      odds: 1.91,
+      projection: 2.0,
+      history: [1, 2, 3],
+      phi: 0.99,
+    },
+  ], {season: '2026/27', asOf: 'not-a-valid-date'});
+  assert.equal(badCutoff.projection, undefined, 'invalid explicit cutoff must not fall forward to now');
+  assert.equal(badCutoff.history, undefined);
+  assert.equal(badCutoff.phi, undefined);
+
+  const [unconfigured] = hydrateTicketLegsWithRobustness(db, [
+    {
+      id: 'l-unconfigured',
+      gameId: 'g_next',
+      playerId: 'p_giannis',
+      market: 'fantasy-score',
+      side: 'under',
+      line: 40.5,
+      odds: 1.91,
+      projection: 30.0,
+      history: [20, 25],
+      phi: 0.88,
+    },
+  ], {season: '2026/27', asOf: '2026-12-21T20:00:00.000Z'});
+  assert.equal(unconfigured.projection, undefined, 'unconfigured market must strip prefilled projection');
+  assert.equal(unconfigured.history, undefined);
+  assert.equal(unconfigured.phi, undefined);
+  db.close();
+});
