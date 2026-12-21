@@ -1,7 +1,7 @@
 'use strict';
 
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
-const {evaluatePredictionRobustness} = require('./prediction-robustness');
+const {calculatePushAwareEv, evaluatePredictionRobustness} = require('./prediction-robustness');
 
 const DEFAULT_TICKET_LIMITS = {
   maxLegs: 3,
@@ -30,8 +30,13 @@ function normalizeLeg(raw, index) {
   const leg = raw && typeof raw === 'object' ? {...raw} : {};
   const odds = finite(leg.odds);
   const modelProbability = finite(leg.modelProbability ?? leg.probability);
-  const computedEv = odds !== null && odds > 1 && modelProbability !== null && modelProbability > 0 && modelProbability < 1
-    ? (modelProbability * odds) - 1
+  const rawPush = leg.pushProbability;
+  const pushSupplied = rawPush !== undefined && rawPush !== null;
+  const parsedPush = pushSupplied ? finite(rawPush) : 0;
+  const pushInvalid = pushSupplied && (parsedPush === null || parsedPush < 0 || parsedPush > 1);
+  const pushProbability = pushInvalid ? null : parsedPush;
+  const computedEv = !pushInvalid && odds !== null && odds > 1 && modelProbability !== null && modelProbability > 0 && modelProbability < 1
+    ? calculatePushAwareEv({conditionalWinProb: modelProbability, pushProb: pushProbability, odds})
     : null;
   return {
     ...leg,
@@ -39,31 +44,39 @@ function normalizeLeg(raw, index) {
     gameId: leg.gameId ? String(leg.gameId) : null,
     playerId: leg.playerId ? String(leg.playerId) : null,
     provider: leg.provider ? String(leg.provider).trim().toLowerCase() : null,
+    product: leg.product ? String(leg.product).trim().toLowerCase() : null,
     market: leg.market ? String(leg.market) : null,
     side: leg.side ? String(leg.side) : null,
     line: finite(leg.line),
+    pushProbability,
     odds,
     modelProbability,
     edge: finite(leg.edge),
     expectedValue: computedEv !== null ? computedEv : finite(leg.expectedValue),
     suppliedExpectedValue: finite(leg.expectedValue),
     stale: Boolean(leg.stale),
+    suspended: Boolean(leg.suspended),
   };
 }
 
 function rejectionReasons(leg, limits) {
   if (!leg.gameId) return ['missing-game'];
   if (leg.stale) return ['stale-market'];
+  if (leg.suspended) return ['suspended-market'];
+  if (leg.playerId && leg.line === null) return ['missing-line'];
+  if (leg.pushProbability === null) return ['invalid-push-probability'];
   if (leg.odds === null || leg.odds <= 1) return ['missing-price'];
   if (leg.modelProbability === null || leg.modelProbability <= 0 || leg.modelProbability >= 1) return ['probability-below-floor'];
   if (leg.modelProbability < limits.minProbability) return ['probability-below-floor'];
   if (leg.edge === null || leg.edge < limits.minEdge) return ['edge-below-floor'];
-  const effectiveEv = (leg.modelProbability * leg.odds) - 1;
-  if (!Number.isFinite(effectiveEv) || effectiveEv <= limits.minExpectedValue) return ['expected-value-below-floor'];
+  const effectiveEv = calculatePushAwareEv({conditionalWinProb: leg.modelProbability, pushProb: leg.pushProbability, odds: leg.odds});
+  if (effectiveEv === null || effectiveEv <= limits.minExpectedValue) return ['expected-value-below-floor'];
   // Production robustness gate: when projection + history are supplied, block
   // fragile (PASS) or extreme-disagreement (RECHECK) legs automatically.
   const proj = finite(leg.projection);
-  if (proj !== null && leg.line !== null && Array.isArray(leg.history) && leg.history.length > 0 && (leg.side === 'over' || leg.side === 'under')) {
+  const hasRobustnessInputs = proj !== null && leg.line !== null && Array.isArray(leg.history) && leg.history.length > 0 && (leg.side === 'over' || leg.side === 'under');
+  if (!hasRobustnessInputs && limits.requireRobustness) return ['missing-robustness-inputs'];
+  if (hasRobustnessInputs) {
     const robustness = evaluatePredictionRobustness({
       side: leg.side,
       line: leg.line,
@@ -118,6 +131,7 @@ function buildTicketPlan(rawLegs, options = {}) {
     minProbability: finite(options.minProbability) ?? DEFAULT_TICKET_LIMITS.minProbability,
     minEdge: finite(options.minEdge) ?? DEFAULT_TICKET_LIMITS.minEdge,
     minExpectedValue: finite(options.minExpectedValue) ?? DEFAULT_TICKET_LIMITS.minExpectedValue,
+    requireRobustness: Boolean(options.requireRobustness),
   };
   const normalized = rawLegs.map(normalizeLeg);
   const ids = new Set();
@@ -137,19 +151,21 @@ function buildTicketPlan(rawLegs, options = {}) {
   rejected.sort((left, right) => String(left.id).localeCompare(String(right.id)));
 
   const singles = distinctPlayerLegs(eligible, limits.maxPerPlayer).slice(0, limits.maxSingles);
-  // Group SGMs by (gameId, provider) so legs from different bookmakers can
-  // never be combined into one same-game multi.
+  // Group SGMs by (gameId, provider, product) so legs from different bookmakers
+  // or standalone products can never be emitted as a same-game multi.
   const byGameProvider = new Map();
   for (const leg of eligible) {
     if (!leg.provider) continue;
-    const key = `${leg.gameId}\0${leg.provider}`;
-    if (!byGameProvider.has(key)) byGameProvider.set(key, {gameId: leg.gameId, provider: leg.provider, legs: []});
+    if (leg.product === 'standalone') continue;
+    const prod = leg.product || 'unspecified';
+    const key = `${leg.gameId}\0${leg.provider}\0${prod}`;
+    if (!byGameProvider.has(key)) byGameProvider.set(key, {gameId: leg.gameId, provider: leg.provider, product: prod, legs: []});
     byGameProvider.get(key).legs.push(leg);
   }
   const sameGameMultis = [...byGameProvider.values()]
     .map(group => ({...group, legs: distinctPlayerLegs(group.legs, limits.maxPerPlayer).slice(0, limits.maxSameGameLegs)}))
     .filter(group => group.legs.length >= 2)
-    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)) || String(left.provider).localeCompare(String(right.provider)))
+    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)) || String(left.provider).localeCompare(String(right.provider)) || String(left.product).localeCompare(String(right.product)))
     .map(group => {
       const simLegs = group.legs.map(leg => ({
         ...leg,
@@ -181,18 +197,28 @@ function buildTicketPlan(rawLegs, options = {}) {
       };
     });
 
-  const multiLegs = [];
-  const gamesUsed = new Set();
-  for (const leg of distinctPlayerLegs(eligible, limits.maxPerPlayer)) {
-    if (gamesUsed.has(leg.gameId)) continue;
-    gamesUsed.add(leg.gameId);
-    multiLegs.push(leg);
-    if (multiLegs.length >= Math.min(limits.maxLegs, limits.maxMultiLegs)) break;
+  // Multi-game parlays must share one single (provider, product) pair. Choose
+  // the best viable cohort (most distinct games, then highest top edge).
+  const distinctEligible = distinctPlayerLegs(eligible, limits.maxPerPlayer);
+  const cohorts = new Map();
+  for (const leg of distinctEligible) {
+    if (!leg.provider) continue;
+    const prod = leg.product || 'unspecified';
+    const key = `${leg.provider}\0${prod}`;
+    if (!cohorts.has(key)) cohorts.set(key, {key, legs: [], games: new Set()});
+    const cohort = cohorts.get(key);
+    if (!cohort.games.has(leg.gameId)) {
+      cohort.games.add(leg.gameId);
+      cohort.legs.push(leg);
+    }
   }
-  const shortLegs = distinctPlayerLegs(eligible, limits.maxPerPlayer).filter((leg, index, list) => {
-    const firstForGame = list.findIndex(candidate => candidate.gameId === leg.gameId);
-    return firstForGame === index;
-  });
+  const maxEdge = list => Math.max(...list.map(leg => leg.edge ?? -Infinity));
+  const bestCohort = [...cohorts.values()]
+    .sort((a, b) => b.games.size - a.games.size
+      || (maxEdge(b.legs) - maxEdge(a.legs))
+      || a.key.localeCompare(b.key))[0];
+  const shortLegs = bestCohort ? bestCohort.legs : [];
+  const multiLegs = shortLegs.slice(0, Math.min(limits.maxLegs, limits.maxMultiLegs));
   const twoLegs = shortLegs.slice(0, 2);
   const threeLegs = shortLegs.slice(0, 3);
   return {

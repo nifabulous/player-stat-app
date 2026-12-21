@@ -7,8 +7,40 @@
 // 5-scenario stress testing, and both-extremes guards).
 // Never invents odds or prices. Never forces a minimum recommendation count.
 
-const {evaluatePredictionRobustness} = require('./prediction-robustness');
+const {calculatePushAwareEv, evaluatePredictionRobustness} = require('./prediction-robustness');
 const {negativeBinomialProbabilityAtLeast} = require('./specialist-distributions');
+
+const DEFAULT_MAX_QUOTE_AGE_HOURS = 24;
+
+function validateQuote(quote, {asOf = null, scheduledAt = null, maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS} = {}) {
+  const reasons = [];
+  if (!quote || typeof quote !== 'object') return ['invalid-quote'];
+  if (quote.stale === true) reasons.push('stale-quote');
+  if (quote.suspended === true || quote.active === false || String(quote.status || '').trim().toLowerCase() === 'suspended') {
+    reasons.push('suspended-quote');
+  }
+  if (quote.observed === false || quote.estimated === true) reasons.push('unobserved-quote');
+  const line = finite(quote.line);
+  if (line === null) reasons.push('missing-line');
+  if (!quote.capturedAt) {
+    reasons.push('missing-captured-at');
+  } else {
+    const capMs = Date.parse(quote.capturedAt);
+    if (!Number.isFinite(capMs)) {
+      reasons.push('invalid-captured-at');
+    } else {
+      const refMs = asOf ? Date.parse(asOf) : Date.now();
+      if (capMs > refMs) reasons.push('future-quote');
+      const ageHours = (refMs - capMs) / (60 * 60 * 1000);
+      if (ageHours > maxAgeHours) reasons.push('expired-quote');
+      if (scheduledAt) {
+        const kickMs = Date.parse(scheduledAt);
+        if (capMs >= kickMs) reasons.push('post-kickoff-quote');
+      }
+    }
+  }
+  return reasons;
+}
 
 function finite(value) {
   if (value === null || value === undefined || typeof value === 'boolean') return null;
@@ -107,7 +139,7 @@ function evaluateSingleLine({
     options,
   });
 
-  const expectedValue = round(nonPushMass * (conditionalProb * numericOdds - 1), 4);
+  const expectedValue = round(calculatePushAwareEv({conditionalWinProb: conditionalProb, pushProb: pushProb, odds: numericOdds}), 4);
   const edge = marketProb !== null ? round(conditionalProb - marketProb, 4) : null;
 
   return {
@@ -153,15 +185,34 @@ function evaluateAlternateLineLadder({
   expectedMinutes = null,
   phi = 0.12,
   quotes = [],
+  asOf = null,
+  scheduledAt = null,
+  maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS,
   options = {},
 } = {}) {
+  const numericMaxAge = finite(maxAgeHours);
+  if (numericMaxAge === null || numericMaxAge <= 0 || numericMaxAge > 168) {
+    throw new Error('maxAgeHours must be between 1 and 168');
+  }
   const proj = finite(projection);
   if (proj === null || proj < 0) {
     throw new Error('projection must be a non-negative finite number');
   }
+  if (asOf !== null && !Number.isFinite(Date.parse(asOf))) {
+    throw new Error('asOf must be a valid timestamp');
+  }
+  if (scheduledAt !== null && !Number.isFinite(Date.parse(scheduledAt))) {
+    throw new Error('scheduledAt must be a valid timestamp');
+  }
   const evaluated = [];
+  const rejectedQuotes = [];
   for (const quote of Array.isArray(quotes) ? quotes : []) {
     if (!quote || typeof quote !== 'object') continue;
+    const quoteIssues = validateQuote(quote, {asOf, scheduledAt, maxAgeHours: numericMaxAge});
+    if (quoteIssues.length) {
+      rejectedQuotes.push({line: finite(quote.line), provider: quote.provider || null, product: quote.product || null, capturedAt: quote.capturedAt || null, reasons: quoteIssues});
+      continue;
+    }
     const line = finite(quote.line);
     if (line === null) continue;
     const overOdds = finite(quote.overOdds);
@@ -219,6 +270,8 @@ function evaluateAlternateLineLadder({
     totalLinesEvaluated: evaluated.length,
     qualifyingCount: qualifying.length,
     recheckCount: rechecks.length,
+    rejectedQuoteCount: rejectedQuotes.length,
+    rejectedQuotes,
     // Zero forced recommendations: best is null when nothing passes robustness.
     bestCandidate: qualifying.length ? qualifying[0] : null,
     qualifying,

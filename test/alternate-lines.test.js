@@ -14,9 +14,9 @@ test('evaluates Giannis assists alternate-line ladder and never invents unoffere
     expectedMinutes: 31.71,
     phi: 0.18,
     quotes: [
-      {line: 4.5, overOdds: 1.56, underOdds: 2.46, provider: 'stake', product: 'sgm'},
-      {line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm', isPrimary: true},
-      {line: 6.5, overOdds: 2.60, underOdds: 1.50, provider: 'stake', product: 'sgm'},
+      {line: 4.5, overOdds: 1.56, underOdds: 2.46, provider: 'stake', product: 'sgm', capturedAt: new Date().toISOString()},
+      {line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm', isPrimary: true, capturedAt: new Date().toISOString()},
+      {line: 6.5, overOdds: 2.60, underOdds: 1.50, provider: 'stake', product: 'sgm', capturedAt: new Date().toISOString()},
     ],
   });
 
@@ -39,7 +39,7 @@ test('returns bestCandidate = null when zero lines pass robustness (no forced pi
     history: [5, 6, 4, 7, 5, 6, 5, 6],
     expectedMinutes: 30,
     phi: 0.18,
-    quotes: [{line: 5.5, overOdds: 1.85, underOdds: 1.85, provider: 'stake'}],
+    quotes: [{line: 5.5, overOdds: 1.85, underOdds: 1.85, provider: 'stake', capturedAt: new Date().toISOString()}],
   });
   assert.equal(ladder.qualifyingCount, 0);
   assert.equal(ladder.bestCandidate, null);
@@ -54,8 +54,8 @@ test('ranks strong stress-tested alternate line as bestCandidate over fragile li
     expectedMinutes: 36,
     phi: 0.02,
     quotes: [
-      {line: 5.5, overOdds: 1.38, underOdds: 3.10, provider: 'stake', product: 'standalone'},
-      {line: 7.5, overOdds: 1.95, underOdds: 1.85, provider: 'stake', product: 'standalone', isPrimary: true},
+      {line: 5.5, overOdds: 1.38, underOdds: 3.10, provider: 'stake', product: 'standalone', capturedAt: new Date().toISOString()},
+      {line: 7.5, overOdds: 1.95, underOdds: 1.85, provider: 'stake', product: 'standalone', isPrimary: true, capturedAt: new Date().toISOString()},
     ],
   });
   assert.ok(ladder.bestCandidate);
@@ -91,10 +91,37 @@ test('POST /api/agents/alternate-lines validates input and returns ranked ladder
       history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
       expectedMinutes: 31.71,
       phi: 0.18,
-      quotes: [{line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm'}],
+      quotes: [{line: 5.5, overOdds: 1.90, underOdds: 1.91, provider: 'stake', product: 'sgm', capturedAt: new Date().toISOString()}],
     }),
     send,
   });
   assert.equal(okRes.status, 200);
   assert.equal(okRes.body.totalLinesEvaluated, 2);
+});
+
+test('rejects suspended, stale, unobserved, expired, and post-kickoff quotes', () => {
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Giannis Antetokounmpo',
+    market: 'assists',
+    projection: 4.99,
+    history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+    expectedMinutes: 31.71,
+    phi: 0.18,
+    asOf: '2026-12-21T20:00:00.000Z',
+    scheduledAt: '2026-12-22T00:30:00.000Z',
+    quotes: [
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', stale: true, capturedAt: '2026-12-21T19:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', suspended: true, capturedAt: '2026-12-21T19:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', estimated: true, capturedAt: '2026-12-21T19:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2025-01-15T12:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake', capturedAt: '2026-12-22T01:00:00.000Z'},
+      {line: 5.5, overOdds: 1.9, underOdds: 1.91, provider: 'stake'},
+    ],
+  });
+  assert.equal(ladder.totalLinesEvaluated, 0);
+  assert.equal(ladder.bestCandidate, null);
+  assert.equal(ladder.rejectedQuoteCount, 6);
+  assert.throws(() => evaluateAlternateLineLadder({
+    market: 'assists', projection: 5, asOf: 'not-a-date', quotes: [],
+  }), /valid timestamp/);
 });

@@ -55,7 +55,7 @@ test('ticket planning caps exposure and keeps same-game legs player-distinct', (
   ]);
   assert.deepEqual(plan.multiGame.legs.map(item => item.id), ['a', 'd', 'e']);
   assert.deepEqual(plan.limits, {maxLegs: 3, maxMultiLegs: 3, maxSameGameLegs: 3, maxPerPlayer: 1, maxSingles: 3,
-    minProbability: 0.55, minEdge: 0.03, minExpectedValue: 0});
+    minProbability: 0.55, minEdge: 0.03, minExpectedValue: 0, requireRobustness: false});
 });
 
 test('ticket planning is singles-first and exposes capped short combinations', () => {
@@ -129,7 +129,7 @@ test('ticket planning learns cross-season empirical SGM correlations when db is 
 
 test('ticket planning rejects missing EV when recalculated EV is non-positive and blocks cross-provider SGMs', () => {
   const plan = buildTicketPlan([
-    leg('neg-ev', {line: null, expectedValue: null, modelProbability: 0.60, odds: 1.50, edge: 0.05}),
+    leg('neg-ev', {line: 5.5, expectedValue: null, modelProbability: 0.60, odds: 1.50, edge: 0.05}),
     leg('stake-leg', {gameId: 'g-mix', playerId: 'p1', provider: 'stake'}),
     leg('sporty-leg', {gameId: 'g-mix', playerId: 'p2', provider: 'sportybet'}),
     leg('no-provider-1', {gameId: 'g-none', playerId: 'p3', provider: null}),
@@ -137,7 +137,7 @@ test('ticket planning rejects missing EV when recalculated EV is non-positive an
   ]);
   const neg = plan.rejected.find(r => r.id === 'neg-ev');
   assert.ok(neg, 'leg with missing expectedValue and -10% recalculated EV must be rejected');
-  assert.equal(neg.line, null, 'missing line must stay null, never coerce to 0');
+  assert.equal(neg.line, 5.5);
   assert.deepEqual(neg.reasons, ['expected-value-below-floor']);
   assert.equal(plan.sameGameMultis.length, 0, 'cross-provider and un-providered legs must not form SGMs');
 });
@@ -172,5 +172,38 @@ test('ticket planning blocks fragile and RECHECK legs when robustness inputs are
     ['fragile', ['robustness-pass']],
     ['recheck', ['robustness-recheck']],
   ]);
+});
+
+test('ticket planning isolates provider and product across multi-game parlays and requires player line', () => {
+  const mixed = buildTicketPlan([
+    leg('g1-stake-sa', {gameId: 'g1', playerId: 'p1', provider: 'stake', product: 'standalone', edge: 0.14}),
+    leg('g2-sporty-sa', {gameId: 'g2', playerId: 'p2', provider: 'sportybet', product: 'standalone', edge: 0.12}),
+    leg('g3-stake-sgm', {gameId: 'g3', playerId: 'p3', provider: 'stake', product: 'sgm', edge: 0.11}),
+    leg('g4-no-line', {gameId: 'g4', playerId: 'p4', provider: 'stake', product: 'standalone', line: null}),
+  ]);
+  assert.equal(mixed.rejected.find(r => r.id === 'g4-no-line')?.reasons[0], 'missing-line');
+  assert.deepEqual(mixed.multiGame.legs.map(l => l.id), ['g1-stake-sa'], 'must not mix SportyBet or SGM into Stake standalone parlay');
+  assert.equal(mixed.shortCombos.twoLeg.legs.length, 1);
+
+  const strictRobust = buildTicketPlan([
+    leg('no-robust', {gameId: 'g5', playerId: 'p5'}),
+  ], {requireRobustness: true});
+  assert.equal(strictRobust.eligible.length, 0);
+  assert.deepEqual(strictRobust.rejected[0].reasons, ['missing-robustness-inputs']);
+
+  // Standalone legs in the same game must never be emitted as a same-game multi.
+  const standaloneSameGame = buildTicketPlan([
+    leg('sa-1', {gameId: 'g-sa', playerId: 'p1', provider: 'stake', product: 'standalone'}),
+    leg('sa-2', {gameId: 'g-sa', playerId: 'p2', provider: 'stake', product: 'standalone'}),
+  ]);
+  assert.equal(standaloneSameGame.sameGameMultis.length, 0);
+
+  // Best viable provider/product cohort wins over a single higher-edge leg from another cohort.
+  const cohorts = buildTicketPlan([
+    leg('solo-sporty', {gameId: 'g1', playerId: 'p1', provider: 'sportybet', product: 'standalone', edge: 0.20}),
+    leg('pair-stake-1', {gameId: 'g2', playerId: 'p2', provider: 'stake', product: 'standalone', edge: 0.10}),
+    leg('pair-stake-2', {gameId: 'g3', playerId: 'p3', provider: 'stake', product: 'standalone', edge: 0.09}),
+  ]);
+  assert.deepEqual(cohorts.multiGame.legs.map(l => l.id), ['pair-stake-1', 'pair-stake-2']);
 });
 

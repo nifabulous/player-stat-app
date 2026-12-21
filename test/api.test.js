@@ -296,8 +296,8 @@ test('GET /api/same-game-multi rejects weak recommendation legs', () => withServ
 
 test('GET /api/ticket-plan returns bounded research-only ticket choices', () => withServer(() => {}, async base => {
   const legs = encodeURIComponent(JSON.stringify([
-    {id: 'a', gameId: 'game-a', playerId: 'player-a', market: 'points', side: 'over', line: 20.5, odds: 2, modelProbability: 0.62, edge: 0.12, expectedValue: 0.24},
-    {id: 'b', gameId: 'game-b', playerId: 'player-b', market: 'rebounds', side: 'under', line: 8.5, odds: 1.9, modelProbability: 0.6, edge: 0.07, expectedValue: 0.14},
+    {id: 'a', gameId: 'game-a', playerId: 'player-a', provider: 'stake', market: 'points', side: 'over', line: 20.5, odds: 2, modelProbability: 0.62, edge: 0.12, expectedValue: 0.24},
+    {id: 'b', gameId: 'game-b', playerId: 'player-b', provider: 'stake', market: 'rebounds', side: 'under', line: 8.5, odds: 1.9, modelProbability: 0.6, edge: 0.07, expectedValue: 0.14},
     {id: 'stale', gameId: 'game-c', playerId: 'player-c', odds: 2, modelProbability: 0.7, edge: 0.2, expectedValue: 0.4, stale: true},
   ]));
   const response = await fetch(`${base}/api/ticket-plan?legs=${legs}`);
