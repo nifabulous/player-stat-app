@@ -159,8 +159,10 @@ npm run sportybet-basketball-capture -- --competition EuroLeague --season 2026/2
 npm run sportybet-basketball-capture -- --competition "Spanish Liga ACB" --season 2026/27 --dry-run
 ```
 
-The capture matches SportyBet events to scheduled canonical basketball games by UTC tipoff and normalized home and away
-team names. It writes the resulting two-sided lines to `market_lines`, so the existing market routes can read them.
+Each run first maps recognized SportyBet tournament labels to the configured basketball competitions and imports upcoming
+events as scheduled canonical games. This bootstrap keeps direct capture usable for leagues that do not have another
+fixture provider. The capture then matches events to canonical games by UTC tipoff and normalized home and away team
+names, and writes the resulting two-sided lines to `market_lines` so the existing market routes can read them.
 
 Historical basketball imports focus on results. A Flashscore basketball capture can be imported without odds:
 

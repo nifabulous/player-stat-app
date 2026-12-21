@@ -1,0 +1,28 @@
+'use strict';
+
+const TEAM_NOISE_TOKENS = new Set(['bc', 'bk', 'kk', 'jk', 'fc', 'sk', 'cb', 'ac', 'as', 'sc', 'club', 'team', 'basket', 'basketball',
+  'fuzul', 'tarfin', 'ibi', 'mozzart', 'bet', 'ldlc', 'aktor', 'meridianbet', 'kosner', 'rapyd', 'armani']);
+const GENERIC_SINGLE_TEAM_TOKENS = new Set(['real', 'hapoel', 'club', 'basket', 'team']);
+
+function normalizeTeamName(value) {
+  const tokens = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/olympiakos/g, 'olympiacos').replace(/milano/g, 'milan')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+    .filter(token => !TEAM_NOISE_TOKENS.has(token));
+  return tokens.join(' ');
+}
+
+function teamNamesMatch(left, right) {
+  const leftTokens = normalizeTeamName(left).split(' ').filter(Boolean);
+  const rightTokens = normalizeTeamName(right).split(' ').filter(Boolean);
+  if (!leftTokens.length || !rightTokens.length) return false;
+  if (leftTokens.join(' ') === rightTokens.join(' ')) return true;
+  const rightSet = new Set(rightTokens);
+  const common = leftTokens.filter(token => rightSet.has(token));
+  if (common.length >= 2 && common.length === Math.min(leftTokens.length, rightTokens.length)) return true;
+  if (common.length === 1 && Math.min(leftTokens.length, rightTokens.length) === 1
+    && common[0].length >= 6 && !GENERIC_SINGLE_TEAM_TOKENS.has(common[0])) return true;
+  return false;
+}
+
+module.exports = {normalizeTeamName, teamNamesMatch};

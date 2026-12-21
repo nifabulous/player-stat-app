@@ -7,6 +7,8 @@ const {loadDotEnv} = require('./env');
 const {importMarketLines} = require('./market-lines');
 const {dueCaptureWindows, normalizeCaptureWindow} = require('./market-capture');
 const {resolveBasketballCompetition, listBasketballCompetitions} = require('./basketball/competitions');
+const {syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
+const {normalizeTeamName, teamNamesMatch} = require('./basketball/team-matching');
 const {
   fetchSportyBetBasketballEventMarkets,
   fetchSportyBetBasketballEvents,
@@ -14,9 +16,6 @@ const {
 } = require('./providers/sportybet-basketball');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
-const TEAM_NOISE_TOKENS = new Set(['bc', 'bk', 'kk', 'jk', 'fc', 'sk', 'cb', 'ac', 'as', 'sc', 'club', 'team', 'basket', 'basketball',
-  'fuzul', 'tarfin', 'ibi', 'mozzart', 'bet', 'ldlc', 'aktor', 'meridianbet', 'kosner', 'rapyd', 'armani']);
-const GENERIC_SINGLE_TEAM_TOKENS = new Set(['real', 'hapoel', 'club', 'basket', 'team']);
 
 function parseArgs(argv = [], env = process.env) {
   const out = {hours: Number(env.PSL_SPORTYBET_TIMELINE_HOURS) || 24, competition: null, season: env.PSL_BASKETBALL_SEASON || '2026/27', now: null, captureWindow: null, dryRun: false};
@@ -53,27 +52,6 @@ function numericTime(value) {
     if (Number.isFinite(parsed)) return new Date(parsed < 10 ** 12 ? parsed * 1000 : parsed).toISOString();
   }
   return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
-}
-
-function normalizeTeamName(value) {
-  const tokens = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    .replace(/olympiakos/g, 'olympiacos').replace(/milano/g, 'milan')
-    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean)
-    .filter(token => !TEAM_NOISE_TOKENS.has(token));
-  return tokens.join(' ');
-}
-
-function teamNamesMatch(left, right) {
-  const leftTokens = normalizeTeamName(left).split(' ').filter(Boolean);
-  const rightTokens = normalizeTeamName(right).split(' ').filter(Boolean);
-  if (!leftTokens.length || !rightTokens.length) return false;
-  if (leftTokens.join(' ') === rightTokens.join(' ')) return true;
-  const rightSet = new Set(rightTokens);
-  const common = leftTokens.filter(token => rightSet.has(token));
-  if (common.length >= 2 && common.length === Math.min(leftTokens.length, rightTokens.length)) return true;
-  if (common.length === 1 && Math.min(leftTokens.length, rightTokens.length) === 1
-    && common[0].length >= 6 && !GENERIC_SINGLE_TEAM_TOKENS.has(common[0])) return true;
-  return false;
 }
 
 function canonicalGames(db, {competition = null, season, gameIds = null} = {}) {
@@ -156,6 +134,13 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     timelineHours: options.hours || env.PSL_SPORTYBET_TIMELINE_HOURS || 24,
     pageSize: env.PSL_SPORTYBET_PAGE_SIZE || 100,
   });
+  const fixtureSync = syncSportyBetBasketballFixtures(db, {
+    events: feed.events,
+    season,
+    now,
+    competition: options.competition,
+    dryRun: options.dryRun,
+  });
   const captures = [];
   let matched = 0;
   let written = 0;
@@ -187,7 +172,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
   const status = written > 0 ? (options.dryRun ? 'dry-run' : 'succeeded') : 'no-matches';
   return {status, sport: 'basketball', provider: 'sportybet',
     season, now, availableEvents: feed.events.length, requests: feed.requests, cacheHits: feed.cacheHits,
-    matched, written, skipped, captures};
+    matched, written, skipped, captures, fixtures: fixtureSync};
 }
 
 function selectDueBasketballCaptureWindows(db, {now = new Date().toISOString(), toleranceMinutes = 10, season = '2026/27'} = {}) {
@@ -215,7 +200,11 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   }
   const season = env.PSL_BASKETBALL_SEASON || '2026/27';
   const due = selectDueBasketballCaptureWindows(db, {now, toleranceMinutes, season});
-  if (!due.length) return {status: 'no-games', sport: 'basketball', provider: 'sportybet', season, now, captures: []};
+  if (!due.length) {
+    const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, options: {season, now, dryRun, hours: 24}});
+    return {status: bootstrap.status, sport: 'basketball', provider: 'sportybet', season, now,
+      captures: [bootstrap], fixtures: bootstrap.fixtures};
+  }
   const captures = [];
   for (const window of due) {
     captures.push(await runSportyBetBasketballCapture({db, env, fetchImpl, options: {
