@@ -98,7 +98,7 @@ function importBasketballBatch(db, batch, {
         if (!homeTeam || !awayTeam) {
           throw new Error(`Game ${game.providerGameId} references unknown provider team`);
         }
-        const existingSource = db.prepare(`SELECT g.id AS gameId, g.status
+        const existingSource = db.prepare(`SELECT g.id AS gameId, g.status, g.selected_source AS selectedSource
           FROM game_sources gs JOIN games g ON g.id = gs.game_id
           WHERE gs.provider = ? AND gs.provider_game_id = ?`).get(batch.provider, String(game.providerGameId));
         if (homeTeam.teamId === awayTeam.teamId) {
@@ -106,12 +106,23 @@ function importBasketballBatch(db, batch, {
           if (existingSource) {
             db.prepare("UPDATE game_sources SET status = 'cancelled', fetched_at = ? WHERE provider = ? AND provider_game_id = ?")
               .run(fetchedAt, batch.provider, String(game.providerGameId));
-            const alternateSource = db.prepare(`SELECT 1 FROM game_sources
+            const alternateSource = db.prepare(`SELECT provider, status, scheduled_at AS scheduledAt, home_score AS homeScore, away_score AS awayScore FROM game_sources
               WHERE game_id = ? AND provider <> ? AND status IN ('scheduled', 'live', 'final') LIMIT 1`)
               .get(existingSource.gameId, batch.provider);
             if (!alternateSource) {
               db.prepare("UPDATE games SET status = 'cancelled', updated_at = ? WHERE id = ?").run(fetchedAt, existingSource.gameId);
               quarantinedIdentityGames += 1;
+            } else if (existingSource.selectedSource === batch.provider) {
+              db.prepare(`UPDATE games SET status = ?, scheduled_at = ?, home_score = ?, away_score = ?, selected_source = ?, updated_at = ?
+                WHERE id = ?`).run(
+                alternateSource.status,
+                alternateSource.scheduledAt,
+                alternateSource.homeScore,
+                alternateSource.awayScore,
+                alternateSource.provider,
+                fetchedAt,
+                existingSource.gameId,
+              );
             }
           }
           continue;

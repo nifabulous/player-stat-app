@@ -102,3 +102,33 @@ test('keeps a shared canonical game active when another source remains valid', (
   assert.equal(db.prepare("SELECT status FROM game_sources WHERE provider_game_id='shared-provider-game'").get().status, 'cancelled');
   db.close();
 });
+
+test('reselects an alternate source when the quarantined source was selected', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('selected-home', 'basketball', 'EuroLeague', 'Selected Home', 1),
+      ('selected-away', 'basketball', 'EuroLeague', 'Selected Away', 1),
+      ('same-selected', 'basketball', 'EuroLeague', 'Selected', 1);
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at)
+      VALUES ('selected-game', 'basketball', 'EuroLeague', '2026/27', '2026-12-20T18:00:00.000Z', 'final', 'selected-home', 'selected-away', 90, 80, 'flashscore-web', '2026-12-20T00:00:00.000Z');
+    INSERT INTO game_sources (game_id, provider, provider_game_id, status, scheduled_at, home_score, away_score, payload_json, payload_hash, fetched_at) VALUES
+      ('selected-game', 'flashscore-web', 'selected-provider-game', 'final', '2026-12-20T18:00:00.000Z', 90, 80, '{}', 'hash-selected', '2026-12-20T00:00:00.000Z'),
+      ('selected-game', 'euroleague-api', 'selected-euro-game', 'scheduled', '2026-12-21T18:00:00.000Z', NULL, NULL, '{}', 'hash-selected-euro', '2026-12-20T00:00:00.000Z');
+    INSERT INTO team_aliases (provider, provider_team_id, season, canonical_team_id) VALUES
+      ('flashscore-web', 'selected-home-provider', '2026/27', 'same-selected'),
+      ('flashscore-web', 'selected-away-provider', '2026/27', 'same-selected');
+  `);
+  const result = importBasketballBatch(db, {
+    sport: 'basketball', league: 'EuroLeague', season: '2026/27', provider: 'flashscore-web', fetchedAt: '2026-12-21T00:00:00.000Z',
+    teams: [{providerTeamId: 'selected-home-provider', name: 'Selected'}, {providerTeamId: 'selected-away-provider', name: 'Selected Royal'}],
+    games: [{providerGameId: 'selected-provider-game', scheduledAt: '2026-12-20T18:00:00.000Z', status: 'final', homeProviderTeamId: 'selected-home-provider', awayProviderTeamId: 'selected-away-provider', homeScore: 90, awayScore: 80, playerLines: []}],
+  }, {now: '2026-12-21T00:00:00.000Z'});
+  assert.equal(result.quarantinedIdentityGames, 0);
+  const game = db.prepare("SELECT status,selected_source,home_score AS homeScore,away_score AS awayScore FROM games WHERE id='selected-game'").get();
+  assert.equal(game.status, 'scheduled');
+  assert.equal(game.selected_source, 'euroleague-api');
+  assert.equal(game.homeScore, null);
+  assert.equal(game.awayScore, null);
+  db.close();
+});
