@@ -6,6 +6,8 @@
 // market disagreements. Pure and deterministic so it can be run identically in
 // live scoring, backtests, and UI drill-downs.
 
+const {negativeBinomialProbabilityAtLeast} = require('./specialist-distributions');
+
 const CUSHION_BANDS = Object.freeze([
   Object.freeze({key: 'very-fragile', label: 'Very fragile', min: -Infinity, max: 0.2}),
   Object.freeze({key: 'fragile', label: 'Fragile', min: 0.2, max: 0.4}),
@@ -97,13 +99,16 @@ function outlierDependence(values) {
   return {gap: round(gap, 2), trimmedMean: round(trimmedMean, 2), flag};
 }
 
-function runStressTests({projection, line, side, expectedMinutes = null, options = {}}) {
+function runStressTests({projection, line, side, expectedMinutes = null, odds = null, phi = 0.12, options = {}}) {
   const cfg = {...DEFAULTS, ...options};
   const proj = finite(projection);
   const target = finite(line);
   if (proj === null || target === null || proj < 0) {
     return {scenarios: [], survived: 0, total: 0};
   }
+  const numericOdds = finite(odds);
+  const breakEven = numericOdds && numericOdds > 1 ? 1 / numericOdds : null;
+  const threshold = Math.floor(target) + 1;
   const minutes = finite(expectedMinutes);
   const sign = side === 'over' ? -1 : 1;
   const hasMinutes = minutes !== null && minutes > 0;
@@ -122,8 +127,29 @@ function runStressTests({projection, line, side, expectedMinutes = null, options
     {key: 'role', label: side === 'over' ? 'Reduced role' : 'Expanded role', factor: 1 + sign * cfg.roleShockRatio},
   ].map(scenario => {
     const stressed = Math.max(0, proj * scenario.factor);
-    const pass = side === 'over' ? stressed > target : stressed < target;
-    return {key: scenario.key, label: scenario.label, projection: round(stressed, 2), pass};
+    const clearsLine = side === 'over' ? stressed > target : stressed < target;
+    const isInteger = Number.isInteger(target);
+    const overThreshold = Math.floor(target) + 1;
+    const pOver = negativeBinomialProbabilityAtLeast(stressed, overThreshold, phi);
+    const pPush = isInteger
+      ? Math.max(0, negativeBinomialProbabilityAtLeast(stressed, target, phi) - pOver)
+      : 0;
+    const pUnder = Math.max(0, 1 - pOver - pPush);
+    const stressedProb = side === 'over' ? pOver : pUnder;
+    const nonPushMass = Math.max(0, 1 - pPush);
+    const conditionalWinProb = nonPushMass > 0 ? stressedProb / nonPushMass : 0;
+    const clearsBreakEven = breakEven === null ? true : (conditionalWinProb > breakEven);
+    const pass = clearsLine && clearsBreakEven;
+    return {
+      key: scenario.key,
+      label: scenario.label,
+      projection: round(stressed, 2),
+      stressedProbability: round(stressedProb, 4),
+      pushProbability: round(pPush, 4),
+      clearsLine,
+      clearsBreakEven,
+      pass,
+    };
   });
 
   const survived = scenarios.filter(s => s.pass).length;
@@ -140,6 +166,7 @@ function evaluatePredictionRobustness({
   odds = null,
   modelProbability = null,
   marketProbability = null,
+  phi = 0.12,
   options = {},
 } = {}) {
   const cfg = {...DEFAULTS, ...options};
@@ -175,7 +202,7 @@ function evaluatePredictionRobustness({
   const hitRateLast20 = hitRateFor(values.slice(-20), normalizedSide, target);
   const nearLineFreq = boundaryFrequency(values.slice(-20), target, 1);
   const outliers = outlierDependence(values.slice(-20));
-  const stress = runStressTests({projection: proj, line: target, side: normalizedSide, expectedMinutes, options: cfg});
+  const stress = runStressTests({projection: proj, line: target, side: normalizedSide, expectedMinutes, odds, phi, options: cfg});
 
   const numericOdds = finite(odds);
   const breakEvenProb = numericOdds && numericOdds > 1 ? 1 / numericOdds : null;
@@ -193,7 +220,10 @@ function evaluatePredictionRobustness({
   const reasons = [];
   let decision = 'CONSIDER';
 
-  if (rawCushion <= 0) {
+  if (numericOdds === null || !(numericOdds > 1) || mProb === null || values.length === 0) {
+    decision = 'FORECAST_ONLY';
+    reasons.push('Requires live odds, model probability, and historical observations before recommending.');
+  } else if (rawCushion <= 0) {
     decision = 'PASS';
     reasons.push('Projection does not clear the market line.');
   } else if (adjustedCushion !== null && adjustedCushion < cfg.minAdjustedCushion) {

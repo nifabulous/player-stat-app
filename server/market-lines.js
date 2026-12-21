@@ -222,15 +222,30 @@ function pairedTotalSnapshot(rows, {market = 'points'} = {}) {
   const latest = new Map();
   for (const row of rows) {
     const key = `${row.line ?? ''}`;
-    const current = latest.get(key) || {...row};
-    if (row.overOdds !== null) current.overOdds = row.overOdds;
-    if (row.underOdds !== null) current.underOdds = row.underOdds;
-    if (row.capturedAt > current.capturedAt) {
-      current.capturedAt = row.capturedAt;
-      current.provider = row.provider;
-      current.sourceUrl = row.sourceUrl;
+    const current = latest.get(key);
+    if (!current) {
+      latest.set(key, {...row});
+      continue;
     }
-    latest.set(key, current);
+    const rowTime = String(row.capturedAt || '');
+    const curTime = String(current.capturedAt || '');
+    if (rowTime > curTime) {
+      latest.set(key, {
+        ...current,
+        capturedAt: row.capturedAt,
+        provider: row.provider,
+        sourceUrl: row.sourceUrl,
+        overOdds: row.overOdds !== null ? row.overOdds : current.overOdds,
+        underOdds: row.underOdds !== null ? row.underOdds : current.underOdds,
+      });
+    } else if (rowTime === curTime) {
+      if (current.overOdds === null && row.overOdds !== null) current.overOdds = row.overOdds;
+      if (current.underOdds === null && row.underOdds !== null) current.underOdds = row.underOdds;
+    } else {
+      // Only fill a missing side from an older row; never overwrite a newer price.
+      if (current.overOdds === null && row.overOdds !== null) current.overOdds = row.overOdds;
+      if (current.underOdds === null && row.underOdds !== null) current.underOdds = row.underOdds;
+    }
   }
   const row = [...latest.values()].sort((a, b) => String(b.capturedAt).localeCompare(String(a.capturedAt)))[0];
   if (!row || (row.overOdds === null && row.underOdds === null)) {

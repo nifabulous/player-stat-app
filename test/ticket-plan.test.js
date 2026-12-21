@@ -11,6 +11,7 @@ function leg(id, overrides = {}) {
     id,
     gameId: `${id}-game`,
     playerId: `${id}-player`,
+    provider: 'stake',
     market: 'points',
     side: 'over',
     line: 20.5,
@@ -124,5 +125,20 @@ test('ticket planning learns cross-season empirical SGM correlations when db is 
   assert.equal(plan.sameGameMultis[0].simulation.correlationSource, 'settled player-game box scores (cross-season fallback)');
   assert.ok(plan.sameGameMultis[0].simulation.pairCorrelations[0].correlation > 0);
   db.close();
+});
+
+test('ticket planning rejects missing EV when recalculated EV is non-positive and blocks cross-provider SGMs', () => {
+  const plan = buildTicketPlan([
+    leg('neg-ev', {line: null, expectedValue: null, modelProbability: 0.60, odds: 1.50, edge: 0.05}),
+    leg('stake-leg', {gameId: 'g-mix', playerId: 'p1', provider: 'stake'}),
+    leg('sporty-leg', {gameId: 'g-mix', playerId: 'p2', provider: 'sportybet'}),
+    leg('no-provider-1', {gameId: 'g-none', playerId: 'p3', provider: null}),
+    leg('no-provider-2', {gameId: 'g-none', playerId: 'p4', provider: null}),
+  ]);
+  const neg = plan.rejected.find(r => r.id === 'neg-ev');
+  assert.ok(neg, 'leg with missing expectedValue and -10% recalculated EV must be rejected');
+  assert.equal(neg.line, null, 'missing line must stay null, never coerce to 0');
+  assert.deepEqual(neg.reasons, ['expected-value-below-floor']);
+  assert.equal(plan.sameGameMultis.length, 0, 'cross-provider and un-providered legs must not form SGMs');
 });
 

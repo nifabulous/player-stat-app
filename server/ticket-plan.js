@@ -14,7 +14,10 @@ const DEFAULT_TICKET_LIMITS = {
 };
 
 function finite(value) {
-  return Number.isFinite(Number(value)) ? Number(value) : null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function boundedInteger(value, fallback, minimum, maximum) {
@@ -24,18 +27,25 @@ function boundedInteger(value, fallback, minimum, maximum) {
 
 function normalizeLeg(raw, index) {
   const leg = raw && typeof raw === 'object' ? {...raw} : {};
+  const odds = finite(leg.odds);
+  const modelProbability = finite(leg.modelProbability ?? leg.probability);
+  const computedEv = odds !== null && odds > 1 && modelProbability !== null && modelProbability > 0 && modelProbability < 1
+    ? (modelProbability * odds) - 1
+    : null;
   return {
     ...leg,
     id: String(leg.id || `leg-${index + 1}`),
     gameId: leg.gameId ? String(leg.gameId) : null,
     playerId: leg.playerId ? String(leg.playerId) : null,
+    provider: leg.provider ? String(leg.provider).trim().toLowerCase() : null,
     market: leg.market ? String(leg.market) : null,
     side: leg.side ? String(leg.side) : null,
     line: finite(leg.line),
-    odds: finite(leg.odds),
-    modelProbability: finite(leg.modelProbability ?? leg.probability),
+    odds,
+    modelProbability,
     edge: finite(leg.edge),
-    expectedValue: finite(leg.expectedValue),
+    expectedValue: computedEv !== null ? computedEv : finite(leg.expectedValue),
+    suppliedExpectedValue: finite(leg.expectedValue),
     stale: Boolean(leg.stale),
   };
 }
@@ -44,9 +54,11 @@ function rejectionReasons(leg, limits) {
   if (!leg.gameId) return ['missing-game'];
   if (leg.stale) return ['stale-market'];
   if (leg.odds === null || leg.odds <= 1) return ['missing-price'];
-  if (leg.modelProbability === null || leg.modelProbability < limits.minProbability) return ['probability-below-floor'];
+  if (leg.modelProbability === null || leg.modelProbability <= 0 || leg.modelProbability >= 1) return ['probability-below-floor'];
+  if (leg.modelProbability < limits.minProbability) return ['probability-below-floor'];
   if (leg.edge === null || leg.edge < limits.minEdge) return ['edge-below-floor'];
-  if (leg.expectedValue === null || leg.expectedValue < limits.minExpectedValue) return ['expected-value-below-floor'];
+  const effectiveEv = (leg.modelProbability * leg.odds) - 1;
+  if (!Number.isFinite(effectiveEv) || effectiveEv <= limits.minExpectedValue) return ['expected-value-below-floor'];
   return [];
 }
 
@@ -105,15 +117,19 @@ function buildTicketPlan(rawLegs, options = {}) {
   rejected.sort((left, right) => String(left.id).localeCompare(String(right.id)));
 
   const singles = distinctPlayerLegs(eligible, limits.maxPerPlayer).slice(0, limits.maxSingles);
-  const byGame = new Map();
+  // Group SGMs by (gameId, provider) so legs from different bookmakers can
+  // never be combined into one same-game multi.
+  const byGameProvider = new Map();
   for (const leg of eligible) {
-    if (!byGame.has(leg.gameId)) byGame.set(leg.gameId, []);
-    byGame.get(leg.gameId).push(leg);
+    if (!leg.provider) continue;
+    const key = `${leg.gameId}\0${leg.provider}`;
+    if (!byGameProvider.has(key)) byGameProvider.set(key, {gameId: leg.gameId, provider: leg.provider, legs: []});
+    byGameProvider.get(key).legs.push(leg);
   }
-  const sameGameMultis = [...byGame.entries()]
-    .map(([gameId, gameLegs]) => ({gameId, legs: distinctPlayerLegs(gameLegs, limits.maxPerPlayer).slice(0, limits.maxSameGameLegs)}))
+  const sameGameMultis = [...byGameProvider.values()]
+    .map(group => ({...group, legs: distinctPlayerLegs(group.legs, limits.maxPerPlayer).slice(0, limits.maxSameGameLegs)}))
     .filter(group => group.legs.length >= 2)
-    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)))
+    .sort((left, right) => String(left.gameId).localeCompare(String(right.gameId)) || String(left.provider).localeCompare(String(right.provider)))
     .map(group => {
       const simLegs = group.legs.map(leg => ({
         ...leg,
