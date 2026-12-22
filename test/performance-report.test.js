@@ -65,7 +65,9 @@ test('probability bands keep their lower edge and score the bookmaker on the sam
     entry({modelProbability: 0.65, result: 'push'}),
   ];
   const out = report(entries);
-  assert.deepEqual(out.bands.map(band => [band.low, band.count, band.observed]), [[0.6, 2, 0.5], [0.7, 1, 1], [0.9, 1, 1]]);
+  assert.deepEqual(out.bands.map(band => [band.low, band.count, band.observed]), [[0.6, 2, 0.5], [0.9, 1, 1]],
+    'a pick without a margin free price is in neither series');
+  assert.equal(report(entries, {band: '0.7'}).selections.total, 0, 'the list matches the band it was opened from');
   assert.equal(out.scores.count, 3, 'the pick without a margin free price is scored for neither side');
   assert.ok(Math.abs(out.scores.model.brier - (0.16 + 0.4761 + 0) / 3) < 1e-4);
   assert.ok(Math.abs(out.scores.bookmaker.brier - (0.25 + 0.3025 + 0.04) / 3) < 1e-4);
@@ -103,7 +105,10 @@ test('the list is capped and the error of the projection uses graded picks only'
 test('closing movement counts only a later price captured before tip-off', () => {
   const pick = {capturedAt: '2026-12-10T17:00:00.000Z', scheduledAt: '2026-12-11T00:00:00.000Z', side: 'over', line: 10.5,
     marketProbability: 0.5};
-  const row = (capturedAt, line = 10.5, overOdds = 1.9, underOdds = 1.9) => ({capturedAt, line, overOdds, underOdds});
+  const row = (capturedAt, line = 10.5, overOdds = 1.9, underOdds = 1.9) =>
+    ({capturedAt, importedAt: capturedAt, line, overOdds, underOdds});
+  assert.equal(movement(pick, [{...row('2026-12-10T20:00:00.000Z', 10.5, 1.5, 2.6), importedAt: '2026-12-11T03:00:00.000Z'}]), null,
+    'a price imported after tip-off is not used, whatever capture time it claims');
   assert.equal(movement(pick, [row('2026-12-10T17:00:00.000Z')]), null);
   assert.equal(movement(pick, [row('2026-12-11T00:00:00.000Z', 10.5, 1.5, 2.6)]), null, 'a price at tip-off is not used');
   assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z', 10.5, 1.5, 2.6)]), 'toward');
