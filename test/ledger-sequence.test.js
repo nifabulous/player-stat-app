@@ -8,7 +8,8 @@ const {auditSelectionLedgerSequences, validateLedgerSequence} = require('../serv
 test('validates strict pregame ledger sequence and quarantines out-of-order timestamps', () => {
   const ok = validateLedgerSequence({
     capturedAt: '2026-12-21T20:00:00.000Z',
-    importedAt: '2026-12-21T20:00:05.000Z',
+    importedAt: '2026-12-21T20:00:03.000Z',
+    cutoffAt: '2026-12-21T20:00:05.000Z',
     predictedAt: '2026-12-21T20:00:10.000Z',
     decidedAt: '2026-12-21T20:00:12.000Z',
     lockedAt: '2026-12-21T20:00:15.000Z',
@@ -17,9 +18,22 @@ test('validates strict pregame ledger sequence and quarantines out-of-order time
   assert.equal(ok.valid, true);
   assert.equal(ok.quarantined, false);
 
+  const afterCutoffBeforeGen = validateLedgerSequence({
+    capturedAt: '2026-12-21T20:00:06.000Z',
+    importedAt: '2026-12-21T20:00:08.000Z',
+    cutoffAt: '2026-12-21T20:00:05.000Z',
+    predictedAt: '2026-12-21T20:00:10.000Z',
+    decidedAt: '2026-12-21T20:00:12.000Z',
+    scheduledAt: '2026-12-22T00:00:00.000Z',
+  });
+  assert.equal(afterCutoffBeforeGen.valid, false);
+  assert.ok(afterCutoffBeforeGen.reasons.includes('captured-after-cutoff'));
+  assert.ok(afterCutoffBeforeGen.reasons.includes('imported-after-cutoff'));
+
   const lateImport = validateLedgerSequence({
     capturedAt: '2026-12-21T20:00:00.000Z',
     importedAt: '2026-12-21T20:00:20.000Z',
+    cutoffAt: '2026-12-21T20:00:05.000Z',
     predictedAt: '2026-12-21T20:00:10.000Z',
     decidedAt: '2026-12-21T20:00:12.000Z',
     scheduledAt: '2026-12-22T00:00:00.000Z',

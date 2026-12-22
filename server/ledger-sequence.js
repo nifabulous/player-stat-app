@@ -30,11 +30,12 @@ function parseStrictUtcMs(value) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-const DEFAULT_REQUIRED_FIELDS = Object.freeze(['capturedAt', 'importedAt', 'predictedAt', 'decidedAt', 'scheduledAt']);
+const DEFAULT_REQUIRED_FIELDS = Object.freeze(['capturedAt', 'importedAt', 'cutoffAt', 'predictedAt', 'decidedAt', 'scheduledAt']);
 
 function validateLedgerSequence({
   capturedAt = null,
   importedAt = null,
+  cutoffAt = null,
   predictedAt = null,
   decidedAt = null,
   lockedAt = null,
@@ -42,7 +43,7 @@ function validateLedgerSequence({
   requiredFields = DEFAULT_REQUIRED_FIELDS,
 } = {}) {
   const reasons = [];
-  const rawByName = {capturedAt, importedAt, predictedAt, decidedAt, lockedAt, scheduledAt};
+  const rawByName = {capturedAt, importedAt, cutoffAt, predictedAt, decidedAt, lockedAt, scheduledAt};
   for (const field of requiredFields) {
     if (rawByName[field] === null || rawByName[field] === undefined || rawByName[field] === '') {
       reasons.push(`missing-${field}`);
@@ -50,6 +51,7 @@ function validateLedgerSequence({
   }
   const cap = capturedAt === null || capturedAt === undefined ? null : parseStrictUtcMs(capturedAt);
   const imp = importedAt === null || importedAt === undefined ? null : parseStrictUtcMs(importedAt);
+  const cut = cutoffAt === null || cutoffAt === undefined ? null : parseStrictUtcMs(cutoffAt);
   const pred = predictedAt === null || predictedAt === undefined ? null : parseStrictUtcMs(predictedAt);
   const dec = decidedAt === null || decidedAt === undefined ? null : parseStrictUtcMs(decidedAt);
   const lock = lockedAt === null || lockedAt === undefined ? null : parseStrictUtcMs(lockedAt);
@@ -58,6 +60,7 @@ function validateLedgerSequence({
   for (const [name, parsed] of [
     ['capturedAt', cap],
     ['importedAt', imp],
+    ['cutoffAt', cut],
     ['predictedAt', pred],
     ['decidedAt', dec],
     ['lockedAt', lock],
@@ -68,6 +71,9 @@ function validateLedgerSequence({
   if (reasons.length) return {valid: false, quarantined: true, reasons};
 
   if (cap !== null && imp !== null && cap > imp) reasons.push('captured-after-imported');
+  if (cap !== null && cut !== null && cap > cut) reasons.push('captured-after-cutoff');
+  if (imp !== null && cut !== null && imp > cut) reasons.push('imported-after-cutoff');
+  if (cut !== null && pred !== null && cut > pred) reasons.push('cutoff-after-predicted');
   if (imp !== null && pred !== null && imp > pred) reasons.push('imported-after-predicted');
   if (cap !== null && pred !== null && cap > pred) reasons.push('captured-after-predicted');
   if (pred !== null && dec !== null && pred > dec) reasons.push('predicted-after-decided');
@@ -76,6 +82,7 @@ function validateLedgerSequence({
   if (tip !== null) {
     if (cap !== null && cap >= tip) reasons.push('captured-at-or-after-tipoff');
     if (imp !== null && imp >= tip) reasons.push('imported-at-or-after-tipoff');
+    if (cut !== null && cut >= tip) reasons.push('cutoff-at-or-after-tipoff');
     if (pred !== null && pred >= tip) reasons.push('predicted-at-or-after-tipoff');
     if (dec !== null && dec >= tip) reasons.push('decided-at-or-after-tipoff');
     if (lock !== null && lock >= tip) reasons.push('locked-at-or-after-tipoff');
@@ -85,16 +92,18 @@ function validateLedgerSequence({
 }
 
 function auditSelectionLedgerSequences(db, {season = '2026/27'} = {}) {
-  if (!db) return {total: 0, valid: 0, quarantinedCount: 0, byReason: {}, quarantined: []};
+  if (!db) return {total: 0, valid: 0, quarantinedCount: 0, lockedAtChecked: false, byReason: {}, quarantined: []};
   const rows = db.prepare(`SELECT ps.id, ps.game_id AS gameId, ps.player_id AS playerId,
       ps.provider, ps.market, ps.line,
       ps.quote_captured_at AS capturedAt,
       ml.imported_at AS importedAt,
+      COALESCE(pp.cutoff_at, r.cutoff_at) AS cutoffAt,
       r.generated_at AS predictedAt,
       ps.created_at AS decidedAt,
       g.scheduled_at AS scheduledAt
     FROM prediction_selections ps
     JOIN games g ON g.id = ps.game_id
+    LEFT JOIN player_predictions pp ON pp.id = ps.prediction_id
     LEFT JOIN prediction_runs r ON r.id = ps.run_id
     LEFT JOIN market_lines ml ON ml.provider = ps.provider
       AND ml.captured_at = ps.quote_captured_at
@@ -112,10 +121,11 @@ function auditSelectionLedgerSequences(db, {season = '2026/27'} = {}) {
     const check = validateLedgerSequence({
       capturedAt: row.capturedAt,
       importedAt: row.importedAt,
+      cutoffAt: row.cutoffAt,
       predictedAt: row.predictedAt,
       decidedAt: row.decidedAt,
       scheduledAt: row.scheduledAt,
-      requiredFields: ['capturedAt', 'importedAt', 'predictedAt', 'decidedAt', 'scheduledAt'],
+      requiredFields: DEFAULT_REQUIRED_FIELDS,
     });
     if (check.valid) {
       valid += 1;
