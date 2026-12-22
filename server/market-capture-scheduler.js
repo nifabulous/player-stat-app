@@ -1,6 +1,7 @@
 'use strict';
 
 const {runMarketCaptureCycle} = require('./market-capture-cycle');
+const {runSportyBetPredictionRefresh} = require('./sportybet-prediction-refresh');
 
 const DEFAULT_MARKET_CAPTURE_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -32,6 +33,7 @@ function createMarketCaptureScheduler({
   runCycle = runMarketCaptureCycle,
   runFootballCycle = null,
   runSportyBetBasketballCycle = null,
+  runSportyBetRefresh = runSportyBetPredictionRefresh,
   runBasketballResultsCycle = null,
   basketballResultsIntervalMs = positiveInteger(env.PSL_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS),
   now = () => new Date().toISOString(),
@@ -43,6 +45,7 @@ function createMarketCaptureScheduler({
   let started = false;
   let running = false;
   let lastBasketballResultsAt = 0;
+  const completedSportyBetKeys = new Set();
 
   async function tick() {
     if (running) return {status: 'skipped', reason: 'capture-in-progress'};
@@ -72,6 +75,7 @@ function createMarketCaptureScheduler({
         result = {status: 'disabled', reason: 'market-capture-credentials-missing'};
       }
       let sportyBetBasketball = null;
+      let sportyBetRefresh = null;
       if (typeof runSportyBetBasketballCycle === 'function'
         && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true') {
         try {
@@ -82,6 +86,22 @@ function createMarketCaptureScheduler({
         } catch (error) {
           sportyBetBasketball = {status: 'failed', error: error.message};
           logger.warn?.(`SportyBet basketball capture failed: ${error.message}`);
+        }
+        // Trigger prediction refreshes independently of Stake capture status whenever
+        // SportyBet writes eligible pregame NBA prices.
+        if (db && typeof runSportyBetRefresh === 'function' && sportyBetBasketball?.status === 'succeeded') {
+          try {
+            sportyBetRefresh = runSportyBetRefresh({
+              db,
+              season: env.PSL_BASKETBALL_SEASON || '2026/27',
+              sportyBetResult: sportyBetBasketball,
+              now: typeof now === 'function' ? now() : now,
+              completedKeys: completedSportyBetKeys,
+            });
+          } catch (error) {
+            sportyBetRefresh = {status: 'failed', error: error.message};
+            logger.warn?.(`SportyBet prediction refresh failed: ${error.message}`);
+          }
         }
       }
       let basketballResults = null;
@@ -102,11 +122,11 @@ function createMarketCaptureScheduler({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
-      const warning = [sportyBetBasketball, basketballResults, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const warning = [sportyBetBasketball, sportyBetRefresh, basketballResults, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
       const combinedStatus = warning ? 'completed-with-warnings'
         : (result.status === 'disabled' && basketballResults ? 'succeeded' : result.status);
-      const combined = (sportyBetBasketball || basketballResults || football)
-        ? {...result, status: combinedStatus, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
+      const combined = (sportyBetBasketball || sportyBetRefresh || basketballResults || football)
+        ? {...result, status: combinedStatus, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(sportyBetRefresh ? {sportyBetRefresh} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
         : result;
       if (result.playerPrices?.missing.length) {
         const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
