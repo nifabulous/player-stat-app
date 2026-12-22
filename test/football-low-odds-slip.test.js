@@ -135,4 +135,14 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     parlayStake: -5,
     singleStake: 1,
   }), /non-negative/);
+
+  assert.throws(() => buildLowOddsFootballSlip([], {
+    asOf: '2026-12-22T21:00:00.000Z',
+    minEdge: 0,
+  }), /strictly positive/);
+
+  assert.equal(estimateTeamMarketProbability(
+    {expectedGoals: {home: 1.8, away: 1.1, total: 2.9}},
+    {market: 'total_goals', line: 100000, selection: 'Over 100000'},
+  ), null);
 });

@@ -47,6 +47,7 @@ const DEFAULT_MIN_TARGET_ODDS = 10;
 const DEFAULT_MAX_TARGET_ODDS = 20;
 const DEFAULT_MIN_EDGE = 0.02;
 const DEFAULT_MAX_LEGS = 25;
+const MAX_SUPPORTED_LINE = 100;
 
 function finite(value) {
   if (value === null || value === undefined || typeof value === 'boolean') return null;
@@ -97,6 +98,7 @@ function estimateTeamMarketProbability(forecast, {market, line, selection} = {})
   const sel = String(selection || '').trim().toLowerCase();
   const numLine = finite(line);
   if (numLine !== null && !isIntegerOrHalfLine(numLine)) return null;
+  if (numLine !== null && (numLine < 0 || numLine > MAX_SUPPORTED_LINE)) return null;
   const xgHome = finite(forecast.expectedGoals?.home);
   const xgAway = finite(forecast.expectedGoals?.away);
   const xgTotal = finite(forecast.expectedGoals?.total) ?? (xgHome !== null && xgAway !== null ? xgHome + xgAway : null);
@@ -193,7 +195,7 @@ function buildLowOddsFootballSlip(candidates = [], {
   if (!Number.isFinite(cutoffMs)) throw new Error('asOf must be a valid ISO timestamp');
   if (!(minOdds > 1 && maxOdds >= minOdds)) throw new Error('Invalid per-leg odds band');
   if (!(minTargetOdds > 1 && maxTargetOdds >= minTargetOdds)) throw new Error('Invalid target odds band');
-  if (!Number.isFinite(minEdge)) throw new Error('minEdge must be finite');
+  if (!Number.isFinite(minEdge) || minEdge <= 0) throw new Error('minEdge must be strictly positive');
   const pStake = parlayStake === null || parlayStake === undefined ? null : finite(parlayStake);
   const sStake = singleStake === null || singleStake === undefined ? null : finite(singleStake);
   if (parlayStake !== null && parlayStake !== undefined && (pStake === null || pStake < 0)) {
@@ -310,7 +312,7 @@ function buildLowOddsFootballSlip(candidates = [], {
     const conditionalWinProb = probKind === 'conditional' ? prob : (nonPushMass > 0 ? Math.min(1, prob / nonPushMass) : 0);
     const fairOdds = conditionalWinProb > 0 ? 1 / conditionalWinProb : null;
     const edge = calculatePushAwareEv({conditionalWinProb, pushProb: effectivePush, odds});
-    if (!Number.isFinite(edge) || edge < minEdge) {
+    if (!Number.isFinite(edge) || edge <= 0 || edge < minEdge) {
       reject('edge-below-minimum');
       continue;
     }
