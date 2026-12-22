@@ -240,6 +240,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       continue;
     }
     if (capMs > cutoffMs || impMs > cutoffMs) { reject('after-asOf'); continue; }
+    if (tipMs <= cutoffMs) { reject('kickoff-passed'); continue; }
     if (forecastMs > cutoffMs) { reject('forecast-after-asOf'); continue; }
     if (capMs >= tipMs || impMs >= tipMs) { reject('post-kickoff'); continue; }
     if (forecastMs >= tipMs) { reject('forecast-post-kickoff'); continue; }
@@ -362,7 +363,9 @@ function buildLowOddsFootballSlip(candidates = [], {
   // Greedily build a flexible 10x-20x slip without exceeding maxTargetOdds.
   const legs = [];
   let combinedOdds = 1;
-  let combinedWinProb = 1;
+  let allLegsWinProb = 1;
+  let allLegsNonLossProb = 1;
+  let allLegsPushProb = 1;
   for (const leg of ranked) {
     if (legs.length >= maxLegs) break;
     if (combinedOdds * leg.rawOdds > maxTargetOdds) continue;
@@ -383,13 +386,16 @@ function buildLowOddsFootballSlip(candidates = [], {
       forecastGeneratedAt: leg.forecastGeneratedAt,
     });
     combinedOdds *= leg.rawOdds;
-    combinedWinProb *= leg.modelProbability;
+    allLegsWinProb *= leg.modelProbability;
+    allLegsNonLossProb *= Math.min(1, leg.modelProbability + leg.pushProbability);
+    allLegsPushProb *= leg.pushProbability;
     if (combinedOdds >= minTargetOdds && combinedOdds <= maxTargetOdds) {
       // Stop once we hit the flexible 10x-20x target band with clean edge legs.
       break;
     }
   }
 
+  const profitableTicketProb = legs.length ? Math.max(0, allLegsNonLossProb - allLegsPushProb) : null;
   const reachedMinTarget = combinedOdds >= minTargetOdds;
   const hasPushLeg = legs.some(leg => leg.pushProbability > 0);
   const stakePlan = (pStake !== null || sStake !== null)
@@ -411,8 +417,10 @@ function buildLowOddsFootballSlip(candidates = [], {
     minEdge,
     legCount: legs.length,
     combinedOdds: legs.length ? round(combinedOdds, 2) : null,
-    estimatedCombinedWinProb: legs.length ? round(combinedWinProb, 4) : null,
-    fairParlayOdds: legs.length && !hasPushLeg && combinedWinProb > 0 ? round(1 / combinedWinProb, 2) : null,
+    estimatedCombinedWinProb: profitableTicketProb !== null ? round(profitableTicketProb, 4) : null,
+    estimatedAllLegsWinProb: legs.length ? round(allLegsWinProb, 4) : null,
+    estimatedProfitableTicketProb: profitableTicketProb !== null ? round(profitableTicketProb, 4) : null,
+    fairParlayOdds: legs.length && !hasPushLeg && allLegsWinProb > 0 ? round(1 / allLegsWinProb, 2) : null,
     reachedMinTarget,
     shortfallReason: reachedMinTarget ? null : (legs.length ? 'below-min-target-no-filler-legs' : 'no-positive-edge-team-legs'),
     eligibleMatches: ranked.length,

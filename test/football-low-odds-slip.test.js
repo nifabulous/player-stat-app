@@ -109,6 +109,7 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     makeLeg(6, {forecastId: null}), // missing provenance
     makeLeg(9, {market: 'btts', line: null, selection: 'Yes', odds: 1.30, modelProbability: 0.70, pushProbability: 0.20}), // impossible push on btts
     makeLeg(10, {line: 1.5, selection: 'Over 1.5', odds: 1.30, modelProbability: 0.70, pushProbability: 0.20}), // impossible push on half-point line
+    makeLeg(11, {kickoffTime: '2026-12-22T20:30:00.000Z'}), // already kicked off relative to asOf 21:00
   ], {
     provider: 'sportybet',
     asOf: '2026-12-22T21:00:00.000Z',
@@ -119,12 +120,15 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
   assert.equal(slip.legs[0].fairOdds, 1.154);
   assert.equal(slip.legs[1].fairOdds, 1.154);
   assert.equal(slip.fairParlayOdds, null);
+  assert.equal(slip.estimatedAllLegsWinProb, 0.4225);
+  assert.equal(slip.estimatedProfitableTicketProb, 0.7475);
   assert.equal(slip.rejectedByReason['invalid-forecast-cutoff'], 1);
   assert.equal(slip.rejectedByReason['forecast-after-asOf'], 1);
   assert.equal(slip.rejectedByReason['missing-line'], 2);
   assert.equal(slip.rejectedByReason['unsupported-quarter-line'], 1);
   assert.equal(slip.rejectedByReason['missing-forecast-provenance'], 1);
   assert.equal(slip.rejectedByReason['invalid-push-probability'], 2);
+  assert.equal(slip.rejectedByReason['kickoff-passed'], 1);
 
   assert.throws(() => buildLowOddsFootballSlip([], {
     asOf: '2026-12-22T21:00:00.000Z',
