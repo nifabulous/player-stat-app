@@ -39,15 +39,26 @@ const RAW_STATUS_MAP = new Map([
   ['suspended', AVAILABILITY_STATES.CONFIRMED_OUT],
 ]);
 
-function classifyAvailabilityState(evidence = {}) {
+function classifyAvailabilityState(evidence = {}, {asOf = null, maxAgeHours = 36} = {}) {
   const raw = String(evidence?.effectiveStatus || evidence?.status || '').trim().toLowerCase();
   const assessment = String(evidence?.assessment || '').trim().toLowerCase();
   const hasObserved = Boolean(evidence?.observedAt);
-  const isFresh = evidence?.isFresh !== false;
+  let isFresh = evidence?.isFresh !== false;
 
   // Missing or conflicting evidence stays unknown (absence from ESPN never marks out).
   if (!hasObserved || assessment === 'not_listed' || assessment === 'awaiting_report') {
     return {state: AVAILABILITY_STATES.UNKNOWN, ...STATE_BEHAVIOUR.unknown, reason: assessment || 'no-evidence'};
+  }
+  if (asOf !== null && asOf !== undefined) {
+    const obsMs = Date.parse(evidence.observedAt);
+    const cutoffMs = Date.parse(asOf);
+    if (!Number.isFinite(obsMs) || !Number.isFinite(cutoffMs)) {
+      return {state: AVAILABILITY_STATES.UNKNOWN, ...STATE_BEHAVIOUR.unknown, reason: 'invalid-timestamp'};
+    }
+    if (obsMs > cutoffMs) {
+      return {state: AVAILABILITY_STATES.UNKNOWN, ...STATE_BEHAVIOUR.unknown, reason: 'observation-after-cutoff'};
+    }
+    if (cutoffMs - obsMs > maxAgeHours * 3_600_000) isFresh = false;
   }
   if (!isFresh) {
     return {state: AVAILABILITY_STATES.STALE_EVIDENCE, ...STATE_BEHAVIOUR.stale_evidence, reason: 'stale-observation'};

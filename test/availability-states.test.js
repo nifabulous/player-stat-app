@@ -42,6 +42,19 @@ test('classifies all seven availability states and never treats ESPN omission as
   const conflict = classifyAvailabilityState({status: 'out', assessment: 'needs_review', observedAt: '2026-12-22T00:00:00.000Z', isFresh: true});
   assert.equal(conflict.state, AVAILABILITY_STATES.UNKNOWN);
   assert.equal(conflict.reason, 'conflicting-evidence');
+
+  const future = classifyAvailabilityState(
+    {status: 'out', observedAt: '2026-12-22T01:00:00.000Z', isFresh: true},
+    {asOf: '2026-12-22T00:00:00.000Z'},
+  );
+  assert.equal(future.state, AVAILABILITY_STATES.UNKNOWN);
+  assert.equal(future.reason, 'observation-after-cutoff');
+
+  const agedOut = classifyAvailabilityState(
+    {status: 'out', observedAt: '2026-12-19T00:00:00.000Z'},
+    {asOf: '2026-12-22T00:00:00.000Z', maxAgeHours: 36},
+  );
+  assert.equal(agedOut.state, AVAILABILITY_STATES.STALE_EVIDENCE);
 });
 
 test('tracks players projected for zero minutes who subsequently play in a final game', () => {
