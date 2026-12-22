@@ -71,6 +71,7 @@ test('enforces asOf cutoff and rejects invalid tracking logs', () => {
     minGames: 2,
     history: [
       {observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4},
+      {observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4}, // duplicate
       {observedAt: '2026-12-19T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4},
       {observedAt: '2026-12-21T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 10}, // future
       {observedAt: '2026-12-17T00:00:00.000Z', minutes: 30, opportunities: 5, converted: 8}, // impossible
@@ -82,6 +83,7 @@ test('enforces asOf cutoff and rejects invalid tracking logs', () => {
   assert.equal(result.gamesUsed, 2);
   assert.equal(result.rejectedFuture, 1);
   assert.equal(result.rejectedInvalid, 2);
+  assert.equal(result.rejectedDuplicate, 1);
   assert.throws(() => projectFromOpportunities({market: 'assists', projectedMinutes: 30, asOf: 'bad'}), /valid ISO timestamp/);
   assert.throws(() => projectFromOpportunities({market: 'unknown', projectedMinutes: 30, asOf: '2026-12-20T00:00:00.000Z'}), /Unsupported opportunity market/);
   assert.throws(() => projectFromOpportunities({market: 'constructor', projectedMinutes: 30, asOf: '2026-12-20T00:00:00.000Z'}), /Unsupported opportunity market/);

@@ -84,6 +84,7 @@ test('audits selection ledger rows and reports quarantined imported-after-decide
   assert.equal(audit.total, 1);
   assert.equal(audit.valid, 0);
   assert.equal(audit.quarantinedCount, 1);
+  assert.equal(audit.quarantined[0].playerId, 'p1');
   assert.equal(audit.lockedAtChecked, false);
   assert.equal(audit.byReason['imported-after-decided'], 1);
 

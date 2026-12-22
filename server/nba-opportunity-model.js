@@ -73,8 +73,10 @@ function projectFromOpportunities({
   }
 
   const validLogs = [];
+  const seenLogKeys = new Set();
   let rejectedFuture = 0;
   let rejectedInvalid = 0;
+  let rejectedDuplicate = 0;
   for (const row of Array.isArray(history) ? history : []) {
     const observedMs = parseStrictUtcMs(row?.observedAt);
     if (!Number.isFinite(observedMs)) {
@@ -83,6 +85,11 @@ function projectFromOpportunities({
     }
     if (observedMs > cutoffMs) {
       rejectedFuture += 1;
+      continue;
+    }
+    const dedupKey = row?.gameId ? `game:${row.gameId}` : `ts:${observedMs}`;
+    if (seenLogKeys.has(dedupKey)) {
+      rejectedDuplicate += 1;
       continue;
     }
     const logMinutes = finite(row?.minutes);
@@ -97,6 +104,7 @@ function projectFromOpportunities({
       rejectedInvalid += 1;
       continue;
     }
+    seenLogKeys.add(dedupKey);
     validLogs.push({minutes: logMinutes, opportunities, converted});
   }
 
@@ -112,6 +120,7 @@ function projectFromOpportunities({
       minGames,
       rejectedFuture,
       rejectedInvalid,
+      rejectedDuplicate,
       expected: null,
     };
   }
@@ -167,6 +176,7 @@ function projectFromOpportunities({
     totalConverted: round(totalConverted, 2),
     rejectedFuture,
     rejectedInvalid,
+    rejectedDuplicate,
     projectedMinutes: round(minutes, 2),
     opportunityRatePerMin: round(opportunityRatePerMin, 4),
     expectedOpportunities: round(expectedOpportunities, 2),

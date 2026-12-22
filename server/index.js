@@ -334,7 +334,7 @@ function createHandler({db, env = process.env, reports = null}) {
     if (url.pathname === '/api/predictions/ledger') return handlePredictionLedgerRequest({db, url, validId, send: (status, body) => send(res, status, body)});
     if (handlePerformanceRequest({db, url, memoByDbVersion, send: (status, body) => send(res, status, body)})) return;
 
-    if (url.pathname === '/api/predictions/integrity') {
+    if (url.pathname === '/api/predictions/integrity' || url.pathname === '/api/predictions/recovery-readiness') {
       return handlePredictionIntegrityRequest({db, url, validId, send: (status, body) => send(res, status, body)});
     }
 

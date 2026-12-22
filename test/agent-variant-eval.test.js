@@ -73,5 +73,23 @@ test('measures Critic/filter rejection quality and excludes pushes', () => {
   assert.equal(report.kept.winRate, 1);
   assert.equal(report.rejected.winRate, 0.5);
   assert.equal(report.winRateLift, 0.5);
+  assert.equal(report.roiLift, null);
   assert.equal(report.addsValue, true);
+});
+
+test('grades rejection quality by ROI lift over win rate when odds are provided', () => {
+  const report = evaluateFilterRejections([
+    // Kept low-odds favorite: wins 1 of 2 at 1.40 -> -0.30 ROI (50% win rate)
+    {at: '2026-12-10T00:00:00.000Z', observedAt: '2026-12-10T03:00:00.000Z', rejected: false, won: true, odds: 1.4},
+    {at: '2026-12-10T00:00:00.000Z', observedAt: '2026-12-10T03:00:00.000Z', rejected: false, won: false, odds: 1.4},
+    // Rejected high-odds value bet: wins 1 of 2 at 3.00 -> +0.50 ROI (50% win rate)
+    {at: '2026-12-10T00:00:00.000Z', observedAt: '2026-12-10T03:00:00.000Z', rejected: true, won: true, odds: 3.0},
+    {at: '2026-12-10T00:00:00.000Z', observedAt: '2026-12-10T03:00:00.000Z', rejected: true, won: false, odds: 3.0},
+  ], {asOf: '2026-12-20T00:00:00.000Z'});
+
+  assert.equal(report.winRateLift, 0);
+  assert.equal(report.kept.roi, -0.3);
+  assert.equal(report.rejected.roi, 0.5);
+  assert.equal(report.roiLift, -0.8);
+  assert.equal(report.addsValue, false);
 });
