@@ -302,8 +302,9 @@ function buildLowOddsFootballSlip(candidates = [], {
       reject('missing-selection');
       continue;
     }
+    const isCardPlus = CARD_MARKETS.has(market) && /^\d+\+$/.test(selection);
     const numLine = finite(raw.line);
-    if (LINE_REQUIRED_MARKETS.has(market) && numLine === null) {
+    if (LINE_REQUIRED_MARKETS.has(market) && numLine === null && !isCardPlus) {
       reject('missing-line');
       continue;
     }

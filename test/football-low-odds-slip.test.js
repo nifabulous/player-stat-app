@@ -161,3 +161,77 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     {market: 'total_goals', line: 0.5, selection: 'Over 3.5'},
   ), null);
 });
+
+test('allows N+ cards_total selection without separate line field (Issue #235)', () => {
+  const slip = buildLowOddsFootballSlip([
+    makeLeg(20, {market: 'cards_total', line: null, selection: '3+', odds: 1.25, modelProbability: 0.85, pushProbability: 0}),
+  ], {
+    provider: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+  });
+  assert.equal(slip.legCount, 1);
+  assert.equal(slip.legs[0].selection, '3+');
+  assert.equal(slip.legs[0].line, null);
+});
+
+test('daily slip route rejects non-ISO asOf and invalid minEdge', () => {
+  const {handleFootballRequest} = require('../server/football-route');
+  let status = null;
+  let body = null;
+  handleFootballRequest({
+    db: {},
+    url: new URL('http://localhost:3000/api/football/daily-slip?asOf=not-a-date'),
+    memoByDbVersion: (_db, _key, fn) => fn(),
+    send: (s, b) => { status = s; body = b; return true; },
+  });
+  assert.equal(status, 400);
+  assert.match(body.error, /ISO/);
+
+  handleFootballRequest({
+    db: {},
+    url: new URL('http://localhost:3000/api/football/daily-slip?minEdge=0'),
+    memoByDbVersion: (_db, _key, fn) => fn(),
+    send: (s, b) => { status = s; body = b; return true; },
+  });
+  assert.equal(status, 400);
+  assert.match(body.error, /strictly positive/);
+});
+
+test('buildDailyFootballSlipFromDb enforces cutoff, ignores post-cutoff rows, and keeps newest quote before odds filter', () => {
+  const {DatabaseSync} = require('node:sqlite');
+  const {buildDailyFootballSlipFromDb} = require('../server/football-daily-slip-loader');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE football_teams (id TEXT PRIMARY KEY, name TEXT);
+    CREATE TABLE football_matches (id TEXT PRIMARY KEY, match_date TEXT, kickoff_time TEXT, home_team_id TEXT, away_team_id TEXT, status TEXT);
+    CREATE TABLE football_market_quotes (match_id TEXT, bookmaker TEXT, market TEXT, line REAL, selection TEXT, odds REAL, entity_type TEXT, captured_at TEXT, imported_at TEXT);
+    CREATE TABLE football_predictions (id TEXT PRIMARY KEY, match_id TEXT, generated_at TEXT, cutoff_at TEXT, forecast_json TEXT);
+
+    INSERT INTO football_teams VALUES ('ht1', 'Arsenal'), ('at1', 'Chelsea');
+    INSERT INTO football_matches VALUES ('m1', '2026-12-23', '2026-12-23T19:00:00.000Z', 'ht1', 'at1', 'scheduled');
+
+    -- Valid pre-cutoff quote (Over 0.5 at 1.25) and a post-cutoff quote that must be ignored.
+    INSERT INTO football_market_quotes VALUES ('m1', 'sportybet', 'total_goals', 0.5, 'Over 0.5', 1.25, 'match', '2026-12-22T20:00:00.000Z', '2026-12-22T20:01:00.000Z');
+    INSERT INTO football_market_quotes VALUES ('m1', 'sportybet', 'total_goals', 0.5, 'Over 0.5', 1.33, 'match', '2026-12-22T22:00:00.000Z', '2026-12-22T22:01:00.000Z');
+
+    -- Older in-range Under 5.5 replaced by newer out-of-range 1.03 quote before cutoff -> must NOT fall back to 1.20.
+    INSERT INTO football_market_quotes VALUES ('m1', 'sportybet', 'total_goals', 5.5, 'Under 5.5', 1.20, 'match', '2026-12-22T19:00:00.000Z', '2026-12-22T19:01:00.000Z');
+    INSERT INTO football_market_quotes VALUES ('m1', 'sportybet', 'total_goals', 5.5, 'Under 5.5', 1.03, 'match', '2026-12-22T20:30:00.000Z', '2026-12-22T20:31:00.000Z');
+
+    -- Valid pre-cutoff forecast and a post-cutoff forecast that must be ignored.
+    INSERT INTO football_predictions VALUES ('fp-ok', 'm1', '2026-12-22T20:05:00.000Z', '2026-12-22T20:02:00.000Z', '{"expectedGoals":{"home":1.8,"away":1.2,"total":3.0}}');
+    INSERT INTO football_predictions VALUES ('fp-late', 'm1', '2026-12-22T22:05:00.000Z', '2026-12-22T22:02:00.000Z', '{"expectedGoals":{"home":0.1,"away":0.1,"total":0.2}}');
+  `);
+
+  const slip = buildDailyFootballSlipFromDb(db, {
+    bookmaker: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+    horizonHours: 48,
+  });
+  db.close();
+
+  assert.equal(slip.legCount, 1);
+  assert.equal(slip.legs[0].selection, 'Over 0.5');
+  assert.equal(slip.legs[0].odds, 1.25);
+  assert.equal(slip.rejectedByReason['odds-outside-band'], 1);
+});
