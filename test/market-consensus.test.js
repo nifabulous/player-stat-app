@@ -10,6 +10,7 @@ test('computes independent median fair probability using the Zach LaVine referen
     line: 20.5,
     targetProvider: 'stake',
     targetOdds: 1.82,
+    targetCapturedAt: '2026-12-21T20:05:00.000Z',
     modelProbability: 0.56,
     asOf: '2026-12-21T20:10:00.000Z',
     quotes: [
@@ -70,8 +71,10 @@ test('enforces asOf cutoff and rejects missing or malformed capture timestamps',
       {provider: 'fanduel', overOdds: 1.30, underOdds: 3.10, capturedAt: '2026-02-30T19:00:00.000Z'},
       {provider: 'fanduel', overOdds: 1.25, underOdds: 3.60, capturedAt: '2026-12-21T19:30:00'},
       {provider: 'fanduel', overOdds: 1.22, underOdds: 3.90, capturedAt: '2026-12-21T20:00:00.0001Z'},
+      {provider: 'fanduel', overOdds: 1.15, underOdds: 5.50, capturedAt: '2026-12-19T18:00:00.000Z'},
       {provider: 'fanduel', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-21T19:00:00.000Z'},
       {provider: 'fanduel', overOdds: 1.20, underOdds: 4.50, capturedAt: '2026-12-21T21:00:00.000Z'},
+      {provider: 'draftkings', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-19T18:00:00.000Z'},
       {provider: 'pinnacle', overOdds: 1.90, underOdds: 1.90},
     ],
   });
@@ -91,6 +94,7 @@ test('handles integer pushable lines with shared push-aware EV', () => {
     side: 'over',
     line: 20,
     targetOdds: 2.0,
+    targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
     quotes,
   });
@@ -100,17 +104,30 @@ test('handles integer pushable lines with shared push-aware EV', () => {
   const missingLine = computeMarketConsensus({
     side: 'over',
     targetOdds: 2.0,
+    targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
     quotes,
   });
   assert.equal(missingLine.pushAware, false);
   assert.equal(missingLine.consensusEv, null, 'missing line without pushProbability must not assume zero push');
 
+  const futureTarget = computeMarketConsensus({
+    side: 'over',
+    line: 20.5,
+    targetOdds: 2.2,
+    targetCapturedAt: '2026-12-21T20:30:00.000Z',
+    asOf: '2026-12-21T20:00:00.000Z',
+    quotes,
+  });
+  assert.equal(futureTarget.breakEvenProbability, null, 'post-cutoff target price must be excluded');
+  assert.equal(futureTarget.consensusEv, null);
+
   const withPush = computeMarketConsensus({
     side: 'over',
     line: 20,
     pushProbability: 0.2,
     targetOdds: 2.2,
+    targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
     quotes,
   });

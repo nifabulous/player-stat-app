@@ -9,6 +9,7 @@
 const {calculatePushAwareEv} = require('./prediction-robustness');
 
 const DEFAULT_MIN_REFERENCE_BOOKS = 3;
+const DEFAULT_MAX_QUOTE_AGE_HOURS = 24;
 
 function finite(value) {
   if (value === null || value === undefined || typeof value === 'boolean') return null;
@@ -86,12 +87,19 @@ function computeMarketConsensus({
   pushProbability = null,
   targetProvider = null,
   targetOdds = null,
+  targetCapturedAt = null,
   modelProbability = null,
   asOf = null,
+  maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS,
   minReferenceBooks = DEFAULT_MIN_REFERENCE_BOOKS,
 } = {}) {
   const normalizedSide = side === 'under' ? 'under' : 'over';
   const exclude = normalizeProvider(targetProvider);
+  const numericMaxAge = finite(maxAgeHours);
+  if (numericMaxAge === null || numericMaxAge <= 0 || numericMaxAge > 168) {
+    throw new Error('maxAgeHours must be between 1 and 168');
+  }
+  const maxAgeMs = numericMaxAge * 60 * 60 * 1000;
   const numericLine = finite(line);
   const isIntegerLine = numericLine !== null && Number.isInteger(numericLine);
   const rawPush = finite(pushProbability);
@@ -112,7 +120,7 @@ function computeMarketConsensus({
     if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
     const ts = parseStrictIsoUtcMs(quote?.capturedAt);
     if (!Number.isFinite(ts)) continue;
-    if (ts > cutoffMs) continue;
+    if (ts > cutoffMs || cutoffMs - ts > maxAgeMs) continue;
     const fair = removeTwoWayMargin(quote?.overOdds, quote?.underOdds);
     if (!fair) continue;
     const fairProbability = normalizedSide === 'over' ? fair.overProbability : fair.underProbability;
@@ -142,9 +150,13 @@ function computeMarketConsensus({
   const disagreementStdDev = round(stdDev(probs), 4);
   const meetsMinBooks = references.length >= minReferenceBooks;
 
-  const targetPrice = finite(targetOdds);
-  const breakEvenProbability = targetPrice > 1 ? round(1 / targetPrice, 4) : null;
-  const consensusEv = targetPrice > 1 && rawConsensus !== null && effectivePush !== null
+  const rawTargetPrice = finite(targetOdds);
+  const targetTs = parseStrictIsoUtcMs(targetCapturedAt);
+  const targetValid = rawTargetPrice !== null && rawTargetPrice > 1
+    && Number.isFinite(targetTs) && targetTs <= cutoffMs && cutoffMs - targetTs <= maxAgeMs;
+  const targetPrice = targetValid ? rawTargetPrice : null;
+  const breakEvenProbability = targetPrice !== null ? round(1 / targetPrice, 4) : null;
+  const consensusEv = targetPrice !== null && rawConsensus !== null && effectivePush !== null
     ? round(calculatePushAwareEv({conditionalWinProb: rawConsensus, pushProb: effectivePush, odds: targetPrice}), 4)
     : null;
   const modelProb = finite(modelProbability);
