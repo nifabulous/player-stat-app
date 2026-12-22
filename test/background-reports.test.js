@@ -199,6 +199,22 @@ test('a worker that cannot start leaves the server to build the payload', async 
   await reports.stop();
 });
 
+test('the worker ends when idle to free its memory, and starts again for the next rebuild', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const h = harness(t);
+  await firstReport(h, '/api/history', 'one');
+  t.mock.timers.tick(4_000);
+  await firstReport(h, '/api/predictions/health', 'two');
+  t.mock.timers.tick(4_000);
+  assert.equal(h.workers[0].terminated, false, 'new work restarts the wait');
+  t.mock.timers.tick(1_000);
+  assert.equal(h.workers[0].terminated, true);
+  h.workers[0].emit('exit', 1);
+  assert.equal((await h.get('/api/history')).body, 'one', 'finished reports stay available');
+  assert.equal((await firstReport(h, '/api/football/match-datasets', 'three')).body, 'three', 'ending an idle worker is not a failure');
+  assert.equal(h.workers.length, 2);
+});
+
 test('a failed rebuild keeps the last report and waits a minute before the next try', async t => {
   const h = harness(t);
   await firstReport(h, '/api/history', 'old');

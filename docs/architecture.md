@@ -16,7 +16,8 @@ modules:
   and cache headers. Large JSON/text responses negotiate Brotli or gzip.
 - `server/background-reports.js` keeps slow reports ready and decides when to
   rebuild them. `server/report-worker.js` builds them on a worker thread with the
-  same route code and a read-only connection. If the worker fails, the server
+  same route code and a read-only connection. The worker ends when it is idle,
+  which releases several hundred megabytes. If the worker fails, the server
   builds the report itself.
 - Query modules paginate prediction and player-game responses at the SQL boundary;
   the browser also renders forecast tables in 50-row pages and renders only the

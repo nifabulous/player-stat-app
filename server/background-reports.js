@@ -27,6 +27,7 @@ const KEEP_VIEWED_MS = 24 * 60 * 60_000;
 const MAX_REPORTS = 24;
 const JOB_TIMEOUT_MS = 2 * 60_000;
 const RETRY_MS = 60_000;
+const IDLE_MS = 5_000; // The worker holds hundreds of megabytes, so it ends when it has had no work for this long.
 
 function reportKey(url) {
   const params = new URLSearchParams(url.searchParams);
@@ -59,7 +60,7 @@ function createBackgroundReports({
   const failures = new Map(); // key: time of the last failed rebuild, for reports that tick() keeps ready
   const pinned = new Set(urls.map(url => reportKey(new URL(url, 'http://localhost'))));
   let worker = null, active = null, timer = null, stopped = false, failedAt = -Infinity, nextId = 1;
-  let seenVersion = null, changedAt = 0;
+  let seenVersion = null, changedAt = 0, idleTimer = null;
 
   // An open transaction has already moved total_changes(), but the worker cannot see its rows and the commit does not
   // move the counter again. A report built then must not count as up to date. Node.js before 22.16 cannot say whether
@@ -82,6 +83,16 @@ function createBackgroundReports({
     }
     job.resolve(usable);
     runNext();
+    if (!active) {
+      idleTimer = setTimeout(releaseWorker, IDLE_MS);
+      idleTimer.unref?.();
+    }
+  }
+
+  function releaseWorker() {
+    const released = worker;
+    worker = null; // Its exit event no longer counts as a failure.
+    return released?.terminate();
   }
 
   function trim() {
@@ -120,6 +131,7 @@ function createBackgroundReports({
   // One job at a time. A page that waits goes before a background rebuild.
   function runNext() {
     if (active || stopped || !jobs.size) return;
+    clearTimeout(idleTimer);
     const waiting = [...jobs.values()];
     active = waiting.find(job => job.waiting) || waiting[0];
     try {
@@ -202,8 +214,9 @@ function createBackgroundReports({
     async stop() {
       stopped = true;
       clearInterval(timer);
+      clearTimeout(idleTimer);
       abandonJobs();
-      await worker?.terminate();
+      await releaseWorker();
     },
     tick,
   };
