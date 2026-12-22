@@ -30,6 +30,8 @@ function parseStrictUtcMs(value) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
+const DEFAULT_REQUIRED_FIELDS = Object.freeze(['capturedAt', 'importedAt', 'predictedAt', 'decidedAt', 'scheduledAt']);
+
 function validateLedgerSequence({
   capturedAt = null,
   importedAt = null,
@@ -37,7 +39,7 @@ function validateLedgerSequence({
   decidedAt = null,
   lockedAt = null,
   scheduledAt = null,
-  requiredFields = [],
+  requiredFields = DEFAULT_REQUIRED_FIELDS,
 } = {}) {
   const reasons = [];
   const rawByName = {capturedAt, importedAt, predictedAt, decidedAt, lockedAt, scheduledAt};

@@ -31,13 +31,19 @@ test('validates strict pregame ledger sequence and quarantines out-of-order time
   const postTip = validateLedgerSequence({
     capturedAt: '2026-12-22T00:00:00.000Z',
     scheduledAt: '2026-12-22T00:00:00.000Z',
+    requiredFields: ['capturedAt', 'scheduledAt'],
   });
   assert.equal(postTip.valid, false);
   assert.ok(postTip.reasons.includes('captured-at-or-after-tipoff'));
 
-  const badDate = validateLedgerSequence({capturedAt: '2026-02-30T12:00:00.000Z'});
+  const badDate = validateLedgerSequence({capturedAt: '2026-02-30T12:00:00.000Z', requiredFields: ['capturedAt']});
   assert.equal(badDate.valid, false);
   assert.ok(badDate.reasons.includes('invalid-capturedAt'));
+
+  const emptyCall = validateLedgerSequence({});
+  assert.equal(emptyCall.valid, false, 'empty call must fail closed by default');
+  assert.ok(emptyCall.reasons.includes('missing-capturedAt'));
+  assert.ok(emptyCall.reasons.includes('missing-scheduledAt'));
 });
 
 test('audits selection ledger rows and reports quarantined imported-after-decided entries', () => {
