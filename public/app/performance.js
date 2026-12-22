@@ -150,8 +150,8 @@ function perfClosing({closing}){
 function perfCheck({evidence}){
   const C = PSLPerfCharts;
   if (!evidence.rows.length) return perfCard('Market check', '', '<p>No market has settled selections for the current model version yet.</p>');
-  const tally = Object.entries(Object.groupBy(evidence.rows, row => row.status))
-    .map(([status, rows]) => `${rows.length} ${C.statusName(status).toLowerCase()}`).join(', ');
+  const counts = evidence.rows.reduce((seen, row) => seen.set(row.status, (seen.get(row.status) || 0) + 1), new Map());
+  const tally = [...counts].map(([status, total]) => `${total} ${C.statusName(status).toLowerCase()}`).join(', ');
   const rows = evidence.rows.map(row => `<tr><td class="l">${esc(C.marketName(row.market))}</td><td class="l">${esc(C.priceName(row.price))}</td><td class="l">${esc(C.statusName(row.status))}</td>`
     + `<td>${C.count(row.settled)}</td><td>${C.count(row.days)}</td></tr>`).join('');
   return perfCard('Market check', `Model version ${esc(evidence.modelVersion)}, all dates. The filters above do not change this.`,

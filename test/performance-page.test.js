@@ -97,6 +97,15 @@ test('a slower, older response never replaces a newer filter choice', async () =
   assert.equal(pending.length, 2, 'a fresh result for the same filters is reused');
 });
 
+test('the market check counts each status without newer browser methods', () => {
+  const context = {PSLPerfCharts: C, esc: C.escape, PERF_OPEN: null, state: {}, URLSearchParams, Date,
+    document: {addEventListener: () => {}}, window: {addEventListener: () => {}}};
+  vm.runInNewContext(`Object.groupBy = undefined; ${source}; this.check = perfCheck;`, context);
+  const row = status => ({market: 'points', price: 'sgm', status, settled: 40, days: 3});
+  const html = context.check({evidence: {modelVersion: 7, rows: [row('collecting'), row('collecting'), row('failed')]}});
+  assert.match(html, /3 market and price type pairs: 2 [^,]+, 1 [^.]+\./);
+});
+
 test('results for earlier filters are marked and cannot be used while new ones load', async () => {
   const html = [];
   const host = {clientWidth: 800, contains: () => false, querySelectorAll: () => [], querySelector: () => null,
