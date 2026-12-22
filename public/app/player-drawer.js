@@ -263,7 +263,7 @@ function drawerMarketBlock(){
   if (!drawerProjection()) return '';
   return drawerBlock('Bookmaker prices, threes', drawerGuard(['markets'], () => {
     const M = PSLSpecialistModel;
-    const books = PSLDrawerModel.marketSummary(DRAWER.sections.markets.data.history?.rows);
+    const books = PSLDrawerModel.marketSummary(DRAWER.sections.markets.data.history?.rows, drawerProjection().scheduledAt);
     if (!books.length) return '<p class="note">No bookmaker prices captured for this player yet.</p>';
     const card = book => {
       const main = book.main ? `<dl class="drawer-price"><div><dt>Over ${book.main.line}</dt><dd>${M.num(book.main.over, 2)}</dd></div><div><dt>Under ${book.main.line}</dt><dd>${M.num(book.main.under, 2)}</dd></div></dl>`
@@ -271,7 +271,7 @@ function drawerMarketBlock(){
       const ladder = book.ladder.length ? `<ul class="drawer-ladder">${book.ladder.map(step => `<li><span>${step.threshold}+</span><b>${M.num(step.odds, 2)}</b></li>`).join('')}</ul>` : '';
       return `<div class="drawer-book"><h4>${esc(DRAWER_BOOKMAKERS[book.provider] || book.provider)}${book.product === 'standalone' ? '' : `, ${esc(book.product)} product`}</h4>${main}${ladder}</div>`;
     };
-    return `${books.map(card).join('')}<p class="note">Prices only, including the bookmaker margin. The app decides bets through its market check, not from these numbers.</p>`;
+    return `${books.map(card).join('')}<p class="note">Prices captured before tip-off, including the bookmaker margin. The app decides bets through its market check, not from these numbers.</p>`;
   }));
 }
 

@@ -60,6 +60,21 @@ test('opponent wording says more, fewer or about average', () => {
 
 const line = (extra) => ({provider: 'sportybet', product: 'standalone', line: 4.5, selection: null, odds: null, overOdds: 1.9, underOdds: 1.85, capturedAt: '2026-12-21T20:00:00.000Z', isFresh: true, ...extra});
 
+const TIP = '2026-12-22T01:00:00.000Z';
+
+test('captures at or after tip-off are never shown', () => {
+  const rows = [
+    line({capturedAt: '2026-12-21T20:00:00.000Z', overOdds: 1.9}),
+    line({capturedAt: TIP, overOdds: 5}),
+    line({capturedAt: '2026-12-22T02:00:00.000Z', overOdds: 9}),
+    line({capturedAt: '2026-12-22T02:00:00.000Z', line: 3.5, selection: 'over', odds: 9, overOdds: null, underOdds: null}),
+  ];
+  const [book] = Drawer.marketSummary(rows, TIP);
+  assert.equal(book.main.over, 1.9);
+  assert.deepEqual(book.ladder, []);
+  assert.deepEqual(Drawer.marketSummary(rows, null), [], 'without a tip-off time nothing can be shown as pregame');
+});
+
 test('market summary picks the most recent two-way line per bookmaker and keeps alternate prices apart', () => {
   const books = Drawer.marketSummary([
     line({capturedAt: '2026-12-21T18:00:00.000Z', line: 3.5, overOdds: 1.6, underOdds: 2.2}),
@@ -69,7 +84,7 @@ test('market summary picks the most recent two-way line per bookmaker and keeps 
     line({capturedAt: '2026-12-21T22:00:00.000Z', line: 3.5, selection: 'over', odds: 1.4, overOdds: null, underOdds: null}),
     line({capturedAt: '2026-12-21T23:00:00.000Z', line: 7.5, selection: 'over', odds: 4.6, overOdds: null, underOdds: null}),
     line({provider: 'other', product: 'unspecified', line: 2.5, overOdds: 1.5, underOdds: 2.4}),
-  ]);
+  ], TIP);
   assert.deepEqual(books.map(book => [book.provider, book.product]), [['other', 'unspecified'], ['sportybet', 'standalone']]);
   const sporty = books[1];
   assert.deepEqual([sporty.main.line, sporty.main.over, sporty.main.under], [4.5, 1.87, 1.83]);
@@ -78,9 +93,9 @@ test('market summary picks the most recent two-way line per bookmaker and keeps 
 });
 
 test('market summary ignores other products in the headline and tolerates no data', () => {
-  assert.deepEqual(Drawer.marketSummary([]), []);
-  assert.deepEqual(Drawer.marketSummary(null), []);
-  assert.deepEqual(Drawer.marketSummary([line({product: 'sgm'})]), [], 'same game multi prices are left out');
+  assert.deepEqual(Drawer.marketSummary([], TIP), []);
+  assert.deepEqual(Drawer.marketSummary(null, TIP), []);
+  assert.deepEqual(Drawer.marketSummary([line({product: 'sgm'})], TIP), [], 'same game multi prices are left out');
 });
 
 test('window options and chart scale are sensible', () => {

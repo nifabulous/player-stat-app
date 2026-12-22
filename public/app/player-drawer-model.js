@@ -78,11 +78,14 @@
   const isAlternate = row => row.selection === 'over' && num(row.odds) !== null;
 
   /* One entry per bookmaker and product: the current two-way line, the first one seen, and the latest
-     price of each alternate milestone. Same game multi prices are never mixed in. */
-  function marketSummary(rows) {
+     price of each alternate milestone. Same game multi prices are never mixed in. Only captures made before
+     tip-off are used, so an in-play or postgame price never sits beside a pregame projection. */
+  function marketSummary(rows, tipoff) {
+    const start = time(tipoff);
+    if (!Number.isFinite(start)) return [];
     const books = new Map();
     for (const row of Array.isArray(rows) ? rows : []) {
-      if (!row || row.product === 'sgm' || !Number.isFinite(time(row.capturedAt)) || num(row.line) === null) continue;
+      if (!row || row.product === 'sgm' || !(time(row.capturedAt) < start) || num(row.line) === null) continue;
       const key = `${row.provider}|${row.product}`;
       if (!books.has(key)) books.set(key, {provider: row.provider, product: row.product, two: [], alternates: new Map()});
       const book = books.get(key);
