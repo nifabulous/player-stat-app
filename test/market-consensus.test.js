@@ -126,6 +126,21 @@ test('handles integer pushable lines with shared push-aware EV', () => {
   assert.equal(futureTarget.breakEvenProbability, null, 'post-cutoff target price must be excluded');
   assert.equal(futureTarget.consensusEv, null);
 
+  for (const badStatus of [{targetStale: true}, {targetSuspended: true}, {targetObserved: false}]) {
+    const res = computeMarketConsensus({
+      side: 'over',
+      line: 20.5,
+      targetProvider: 'stake',
+      targetOdds: 2.2,
+      targetCapturedAt: '2026-12-21T19:30:00.000Z',
+      asOf: '2026-12-21T20:00:00.000Z',
+      quotes,
+      ...badStatus,
+    });
+    assert.equal(res.breakEvenProbability, null, 'ineligible target quote must not produce break-even');
+    assert.equal(res.consensusEv, null, 'ineligible target quote must not produce EV');
+  }
+
   assert.throws(() => computeMarketConsensus({
     side: 'over',
     line: 20.5,

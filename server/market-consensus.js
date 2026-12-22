@@ -76,6 +76,10 @@ function parseStrictIsoUtcMs(value) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
+function isQuoteEligible({stale, suspended, observed} = {}) {
+  return stale !== true && suspended !== true && observed !== false;
+}
+
 function normalizeProvider(name) {
   return String(name || '').trim().toLowerCase();
 }
@@ -88,6 +92,9 @@ function computeMarketConsensus({
   targetProvider = null,
   targetOdds = null,
   targetCapturedAt = null,
+  targetStale = false,
+  targetSuspended = false,
+  targetObserved = true,
   modelProbability = null,
   asOf = null,
   maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS,
@@ -120,7 +127,7 @@ function computeMarketConsensus({
     const provider = normalizeProvider(quote?.provider);
     if (!provider) continue;
     if (exclude && provider === exclude) continue;
-    if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
+    if (!isQuoteEligible(quote)) continue;
     const ts = parseStrictIsoUtcMs(quote?.capturedAt);
     if (!Number.isFinite(ts)) continue;
     if (ts > cutoffMs || cutoffMs - ts > maxAgeMs) continue;
@@ -158,7 +165,8 @@ function computeMarketConsensus({
     throw new Error('targetProvider is required when evaluating targetOdds');
   }
   const targetTs = parseStrictIsoUtcMs(targetCapturedAt);
-  const targetValid = rawTargetPrice !== null && rawTargetPrice > 1
+  const targetEligible = isQuoteEligible({stale: targetStale, suspended: targetSuspended, observed: targetObserved});
+  const targetValid = targetEligible && rawTargetPrice !== null && rawTargetPrice > 1
     && Number.isFinite(targetTs) && targetTs <= cutoffMs && cutoffMs - targetTs <= maxAgeMs;
   const targetPrice = targetValid ? rawTargetPrice : null;
   const breakEvenProbability = targetPrice !== null ? round(1 / targetPrice, 4) : null;
