@@ -86,18 +86,27 @@ function filterPreCutoffHistory(history, asOf) {
   return out;
 }
 
+function isObservedAtOrBefore(value, cutoffMs) {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && ms <= cutoffMs;
+}
+
 function buildBenchmarkForecasts({
   history = [],
   line,
   expectedMinutes = null,
+  expectedMinutesObservedAt = null,
   overOdds = null,
   underOdds = null,
+  marketCapturedAt = null,
   phi = 0.12,
   asOf = null,
 } = {}) {
   const target = finite(line);
   if (target === null) throw new Error('line must be a finite number');
   const rows = filterPreCutoffHistory(history, asOf);
+  const cutoffMs = Date.parse(asOf);
   const values = rows.map(r => r.value);
 
   const b0Mean = meanOf(values);
@@ -108,8 +117,12 @@ function buildBenchmarkForecasts({
   const totalMins = withMins.reduce((sum, r) => sum + r.minutes, 0);
   const totalVal = withMins.reduce((sum, r) => sum + r.value, 0);
   const expMin = finite(expectedMinutes);
-  const b3Mean = totalMins > 0 && expMin !== null && expMin >= 0
+  const minutesEligible = expMin !== null && expMin >= 0 && isObservedAtOrBefore(expectedMinutesObservedAt, cutoffMs);
+  const b3Mean = totalMins > 0 && minutesEligible
     ? (totalVal / totalMins) * expMin
+    : null;
+  const marketProb = isObservedAtOrBefore(marketCapturedAt, cutoffMs)
+    ? marketOverProbability(overOdds, underOdds)
     : null;
 
   return {
@@ -119,7 +132,7 @@ function buildBenchmarkForecasts({
     b1_last5: {mean: round(b1Mean, 3), overProbability: round(overProbabilityFromMean(b1Mean, target, phi), 4)},
     b2_last10: {mean: round(b2Mean, 3), overProbability: round(overProbabilityFromMean(b2Mean, target, phi), 4)},
     b3_minutesAdjusted: {mean: round(b3Mean, 3), overProbability: round(overProbabilityFromMean(b3Mean, target, phi), 4)},
-    b4_market: {mean: null, overProbability: round(marketOverProbability(overOdds, underOdds), 4)},
+    b4_market: {mean: null, overProbability: round(marketProb, 4)},
   };
 }
 

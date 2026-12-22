@@ -30,8 +30,10 @@ test('builds B0-B4 benchmark forecasts strictly from pre-cutoff history', () => 
     history,
     line: 5.5,
     expectedMinutes: 35,
+    expectedMinutesObservedAt: '2026-12-19T23:00:00.000Z',
     overOdds: 1.9,
     underOdds: 1.9,
+    marketCapturedAt: '2026-12-19T23:00:00.000Z',
     phi: 0.12,
     asOf: '2026-12-20T00:00:00.000Z',
   });
@@ -44,6 +46,20 @@ test('builds B0-B4 benchmark forecasts strictly from pre-cutoff history', () => 
   assert.equal(out.b4_market.overProbability, 0.5);
   assert.ok(out.b1_last5.overProbability > out.b0_season.overProbability);
   assert.throws(() => buildBenchmarkForecasts({history, line: 5.5}), /valid ISO timestamp/);
+
+  // Post-cutoff minutes or market quotes must be excluded from B3/B4.
+  const lateAux = buildBenchmarkForecasts({
+    history,
+    line: 5.5,
+    expectedMinutes: 35,
+    expectedMinutesObservedAt: '2026-12-20T01:00:00.000Z',
+    overOdds: 1.9,
+    underOdds: 1.9,
+    marketCapturedAt: '2026-12-20T01:00:00.000Z',
+    asOf: '2026-12-20T00:00:00.000Z',
+  });
+  assert.equal(lateAux.b3_minutesAdjusted.mean, null);
+  assert.equal(lateAux.b4_market.overProbability, null);
 });
 
 test('evaluateBenchmarks scores all models strictly on identical common observations', () => {
