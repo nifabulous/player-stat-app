@@ -75,11 +75,17 @@ function findZeroMinutePlayedMisses(db, {season = '2026/27', agentName = 'three-
       AND completed_at IS NOT NULL${cutoffClause}
     ORDER BY completed_at ASC, id ASC`).all(...params);
 
+  const boxParams = [];
+  let boxCutoffClause = '';
+  if (asOf !== null && asOf !== undefined) {
+    boxCutoffClause = ' AND g.scheduled_at < ? AND g.updated_at <= ? AND pgl.updated_at <= ?';
+    boxParams.push(asOf, asOf, asOf);
+  }
   const boxStmt = db.prepare(`SELECT pgl.minutes, COALESCE(pgl.played, 1) AS played,
       g.scheduled_at AS scheduledAt, g.status
     FROM player_game_lines pgl
     JOIN games g ON g.id = pgl.game_id
-    WHERE pgl.game_id = ? AND pgl.player_id = ? AND g.status = 'final'
+    WHERE pgl.game_id = ? AND pgl.player_id = ? AND g.status = 'final'${boxCutoffClause}
     LIMIT 1`);
 
   const seen = new Set();
@@ -95,7 +101,7 @@ function findZeroMinutePlayedMisses(db, {season = '2026/27', agentName = 'three-
       const key = `${run.id}\0${item.gameId}\0${item.playerId}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const actual = boxStmt.get(item.gameId, item.playerId);
+      const actual = boxStmt.get(item.gameId, item.playerId, ...boxParams);
       if (!actual) continue;
       if (Date.parse(run.completedAt) >= Date.parse(actual.scheduledAt)) continue;
       const actualMinutes = Number(actual.minutes);

@@ -74,5 +74,8 @@ test('tracks players projected for zero minutes who subsequently play in a final
   assert.equal(report.misses[0].playerId, 'p-miss');
   assert.equal(report.misses[0].actualMinutes, 24);
   assert.equal(report.misses[0].recordedStatus, 'out');
+
+  const beforeGame = findZeroMinutePlayedMisses(db, {season: '2026/27', asOf: '2026-12-22T00:00:00.000Z'});
+  assert.equal(beforeGame.count, 0, 'outcomes finalized after asOf must not be reported');
   db.close();
 });
