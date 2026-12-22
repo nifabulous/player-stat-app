@@ -19,7 +19,7 @@ const MANAGED_KEYS = [
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
-  'twin', 'tdate', 'ssec', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
+  'twin', 'tdate', 'ssec', 'drawer', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
 
 // A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
@@ -148,6 +148,8 @@ function parseViewState(search = '') {
   if (PREDICTION_SECTION_IDS.has(section)) result.predictionSection = section;
   const range = params.get('rng');
   if (PREDICTION_RANGE_IDS.has(range)) result.predictionRangeBasis = range;
+  const drawerPlayer = safeId(params.get('drawer'));
+  if (drawerPlayer) result.drawerPlayer = drawerPlayer;
   const todayWindow = params.get('twin');
   const todayDate = params.get('tdate');
   if (TODAY_WINDOW_IDS.has(todayWindow)) result.todayWindow = todayWindow;
@@ -271,6 +273,8 @@ function serializeViewState(state = {}, search = '') {
   if (state.view === 'predictions' && PREDICTION_RANGE_IDS.has(state.predictionRangeBasis) && state.predictionRangeBasis !== 'band50') {
     setIfPresent(params, 'rng', state.predictionRangeBasis);
   }
+  // The player drawer is a panel over any view, so its id is written whatever the view.
+  if (safeId(state.drawerPlayer)) setIfPresent(params, 'drawer', safeId(state.drawerPlayer));
   // The Today window is only written for the Today view. The default window (today) stays out of the URL.
   if (state.view === 'today' && TODAY_WINDOW_IDS.has(state.todayWindow)) {
     setIfPresent(params, 'twin', state.todayWindow);

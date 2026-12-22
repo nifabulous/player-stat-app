@@ -19,8 +19,8 @@ function specAvailability(row){
 function specPlayerCell(row){
   const pic = typeof playerPic === 'function' ? playerPic(row.playerId, row.playerName, row.position, 'sm') : '';
   const sub = [row.position, PSLSpecialistModel.nickname(row.teamName)].filter(value => value && value !== 'n/a').join(', ');
-  return `<div class="spec-player">${pic}<div class="spec-player-text"><button type="button" class="spec-name" data-spec-row="${esc(row.key)}" aria-expanded="false">${esc(row.playerName)}</button>`
-    + `${specAvailability(row)}<small>${esc(sub)}</small></div></div>`;
+  return `<div class="spec-player">${pic}<div class="spec-player-text"><button type="button" class="spec-name" data-open="${esc(row.playerId)}">${esc(row.playerName)}</button>`
+    + `${specAvailability(row)}<small>${esc(sub)}</small></div><button type="button" class="spec-more" data-spec-row="${esc(row.key)}" aria-expanded="false" aria-label="Projection details for ${esc(row.playerName)}">▾</button></div>`;
 }
 
 function specCell(column, row, teams){

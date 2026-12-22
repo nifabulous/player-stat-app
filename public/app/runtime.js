@@ -379,7 +379,7 @@ document.addEventListener('click', e => {
   if (!t) return;
   if (!t.disabled) MOTION?.animateControl(t.matches('input[type="checkbox"]') ? (t.closest('label') || t) : t);
   const d = t.dataset;
-  if (d.sport) { setSport(d.sport); return; }
+  if (d.sport) { window.PSLDrawer?.dismiss(); setSport(d.sport); return; }
   if (d.tabGo) { showView(d.tabGo, {scrollTop:true}); return; }
   if (d.openGame) { state.match = {gameId:d.openGame, fromPlayerId:state.selected, data:null, loading:false, error:null, lineupPlayerId:null}; showView('match', {scrollTop:true}); return; }
   if (d.streakTeam) { state.teamSel = d.streakTeam; showView('teams', {scrollTop:true}); return; }
@@ -524,7 +524,7 @@ document.addEventListener('click', e => {
   if (d.pos !== undefined) { state.pos = d.pos; renderControls(); renderPlayers(); syncViewUrl(); return; }
   if (d.grp) { state.grp = d.grp; renderPlayers(); syncViewUrl(); return; }
   if (d.k !== undefined) { sortBy(d.k); renderPlayers(); syncViewUrl(); return; }
-  if (d.open) { state.selected = d.open; showView('player', {scrollTop:true}); return; }
+  if (d.open) { if (window.PSLShell?.canOpenPlayer()) { void window.PSLShell.openPlayer(d.open, {trigger: t}); return; } state.selected = d.open; showView('player', {scrollTop:true}); return; }
   if (d.vsgo) { state.vs = d.vsgo; showView('players', {scrollTop:true}); return; }
   if (d.cmp) {
     toggleCmp(d.cmp);

@@ -122,9 +122,20 @@
     byId('pageTitle')?.focus({preventScroll: true});
   }
 
+  // The player drawer holds basketball data for the live dataset. Football and historical datasets keep the profile page.
+  function canOpenPlayer() {
+    return state.sport === 'basketball' && !String(state.dataset.basketball || '').startsWith('history:');
+  }
+
+  async function openPlayer(playerId, options) {
+    await root.PSLModuleLoader.loadAppModule('drawer');
+    root.PSLDrawer.open(playerId, options);
+  }
+
   async function go(destinationId, sectionId) {
     const target = Nav.targetFor(destinationId, sectionId, currentCaps());
     if (!target) return;
+    root.PSLDrawer?.dismiss();
     showNotice('');
     closeLayers();
     if (compactQuery.matches) setSidebar('collapsed');
@@ -241,5 +252,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy};
+  root.PSLShell = {sync, go, setBusy, canOpenPlayer, openPlayer};
 })(window);
