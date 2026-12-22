@@ -29,7 +29,7 @@ function ensureSportLoaded(s){
 
 function sportForView(parsed){
   const view = parsed.view || 'players';
-  if (view === 'predictions' || view === 'today') return parsed.sport || 'basketball';
+  if (view === 'performance' || view === 'predictions' || view === 'today') return parsed.sport || 'basketball';
   return view === 'match' && parsed.sport !== 'football' ? 'basketball' : (parsed.sport || 'football');
 }
 
@@ -184,6 +184,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.specialistSection = parsed.specialistSection || 'projections';
   state.todayWindow = parsed.todayWindow || 'today';
   state.todayDate = parsed.todayDate || '';
+  state.perfFilters = parsed.perfFilters || {};
   state.drawerPlayer = parsed.drawerPlayer || null;
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;
   if (parsed.predictionStreaks) state.predictionStreaks = {...state.predictionStreaks, ...parsed.predictionStreaks};

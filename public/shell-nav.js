@@ -46,6 +46,7 @@
       section('pf', 'Personal Fouls', {view: 'insights', insightsSection: 'pf'}, ['nba', 'pfRegistered']),
     ]),
     destination('performance', 'intelligence', 'Performance', 'How forecasts and agents have performed.', [
+      section('overview', 'Overview', {view: 'performance'}, ['nba']),
       section('accuracy', 'Accuracy', {view: 'predictions', predictionSection: 'accuracy'}, ['basketball']),
       section('effectiveness', 'Agent effectiveness', {view: 'insights', insightsSection: 'performance'}, ['basketball']),
       section('post-game', 'Post-game', {view: 'insights', insightsSection: 'postgame'}, ['basketball']),

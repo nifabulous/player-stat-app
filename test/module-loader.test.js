@@ -5,10 +5,11 @@ const assert = require('node:assert/strict');
 const {MODULES, VIEW_MODULE} = require('../public/app/module-loader');
 
 test('keeps browser feature loading allowlisted and ordered by dependency', () => {
-  assert.deepEqual(Object.keys(MODULES), ['history', 'prediction', 'profile', 'match', 'today', 'drawer', 'insights', 'basketball']);
+  assert.deepEqual(Object.keys(MODULES), ['history', 'prediction', 'profile', 'match', 'today', 'performance', 'drawer', 'insights', 'basketball']);
   assert.deepEqual(VIEW_MODULE, {
-    history: 'history', health: 'history', predictions: 'prediction', player: 'profile', match: 'match', insights: 'insights', today: 'today', basketball: 'basketball',
+    history: 'history', health: 'history', predictions: 'prediction', player: 'profile', match: 'match', insights: 'insights', today: 'today', performance: 'performance', basketball: 'basketball',
   });
+  assert.deepEqual(MODULES.performance, ['/app/performance-charts.js', '/app/performance.js']);
   assert.deepEqual(MODULES.drawer, ['/app/specialist-model.js', '/app/player-drawer-model.js', '/app/player-drawer.js']);
   assert.deepEqual(MODULES.today, ['/app/today-model.js', '/app/today.js']);
   assert.deepEqual(MODULES.insights, ['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-three-pm.js', '/app/specialist-model.js', '/app/specialist-table.js', '/app/specialist-workspace.js', '/app/ai-analyst.js']);

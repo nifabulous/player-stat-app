@@ -119,9 +119,11 @@
       item.addEventListener('click', () => {
         if (item.disabled) return;
         state.select.value = option.value;
-        state.select.dispatchEvent(new root.Event('change', {bubbles:true}));
         state.query = '';
+        // Close and refocus first: a change rebuilds an open menu, which would drop focus to the page.
         closeSelect(state);
+        state.trigger.focus();
+        state.select.dispatchEvent(new root.Event('change', {bubbles:true}));
       });
       list.append(item);
     });
