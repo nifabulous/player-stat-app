@@ -5,6 +5,7 @@
 // exact same players, games, markets, and information cutoff.
 
 const {negativeBinomialProbabilityAtLeast} = require('./specialist-distributions');
+const {parseStrictUtcMs} = require('./ledger-sequence');
 
 function finite(value) {
   if (value === null || value === undefined || typeof value === 'boolean') return null;
@@ -54,10 +55,7 @@ function marketOverProbability(overOdds, underOdds) {
 }
 
 function filterPreCutoffHistory(history, asOf) {
-  if (asOf === null || asOf === undefined || typeof asOf !== 'string' || !asOf.trim()) {
-    throw new Error('asOf must be a valid ISO timestamp');
-  }
-  const cutoffMs = Date.parse(asOf);
+  const cutoffMs = parseStrictUtcMs(asOf);
   if (!Number.isFinite(cutoffMs)) {
     throw new Error('asOf must be a valid ISO timestamp');
   }
@@ -67,12 +65,8 @@ function filterPreCutoffHistory(history, asOf) {
     if (!row || typeof row !== 'object') continue;
     const val = finite(row.value);
     if (val === null || val < 0) continue;
-    const schedMs = typeof row.scheduledAt === 'string' && row.scheduledAt.trim()
-      ? Date.parse(row.scheduledAt)
-      : NaN;
-    const obsMs = typeof row.observedAt === 'string' && row.observedAt.trim()
-      ? Date.parse(row.observedAt)
-      : NaN;
+    const schedMs = parseStrictUtcMs(row.scheduledAt);
+    const obsMs = parseStrictUtcMs(row.observedAt);
     if (!Number.isFinite(schedMs) || schedMs >= cutoffMs) continue;
     if (!Number.isFinite(obsMs) || obsMs > cutoffMs) continue;
     out.push({
@@ -82,18 +76,17 @@ function filterPreCutoffHistory(history, asOf) {
       observedAt: row.observedAt,
     });
   }
-  out.sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+  out.sort((a, b) => parseStrictUtcMs(a.scheduledAt) - parseStrictUtcMs(b.scheduledAt));
   return out;
 }
 
 function isObservedAtOrBefore(value, cutoffMs) {
-  if (typeof value !== 'string' || !value.trim()) return false;
-  const ms = Date.parse(value);
+  const ms = parseStrictUtcMs(value);
   return Number.isFinite(ms) && ms <= cutoffMs;
 }
 
-// `asOf` is required (ISO-8601 UTC timestamp); omitting it throws so historical
-// benchmark evaluations can never silently read unbounded or post-cutoff rows.
+// `asOf` is required (strict ISO-8601 UTC/offset timestamp); omitting it throws
+// so historical benchmark evaluations never silently read unbounded rows.
 function buildBenchmarkForecasts({
   history = [],
   line,
@@ -108,7 +101,7 @@ function buildBenchmarkForecasts({
   const target = finite(line);
   if (target === null) throw new Error('line must be a finite number');
   const rows = filterPreCutoffHistory(history, asOf);
-  const cutoffMs = Date.parse(asOf);
+  const cutoffMs = parseStrictUtcMs(asOf);
   const values = rows.map(r => r.value);
 
   const b0Mean = meanOf(values);

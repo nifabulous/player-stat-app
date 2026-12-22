@@ -60,6 +60,11 @@ test('builds B0-B4 benchmark forecasts strictly from pre-cutoff history', () => 
   });
   assert.equal(lateAux.b3_minutesAdjusted.mean, null);
   assert.equal(lateAux.b4_market.overProbability, null);
+
+  // Reject timezone-free cutoffs and accept explicit non-UTC offsets.
+  assert.throws(() => buildBenchmarkForecasts({history, line: 5.5, asOf: '2026-12-20T00:00:00'}), /valid ISO timestamp/);
+  const withOffset = buildBenchmarkForecasts({history, line: 5.5, asOf: '2026-12-20T01:00:00+01:00'});
+  assert.equal(withOffset.sampleGames, 10);
 });
 
 test('evaluateBenchmarks scores all models strictly on identical common observations', () => {
