@@ -70,9 +70,10 @@ test('enforces asOf cutoff and rejects invalid tracking logs', () => {
     asOf: '2026-12-20T00:00:00.000Z',
     minGames: 2,
     history: [
-      {observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4},
-      {observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4}, // duplicate
+      {gameId: 'g1', observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4},
+      {gameId: 'g1', observedAt: '2026-12-18T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4}, // duplicate gameId
       {observedAt: '2026-12-19T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4},
+      {observedAt: '2026-12-19T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 4}, // id-less same timestamp retained
       {observedAt: '2026-12-21T00:00:00.000Z', minutes: 30, opportunities: 10, converted: 10}, // future
       {observedAt: '2026-12-17T00:00:00.000Z', minutes: 30, opportunities: 5, converted: 8}, // impossible
       {observedAt: 'bad-date', minutes: 30, opportunities: 10, converted: 4}, // invalid timestamp
@@ -80,7 +81,7 @@ test('enforces asOf cutoff and rejects invalid tracking logs', () => {
   });
 
   assert.equal(result.available, true);
-  assert.equal(result.gamesUsed, 2);
+  assert.equal(result.gamesUsed, 3);
   assert.equal(result.rejectedFuture, 1);
   assert.equal(result.rejectedInvalid, 2);
   assert.equal(result.rejectedDuplicate, 1);

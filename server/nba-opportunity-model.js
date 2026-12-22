@@ -87,8 +87,8 @@ function projectFromOpportunities({
       rejectedFuture += 1;
       continue;
     }
-    const dedupKey = row?.gameId ? `game:${row.gameId}` : `ts:${observedMs}`;
-    if (seenLogKeys.has(dedupKey)) {
+    const dedupId = row?.gameId ? `game:${row.gameId}` : (row?.logId ? `log:${row.logId}` : null);
+    if (dedupId && seenLogKeys.has(dedupId)) {
       rejectedDuplicate += 1;
       continue;
     }
@@ -104,7 +104,7 @@ function projectFromOpportunities({
       rejectedInvalid += 1;
       continue;
     }
-    seenLogKeys.add(dedupKey);
+    if (dedupId) seenLogKeys.add(dedupId);
     validLogs.push({minutes: logMinutes, opportunities, converted});
   }
 
