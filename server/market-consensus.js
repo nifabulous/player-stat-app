@@ -33,7 +33,7 @@ function median(values) {
 }
 
 function stdDev(values) {
-  if (values.length < 2) return 0;
+  if (values.length < 2) return null;
   const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
   const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length;
   return Math.sqrt(variance);
@@ -156,7 +156,7 @@ function computeMarketConsensus({
   const consensusProbability = round(rawConsensus, 4);
   const minProbability = probs.length ? round(Math.min(...probs), 4) : null;
   const maxProbability = probs.length ? round(Math.max(...probs), 4) : null;
-  const disagreementSpread = probs.length >= 2 ? round(Math.max(...probs) - Math.min(...probs), 4) : 0;
+  const disagreementSpread = probs.length >= 2 ? round(Math.max(...probs) - Math.min(...probs), 4) : null;
   const disagreementStdDev = round(stdDev(probs), 4);
   const meetsMinBooks = references.length >= minReferenceBooks;
 

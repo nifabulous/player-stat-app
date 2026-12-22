@@ -52,7 +52,26 @@ test('excludes stale, suspended, and unobserved reference quotes and keeps newes
   assert.equal(result.referenceCount, 1);
   assert.equal(result.meetsMinBooks, false);
   assert.equal(result.consensusProbability, 0.5);
+  assert.equal(result.disagreementSpread, null);
+  assert.equal(result.disagreementStdDev, null);
   assert.equal(result.references[0].overOdds, 1.9);
+});
+
+test('returns null disagreement metrics when no valid reference quotes exist', () => {
+  const result = computeMarketConsensus({
+    side: 'over',
+    line: 20.5,
+    targetProvider: 'stake',
+    asOf: '2026-12-21T20:10:00.000Z',
+    quotes: [],
+  });
+
+  assert.equal(result.referenceCount, 0);
+  assert.equal(result.consensusProbability, null);
+  assert.equal(result.minProbability, null);
+  assert.equal(result.maxProbability, null);
+  assert.equal(result.disagreementSpread, null);
+  assert.equal(result.disagreementStdDev, null);
 });
 
 test('removeTwoWayMargin returns null for invalid odds', () => {
