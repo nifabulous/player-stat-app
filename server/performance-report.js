@@ -58,20 +58,25 @@ function batches(ids) {
 
 // Runs a query for just the ids the selections name.
 const rowsFor = (db, ids, sql) => batches(ids).flatMap(batch => db.prepare(sql(batch.map(() => '?').join(','))).all(...batch));
-// Reads only the prices captured after each selection and captured and imported before its tip-off, a batch of
-// selections at a time, so neither the rows read nor the memory used grows with the rest of the price history.
+// Keeps only the newest price captured after each selection and captured and imported before its tip-off, a batch of
+// selections at a time, so the rows returned do not grow with the captured history. The newest capture is kept for
+// each product label and source link kind, and classifyProduct() then decides which of them match the selection.
 function closingMovements(db, entries) {
   const query = db.prepare(`WITH wanted AS (
       SELECT key AS position, json_extract(value, '$[0]') AS gameId, json_extract(value, '$[1]') AS playerId,
         json_extract(value, '$[2]') AS market, json_extract(value, '$[3]') AS provider,
         json_extract(value, '$[4]') AS taken, json_extract(value, '$[5]') AS tip
-      FROM json_each(?))
-    SELECT w.position, ml.captured_at AS capturedAt, ml.imported_at AS importedAt, ml.line, ml.over_odds AS overOdds,
-      ml.under_odds AS underOdds, ml.source_url AS sourceUrl, json_extract(ml.payload_json, '$.product') AS payloadProduct
-    FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id = w.playerId AND ml.market = w.market
-    WHERE ml.provider = w.provider AND julianday(ml.captured_at) > julianday(w.taken)
-      AND julianday(ml.captured_at) < julianday(w.tip) AND julianday(ml.imported_at) < julianday(w.tip)
-      AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL`);
+      FROM json_each(?)),
+    later AS (
+      SELECT w.position, ml.captured_at AS capturedAt, ml.imported_at AS importedAt, ml.line, ml.over_odds AS overOdds,
+        ml.under_odds AS underOdds, ml.source_url AS sourceUrl, json_extract(ml.payload_json, '$.product') AS payloadProduct,
+        DENSE_RANK() OVER (PARTITION BY w.position, json_extract(ml.payload_json, '$.product'),
+          instr(lower(COALESCE(ml.source_url, '')), '/sgm') > 0 ORDER BY julianday(ml.captured_at) DESC) AS age
+      FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id = w.playerId AND ml.market = w.market
+      WHERE ml.provider = w.provider AND julianday(ml.captured_at) > julianday(w.taken)
+        AND julianday(ml.captured_at) < julianday(w.tip) AND julianday(ml.imported_at) < julianday(w.tip)
+        AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL)
+    SELECT * FROM later WHERE age = 1`);
   const typed = entries.filter(entry => entry.product !== 'unspecified');
   const moved = new Map();
   for (let start = 0; start < typed.length; start += ID_BATCH) {

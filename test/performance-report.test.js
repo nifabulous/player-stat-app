@@ -161,10 +161,13 @@ test('the endpoint reads frozen selections from the real schema', t => {
       minutes_json, production_json, probabilities_json, actual_json)
     VALUES ('prediction', 'run', 'game', 'player', '2026-12-10T18:00:00.000Z', '2026-12-10T18:00:00.000Z', ?, '{}', '{}', '{}', ?)`)
     .run(JSON.stringify(snapshot), JSON.stringify({points: 15}));
-  db.prepare(`INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line, over_odds, under_odds,
-      source_url, payload_json, imported_at)
-    VALUES ('later', 'stake', '2026-12-10T22:00:00.000Z', 'game', 'player', 'player', 'points', 10.5, 1.5, 2.6,
-      'https://example.test/game/sgm', '{}', '2026-12-10T22:00:00.000Z')`).run();
+  const capture = db.prepare(`INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line,
+      over_odds, under_odds, source_url, payload_json, imported_at)
+    VALUES (?, 'stake', ?, 'game', 'player', 'player', 'points', 10.5, ?, ?, 'https://example.test/game/sgm', ?, ?)`);
+  // An older price moved away, the newest same game price moved toward, and a newer standalone price must not count.
+  capture.run('older', '2026-12-10T20:00:00.000Z', 2.6, 1.5, '{}', '2026-12-10T20:00:00.000Z');
+  capture.run('later', '2026-12-10T22:00:00.000Z', 1.5, 2.6, '{}', '2026-12-10T22:00:00.000Z');
+  capture.run('single', '2026-12-10T23:00:00.000Z', 2.6, 1.5, '{"product":"standalone"}', '2026-12-10T23:00:00.000Z');
 
   const [loaded] = loadPerformance(db, '2026/27').entries;
   assert.deepEqual([loaded.day, loaded.player, loaded.game, loaded.modelVersion, loaded.product, loaded.expected, loaded.actual, loaded.closing],
