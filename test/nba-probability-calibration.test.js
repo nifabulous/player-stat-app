@@ -38,7 +38,7 @@ test('evaluates logistic, isotonic, and shrinkage calibrators against overconfid
       side: 'over',
     });
   }
-  // Push must be excluded.
+  // Push and missing observedAt must both be excluded.
   observations.push({
     at: '2026-12-20T00:00:00.000Z',
     observedAt: '2026-12-20T03:00:00.000Z',
@@ -48,9 +48,18 @@ test('evaluates logistic, isotonic, and shrinkage calibrators against overconfid
     market: 'points',
     side: 'over',
   });
+  observations.push({
+    at: '2026-12-20T00:00:00.000Z',
+    probability: 0.65,
+    won: true,
+    market: 'points',
+    side: 'over',
+  });
 
   const report = evaluateCalibrators(observations, {market: 'points', side: 'over'});
   assert.equal(report.counts.total, 100);
+  assert.ok(report.selectedByValidationLogLoss !== null);
+  assert.equal(report.bestByTestLogLoss, undefined, 'test set must never select the calibrator');
   assert.ok(report.scores.logistic.test.calibrationGap < report.scores.raw.test.calibrationGap);
   assert.ok(report.scores.shrinkage.test.calibrationGap < report.scores.raw.test.calibrationGap);
   assert.ok(report.scores.isotonic.test.logLoss < report.scores.raw.test.logLoss);
@@ -66,7 +75,7 @@ test('evaluates logistic, isotonic, and shrinkage calibrators against overconfid
   assert.ok(triplet.marketAdjusted !== null && triplet.marketAdjusted >= 0.49 && triplet.marketAdjusted <= 0.65);
 });
 
-test('isotonic calibrator produces monotonic non-decreasing predictions', () => {
+test('isotonic calibrator produces monotonic non-decreasing predictions and pools ties', () => {
   const cal = fitIsotonicCalibrator([
     {p: 0.2, won: 1},
     {p: 0.4, won: 0},
@@ -77,4 +86,11 @@ test('isotonic calibrator produces monotonic non-decreasing predictions', () => 
   for (let i = 1; i < preds.length; i += 1) {
     assert.ok(preds[i] >= preds[i - 1], 'isotonic predictions must be non-decreasing');
   }
+
+  const tied = fitIsotonicCalibrator([
+    {p: 0.5, won: 0},
+    {p: 0.5, won: 1},
+    {p: 0.5, won: 1},
+  ]);
+  assert.ok(Math.abs(tied.predict(0.5) - (2 / 3)) < 0.001, `expected pooled rate 0.667, got ${tied.predict(0.5)}`);
 });

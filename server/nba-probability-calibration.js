@@ -39,7 +39,7 @@ function cleanObservation(obs) {
   if (typeof obs.probability !== 'number' || !Number.isFinite(obs.probability) || obs.probability < 0 || obs.probability > 1) return null;
   const atMs = parseStrictUtcMs(obs.at);
   if (!Number.isFinite(atMs)) return null;
-  const obsMs = obs.observedAt !== undefined && obs.observedAt !== null ? parseStrictUtcMs(obs.observedAt) : atMs;
+  const obsMs = parseStrictUtcMs(obs.observedAt);
   if (!Number.isFinite(obsMs)) return null;
   return {
     atMs,
@@ -58,9 +58,11 @@ function splitChronologically(rows, {trainRatio = 0.6, valRatio = 0.2} = {}) {
   const train = sorted.slice(0, trainEnd);
   const validation = sorted.slice(trainEnd, valEnd);
   const test = sorted.slice(valEnd);
-  // Prevent any training outcome observed after the first test forecast from leaking.
+  // Bound train against the first validation forecast (or test start if no validation rows)
+  // so outcomes unavailable at validation time never leak into validation scores.
+  const valStartMs = validation.length ? validation[0].atMs : (test.length ? test[0].atMs : Infinity);
   const testStartMs = test.length ? test[0].atMs : Infinity;
-  const safeTrain = train.filter(row => row.obsMs <= testStartMs);
+  const safeTrain = train.filter(row => row.obsMs <= valStartMs);
   const safeVal = validation.filter(row => row.obsMs <= testStartMs);
   return {train: safeTrain, validation: safeVal, test};
 }
@@ -93,8 +95,19 @@ function fitLogisticCalibrator(rows, {steps = 300, lr = 0.08, l2 = 0.05} = {}) {
 
 function fitIsotonicCalibrator(rows) {
   if (!rows.length) return {method: 'isotonic', blocks: [], predict: p => clampProb(p)};
-  const sorted = [...rows].sort((a, b) => a.p - b.p);
-  const blocks = sorted.map(row => ({minP: row.p, maxP: row.p, sumY: row.won, count: 1}));
+  // Group identical probabilities into weighted blocks before PAVA so ties
+  // always receive their pooled empirical rate regardless of row order.
+  const byP = new Map();
+  for (const row of rows) {
+    const existing = byP.get(row.p);
+    if (existing) {
+      existing.sumY += row.won;
+      existing.count += 1;
+    } else {
+      byP.set(row.p, {minP: row.p, maxP: row.p, sumY: row.won, count: 1});
+    }
+  }
+  const blocks = [...byP.values()].sort((a, b) => a.minP - b.minP);
   // Pool Adjacent Violators Algorithm (monotonic non-decreasing).
   let i = 0;
   while (i < blocks.length - 1) {
@@ -186,15 +199,16 @@ function evaluateCalibrators(observations = [], {market = null, side = null, pri
       test: scoreCalibrator(test, cal.predict),
     };
   }
-  const bestByTestLogLoss = candidates
-    .filter(c => scores[c.method].test.logLoss !== null)
-    .sort((a, b) => scores[a.method].test.logLoss - scores[b.method].test.logLoss || a.method.localeCompare(b.method))[0]?.method || null;
+  // Select solely on validation log loss so the test split remains an unbiased holdout.
+  const selectedByValidationLogLoss = candidates
+    .filter(c => scores[c.method].validation.logLoss !== null)
+    .sort((a, b) => scores[a.method].validation.logLoss - scores[b.method].validation.logLoss || a.method.localeCompare(b.method))[0]?.method || null;
 
   return {
     market,
     side,
     counts: {total: cleaned.length, train: train.length, validation: validation.length, test: test.length},
-    bestByTestLogLoss,
+    selectedByValidationLogLoss,
     scores,
     calibrators: {logistic, isotonic, shrinkage},
   };
