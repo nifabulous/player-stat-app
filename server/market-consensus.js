@@ -98,12 +98,11 @@ function computeMarketConsensus({
   if (rawPush !== null && (rawPush < 0 || rawPush >= 1)) {
     throw new Error('pushProbability must be between 0 (inclusive) and 1 (exclusive)');
   }
-  const effectivePush = rawPush !== null ? rawPush : (isIntegerLine ? null : 0);
-  let cutoffMs = null;
-  if (asOf !== null && asOf !== undefined) {
-    cutoffMs = parseStrictIsoUtcMs(asOf);
-    if (!Number.isFinite(cutoffMs)) throw new Error('asOf must be a valid ISO timestamp');
-  }
+  const effectivePush = rawPush !== null
+    ? rawPush
+    : (numericLine !== null && !isIntegerLine ? 0 : null);
+  const cutoffMs = parseStrictIsoUtcMs(asOf);
+  if (!Number.isFinite(cutoffMs)) throw new Error('asOf must be a valid ISO timestamp');
   const byProvider = new Map();
 
   for (const quote of Array.isArray(quotes) ? quotes : []) {
@@ -113,7 +112,7 @@ function computeMarketConsensus({
     if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
     const ts = parseStrictIsoUtcMs(quote?.capturedAt);
     if (!Number.isFinite(ts)) continue;
-    if (cutoffMs !== null && ts > cutoffMs) continue;
+    if (ts > cutoffMs) continue;
     const fair = removeTwoWayMargin(quote?.overOdds, quote?.underOdds);
     if (!fair) continue;
     const fairProbability = normalizedSide === 'over' ? fair.overProbability : fair.underProbability;

@@ -7,9 +7,11 @@ const {computeMarketConsensus, removeTwoWayMargin} = require('../server/market-c
 test('computes independent median fair probability using the Zach LaVine reference example', () => {
   const result = computeMarketConsensus({
     side: 'over',
+    line: 20.5,
     targetProvider: 'stake',
     targetOdds: 1.82,
     modelProbability: 0.56,
+    asOf: '2026-12-21T20:10:00.000Z',
     quotes: [
       {provider: 'fanduel', overOdds: 1.893, underOdds: 1.847, capturedAt: '2026-12-21T20:00:00.000Z'},
       {provider: 'draftkings', overOdds: 1.833, underOdds: 1.943, capturedAt: '2026-12-21T20:00:00.000Z'},
@@ -34,7 +36,9 @@ test('computes independent median fair probability using the Zach LaVine referen
 test('excludes stale, suspended, and unobserved reference quotes and keeps newest per provider', () => {
   const result = computeMarketConsensus({
     side: 'under',
+    line: 20.5,
     targetProvider: 'sportybet',
+    asOf: '2026-12-21T20:10:00.000Z',
     quotes: [
       {provider: 'fanduel', overOdds: 1.50, underOdds: 2.50, capturedAt: '2026-12-21T18:00:00.000Z'},
       {provider: 'fanduel', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-21T20:00:00.000Z'},
@@ -87,16 +91,27 @@ test('handles integer pushable lines with shared push-aware EV', () => {
     side: 'over',
     line: 20,
     targetOdds: 2.0,
+    asOf: '2026-12-21T20:00:00.000Z',
     quotes,
   });
   assert.equal(noPush.pushAware, false);
   assert.equal(noPush.consensusEv, null, 'integer line without pushProbability must not report conditional EV as wager EV');
+
+  const missingLine = computeMarketConsensus({
+    side: 'over',
+    targetOdds: 2.0,
+    asOf: '2026-12-21T20:00:00.000Z',
+    quotes,
+  });
+  assert.equal(missingLine.pushAware, false);
+  assert.equal(missingLine.consensusEv, null, 'missing line without pushProbability must not assume zero push');
 
   const withPush = computeMarketConsensus({
     side: 'over',
     line: 20,
     pushProbability: 0.2,
     targetOdds: 2.2,
+    asOf: '2026-12-21T20:00:00.000Z',
     quotes,
   });
   assert.equal(withPush.pushAware, true);
