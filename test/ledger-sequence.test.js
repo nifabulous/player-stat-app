@@ -64,6 +64,11 @@ test('audits selection ledger rows and reports quarantined imported-after-decide
   assert.equal(audit.total, 1);
   assert.equal(audit.valid, 0);
   assert.equal(audit.quarantinedCount, 1);
+  assert.equal(audit.lockedAtChecked, false);
   assert.equal(audit.byReason['imported-after-decided'], 1);
+
+  const missingCheck = validateLedgerSequence({requiredFields: ['capturedAt', 'importedAt']});
+  assert.equal(missingCheck.valid, false);
+  assert.deepEqual(missingCheck.reasons, ['missing-capturedAt', 'missing-importedAt']);
   db.close();
 });

@@ -1,9 +1,11 @@
 'use strict';
 
-// Enforces the Recovery Plan's immutable prediction and odds sequence:
+// Read-only validator and audit helper for the Recovery Plan's pregame sequence:
 //   capturedAt <= importedAt <= predictedAt <= decidedAt <= lockedAt < scheduledAt
-// Any record violating the sequence is quarantined from prospective performance
-// reporting while remaining preserved for historical auditing.
+// Note: `prediction_selections` does not yet persist a separate `locked_at`
+// column, so `auditSelectionLedgerSequences` checks through `decidedAt` and
+// reports `lockedAtChecked: false`. Callers must consume the returned
+// `quarantined` list to exclude violating rows from prospective reporting.
 
 const STRICT_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -35,14 +37,21 @@ function validateLedgerSequence({
   decidedAt = null,
   lockedAt = null,
   scheduledAt = null,
+  requiredFields = [],
 } = {}) {
   const reasons = [];
-  const cap = capturedAt === null ? null : parseStrictUtcMs(capturedAt);
-  const imp = importedAt === null ? null : parseStrictUtcMs(importedAt);
-  const pred = predictedAt === null ? null : parseStrictUtcMs(predictedAt);
-  const dec = decidedAt === null ? null : parseStrictUtcMs(decidedAt);
-  const lock = lockedAt === null ? null : parseStrictUtcMs(lockedAt);
-  const tip = scheduledAt === null ? null : parseStrictUtcMs(scheduledAt);
+  const rawByName = {capturedAt, importedAt, predictedAt, decidedAt, lockedAt, scheduledAt};
+  for (const field of requiredFields) {
+    if (rawByName[field] === null || rawByName[field] === undefined || rawByName[field] === '') {
+      reasons.push(`missing-${field}`);
+    }
+  }
+  const cap = capturedAt === null || capturedAt === undefined ? null : parseStrictUtcMs(capturedAt);
+  const imp = importedAt === null || importedAt === undefined ? null : parseStrictUtcMs(importedAt);
+  const pred = predictedAt === null || predictedAt === undefined ? null : parseStrictUtcMs(predictedAt);
+  const dec = decidedAt === null || decidedAt === undefined ? null : parseStrictUtcMs(decidedAt);
+  const lock = lockedAt === null || lockedAt === undefined ? null : parseStrictUtcMs(lockedAt);
+  const tip = scheduledAt === null || scheduledAt === undefined ? null : parseStrictUtcMs(scheduledAt);
 
   for (const [name, parsed] of [
     ['capturedAt', cap],
@@ -104,6 +113,7 @@ function auditSelectionLedgerSequences(db, {season = '2026/27'} = {}) {
       predictedAt: row.predictedAt,
       decidedAt: row.decidedAt,
       scheduledAt: row.scheduledAt,
+      requiredFields: ['capturedAt', 'importedAt', 'predictedAt', 'decidedAt', 'scheduledAt'],
     });
     if (check.valid) {
       valid += 1;
@@ -112,7 +122,7 @@ function auditSelectionLedgerSequences(db, {season = '2026/27'} = {}) {
       quarantined.push({id: row.id, gameId: row.gameId, provider: row.provider, market: row.market, line: row.line, reasons: check.reasons});
     }
   }
-  return {total: rows.length, valid, quarantinedCount: quarantined.length, byReason, quarantined};
+  return {total: rows.length, valid, quarantinedCount: quarantined.length, lockedAtChecked: false, byReason, quarantined};
 }
 
 module.exports = {
