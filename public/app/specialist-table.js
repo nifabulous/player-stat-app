@@ -19,8 +19,8 @@ function specAvailability(row){
 function specPlayerCell(row){
   const pic = typeof playerPic === 'function' ? playerPic(row.playerId, row.playerName, row.position, 'sm') : '';
   const sub = [row.position, PSLSpecialistModel.nickname(row.teamName)].filter(value => value && value !== 'n/a').join(', ');
-  return `<div class="spec-player">${pic}<div class="spec-player-text"><button type="button" class="spec-name" data-spec-row="${esc(row.key)}" aria-expanded="false">${esc(row.playerName)}</button>`
-    + `${specAvailability(row)}<small>${esc(sub)}</small></div></div>`;
+  return `<div class="spec-player">${pic}<div class="spec-player-text"><button type="button" class="spec-name" data-open="${esc(row.playerId)}">${esc(row.playerName)}</button>`
+    + `${specAvailability(row)}<small>${esc(sub)}</small></div><button type="button" class="spec-more" data-spec-row="${esc(row.key)}" aria-expanded="false" aria-label="Projection details for ${esc(row.playerName)}">▾</button></div>`;
 }
 
 function specCell(column, row, teams){
@@ -45,8 +45,8 @@ function specDetail(agentKey, row, span){
   const M = PSLSpecialistModel;
   const report = row.report;
   const badge = M.availabilityBadge(row.status);
-  const availability = report || badge
-    ? `<p>${badge ? esc(badge.label) : 'Available'}${report?.comment ? `. ${esc(report.comment)}` : ''}</p>${report?.source ? `<p class="note">Source ${esc(report.source)}${report.observedAt ? `, checked ${esc(M.timeWat(report.observedAt))} WAT, ${esc(M.ageText(report.observedAt, Date.now()))}` : ''}</p>` : ''}`
+  const availability = report || badge || row.status === 'available'
+    ? `<p>${badge ? esc(badge.label) : row.status === 'available' ? 'Available' : 'Status n/a'}${report?.comment ? `. ${esc(report.comment)}` : ''}</p>${report?.source ? `<p class="note">Source ${esc(report.source)}${report.observedAt ? `, checked ${esc(M.timeWat(report.observedAt))} WAT, ${esc(M.ageText(report.observedAt, Date.now()))}` : ''}</p>` : ''}`
     : '<p>No injury report on file.</p>';
   const reasons = row.reasons.length ? `<ul>${row.reasons.map(reason => `<li>${esc(reason.text)}</li>`).join('')}</ul>` : '<p>No signals for this projection.</p>';
   const d = row.diagnostics;

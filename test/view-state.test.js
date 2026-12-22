@@ -227,3 +227,10 @@ test('the specialist workspace section survives a round trip and stays out of ot
   assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'pf', specialistSection: 'projections'}), 'sport=basketball&view=insights&isec=pf', 'the default section is left out');
   assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'research', specialistSection: 'changes'}), 'sport=basketball&view=insights&isec=research', 'only specialists write it');
 });
+
+test('the player drawer id survives a round trip on any view and rejects odd values', () => {
+  assert.equal(parseViewState('?sport=basketball&view=players&drawer=abc-123').drawerPlayer, 'abc-123');
+  assert.equal(parseViewState('?drawer=bad%20id').drawerPlayer, undefined);
+  assert.equal(serializeViewState({sport: 'basketball', view: 'players', drawerPlayer: 'abc-123'}), 'sport=basketball&view=players&drawer=abc-123');
+  assert.equal(serializeViewState({sport: 'basketball', view: 'today', drawerPlayer: null}), 'sport=basketball&view=today');
+});

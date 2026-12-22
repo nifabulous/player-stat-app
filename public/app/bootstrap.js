@@ -184,6 +184,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.specialistSection = parsed.specialistSection || 'projections';
   state.todayWindow = parsed.todayWindow || 'today';
   state.todayDate = parsed.todayDate || '';
+  state.drawerPlayer = parsed.drawerPlayer || null;
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;
   if (parsed.predictionStreaks) state.predictionStreaks = {...state.predictionStreaks, ...parsed.predictionStreaks};
   if (parsed.predictionSlateDate) {
@@ -199,6 +200,13 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   // not rewrite the history entry the browser just selected.
   if (normalizeUrl) syncViewUrl();
   return true;
+}
+
+// Opens or closes the player drawer to match the URL, after the page behind has been rendered.
+function restoreDrawer(){
+  if (state.drawerPlayer && window.PSLShell?.canOpenPlayer()) { void window.PSLShell.openPlayer(state.drawerPlayer, {push:false}); return; }
+  state.drawerPlayer = null;
+  window.PSLShell?.dismissPlayer();
 }
 
 function renderFooter(){
@@ -237,6 +245,7 @@ async function boot(){
   renderFooter();
   renderControls();
   renderAll();
+  restoreDrawer();
   void loadPlayerPhotos();
   // The other sport is only needed after a toggle, so it loads after first paint.
   void ensureSportLoaded(other).then(() => {
@@ -249,11 +258,14 @@ async function boot(){
 
 window.addEventListener('popstate', () => {
   if (!DATA) return;
+  // Back and Forward that only open or close the drawer leave the page behind untouched.
+  if (window.PSLDrawer?.popstate()) return;
   void applyUrlViewState({normalizeUrl:false}).then(applied => {
     if (!applied) return;
     renderFooter();
     renderControls();
     renderAll({syncUrl:false});
+    restoreDrawer();
     MOTION?.animateView(document.querySelector(`#view-${state.view}`), {delay: 0.02});
   }).catch(error => {
     $('#datasetMeta').textContent = `Could not restore this view: ${error.message}`;
