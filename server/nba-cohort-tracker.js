@@ -182,6 +182,18 @@ function evaluateValidationCohort(entries = [], {
         excluded.push({key, reason: 'after-asOf-scheduled'});
         continue;
       }
+      const generatedMs = parseStrictUtcMs(entry.generatedAt);
+      if (!Number.isFinite(generatedMs) || generatedMs > cutoffMs) {
+        futureExcludedCount += 1;
+        excluded.push({key, reason: Number.isFinite(generatedMs) ? 'after-asOf-generated' : 'missing-or-invalid-generatedAt'});
+        continue;
+      }
+      const capturedMs = parseStrictUtcMs(entry.capturedAt);
+      if (!Number.isFinite(capturedMs) || capturedMs > cutoffMs) {
+        futureExcludedCount += 1;
+        excluded.push({key, reason: Number.isFinite(capturedMs) ? 'after-asOf-captured' : 'missing-or-invalid-capturedAt'});
+        continue;
+      }
       const observedMs = parseStrictUtcMs(entry.observedAt);
       if (!Number.isFinite(observedMs) || observedMs > cutoffMs) {
         futureExcludedCount += 1;

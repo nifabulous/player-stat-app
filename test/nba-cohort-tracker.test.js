@@ -16,6 +16,8 @@ function makeEntry(day, idx, overrides = {}) {
     modelProbability: 0.65,
     marketProbability: 0.50,
     scheduledAt: `2026-11-${String(day).padStart(2, '0')}T23:00:00.000Z`,
+    capturedAt: `2026-11-${String(day).padStart(2, '0')}T20:00:00.000Z`,
+    generatedAt: `2026-11-${String(day).padStart(2, '0')}T21:00:00.000Z`,
     product: 'standalone',
     result: idx % 3 === 0 ? 'loss' : 'win',
     ...overrides,
@@ -97,16 +99,18 @@ test('blocks promotion when 30 graded days contain only one calibration/common-p
   assert.ok(s.blockingReasons.includes('insufficient-common-priced-sample'));
 });
 
-test('excludes missing, invalid, or post-asOf scheduled and observed outcomes from cohort metrics', () => {
+test('excludes missing, invalid, or post-asOf scheduled, prediction, quote, and observed outcomes from cohort metrics', () => {
   const report = evaluateValidationCohort([
     makeEntry(1, 1, {observedAt: '2026-11-02T03:00:00.000Z'}),
     makeEntry(2, 2, {observedAt: '2026-11-15T03:00:00.000Z'}), // observed after asOf
     makeEntry(3, 4), // missing observedAt fails closed when asOf is supplied
+    makeEntry(3, 5, {generatedAt: '2026-11-06T00:00:00.000Z', observedAt: '2026-11-04T03:00:00.000Z'}), // generated after asOf
+    makeEntry(3, 6, {capturedAt: '2026-11-06T00:00:00.000Z', observedAt: '2026-11-04T03:00:00.000Z'}), // captured after asOf
     makeEntry(10, 3, {observedAt: '2026-11-11T03:00:00.000Z'}), // scheduled after asOf
   ], {asOf: '2026-11-05T00:00:00.000Z', targetGameDays: 30});
 
   assert.equal(report.validCount, 1);
-  assert.equal(report.futureExcludedCount, 3);
+  assert.equal(report.futureExcludedCount, 5);
 });
 
 test('buildNbaRecoveryReport propagates ledger quarantines and asOf into cohort', () => {
