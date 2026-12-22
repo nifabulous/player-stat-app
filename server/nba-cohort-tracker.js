@@ -182,13 +182,11 @@ function evaluateValidationCohort(entries = [], {
         excluded.push({key, reason: 'after-asOf-scheduled'});
         continue;
       }
-      if (entry.observedAt !== undefined && entry.observedAt !== null) {
-        const observedMs = parseStrictUtcMs(entry.observedAt);
-        if (!Number.isFinite(observedMs) || observedMs > cutoffMs) {
-          futureExcludedCount += 1;
-          excluded.push({key, reason: 'after-asOf-observed'});
-          continue;
-        }
+      const observedMs = parseStrictUtcMs(entry.observedAt);
+      if (!Number.isFinite(observedMs) || observedMs > cutoffMs) {
+        futureExcludedCount += 1;
+        excluded.push({key, reason: Number.isFinite(observedMs) ? 'after-asOf-observed' : 'missing-or-invalid-observedAt'});
+        continue;
       }
     }
     const odds = finite(entry.odds);

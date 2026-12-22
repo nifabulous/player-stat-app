@@ -97,15 +97,16 @@ test('blocks promotion when 30 graded days contain only one calibration/common-p
   assert.ok(s.blockingReasons.includes('insufficient-common-priced-sample'));
 });
 
-test('excludes post-asOf scheduled and observed outcomes from cohort metrics', () => {
+test('excludes missing, invalid, or post-asOf scheduled and observed outcomes from cohort metrics', () => {
   const report = evaluateValidationCohort([
     makeEntry(1, 1, {observedAt: '2026-11-02T03:00:00.000Z'}),
     makeEntry(2, 2, {observedAt: '2026-11-15T03:00:00.000Z'}), // observed after asOf
-    makeEntry(10, 3), // scheduled after asOf
+    makeEntry(3, 4), // missing observedAt fails closed when asOf is supplied
+    makeEntry(10, 3, {observedAt: '2026-11-11T03:00:00.000Z'}), // scheduled after asOf
   ], {asOf: '2026-11-05T00:00:00.000Z', targetGameDays: 30});
 
   assert.equal(report.validCount, 1);
-  assert.equal(report.futureExcludedCount, 2);
+  assert.equal(report.futureExcludedCount, 3);
 });
 
 test('buildNbaRecoveryReport propagates ledger quarantines and asOf into cohort', () => {
@@ -126,9 +127,9 @@ test('buildNbaRecoveryReport propagates ledger quarantines and asOf into cohort'
     zeroMinuteFn: () => ({count: 0, misses: []}),
     loadPerformanceFn: () => ({
       entries: [
-        makeEntry(1, 1, {id: 'q-1', selectionId: 'q-1'}),
-        makeEntry(2, 2),
-        makeEntry(10, 3), // scheduled after asOf
+        makeEntry(1, 1, {id: 'q-1', selectionId: 'q-1', observedAt: '2026-11-02T03:00:00.000Z'}),
+        makeEntry(2, 2, {observedAt: '2026-11-03T03:00:00.000Z'}),
+        makeEntry(10, 3, {observedAt: '2026-11-11T03:00:00.000Z'}), // scheduled after asOf
       ],
     }),
   });
