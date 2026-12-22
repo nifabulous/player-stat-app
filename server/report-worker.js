@@ -8,7 +8,7 @@ const {createHandler} = require('./index');
 const {clearReadCache} = require('./read-cache');
 
 const db = new DatabaseSync(workerData.file, {readOnly: true});
-db.exec('PRAGMA busy_timeout = 5000; PRAGMA cache_size = -64000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON;');
+db.exec('PRAGMA busy_timeout = 5000; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON;');
 const handle = createHandler({db});
 
 parentPort.on('message', async ({id, url, reread}) => {
