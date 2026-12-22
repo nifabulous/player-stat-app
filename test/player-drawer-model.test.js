@@ -39,6 +39,8 @@ test('each game is joined to the latest forecast made before tip-off', () => {
   assert.equal(Drawer.joinForecasts(rows, [...history, lateWrite])[0].forecast, 3.5, 'written after tip-off, even with an earlier cutoff');
   const noTime = {...forecast('g21', null, 7), cutoffAt: '2026-12-19T00:00:00.000Z'};
   assert.equal(Drawer.joinForecasts(rows, [noTime])[0].forecast, null, 'no generation time means it cannot be shown to be pregame');
+  const noCutoff = {...forecast('g21', '2026-12-19T00:00:00.000Z', 7), cutoffAt: undefined};
+  assert.equal(Drawer.joinForecasts(rows, [noCutoff])[0].forecast, null, 'an unknown data cutoff cannot be shown to be pregame');
   assert.equal(Drawer.joinForecasts(rows, []).at(0).forecast, null);
 });
 

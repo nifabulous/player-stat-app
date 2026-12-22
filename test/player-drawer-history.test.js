@@ -125,3 +125,21 @@ test('a projection written at or after tip-off is never shown for that game', ()
   assert.equal(context.upcoming({result: {projections: [row]}}, 'p'), null, 'no timing means it cannot be shown to be pregame');
   assert.equal(context.upcoming(report({}), 'other'), null);
 });
+
+test('a report without a usable status is never described as available', () => {
+  const start = source.indexOf('function drawerAvailabilityBlock');
+  const end = source.indexOf('function drawerFormBlock');
+  const badge = status => (status === 'out' ? {label: 'Out', tone: 'bad'} : null);
+  const context = {PSLSpecialistModel: {availabilityBadge: badge, timeWat: () => '02:00', ageText: () => '1h ago'}, esc: value => String(value), drawerBlock: (title, body) => body, drawerGuard: (names, render) => render(), drawerStatus: () => context.current};
+  vm.runInNewContext(`${source.slice(start, end)}; this.block = drawerAvailabilityBlock;`, context);
+  const report = {shortComment: 'Ankle', source: 'espn'};
+  context.current = {status: null, report};
+  assert.match(context.block(), /Status n\/a/);
+  assert.doesNotMatch(context.block(), /Available/);
+  context.current = {status: 'available', report};
+  assert.match(context.block(), /Available/);
+  context.current = {status: 'out', report};
+  assert.match(context.block(), /Out/);
+  context.current = {status: null, report: null};
+  assert.match(context.block(), /No injury report on file/);
+});

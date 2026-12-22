@@ -175,7 +175,8 @@ function drawerAvailabilityBlock(){
     const badge = M.availabilityBadge(status);
     if (!report && !badge) return '<p class="note">No injury report on file.</p>';
     const meta = report?.source ? `Source ${esc(report.source)}${report.observedAt ? `, checked ${esc(M.timeWat(report.observedAt))} WAT, ${esc(M.ageText(report.observedAt, Date.now()))}` : ''}` : '';
-    return `<p>${badge ? esc(badge.label) : 'Available'}${report?.shortComment ? `. ${esc(report.shortComment)}` : ''}</p>${meta ? `<p class="note">${meta}</p>` : ''}`;
+    const label = badge ? esc(badge.label) : status === 'available' ? 'Available' : 'Status n/a';
+    return `<p>${label}${report?.shortComment ? `. ${esc(report.shortComment)}` : ''}</p>${meta ? `<p class="note">${meta}</p>` : ''}`;
   }));
 }
 

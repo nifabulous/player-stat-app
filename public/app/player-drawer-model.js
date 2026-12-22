@@ -53,7 +53,7 @@
     for (const item of Array.isArray(history) ? history : []) {
       const start = time(item.scheduledAt);
       const made = time(item.generatedAt);
-      const cutoff = time(item.cutoffAt || item.generatedAt);
+      const cutoff = time(item.cutoffAt);
       if (!Number.isFinite(start) || !(made < start) || !(cutoff < start)) continue;
       const current = best.get(item.gameId);
       if (!current || made > current.made) best.set(item.gameId, {made, value: num(item.forecast?.threes?.estimate)});
