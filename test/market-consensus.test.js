@@ -78,3 +78,28 @@ test('enforces asOf cutoff and rejects missing or malformed capture timestamps',
   assert.throws(() => computeMarketConsensus({asOf: 'invalid', quotes: []}), /valid ISO timestamp/);
   assert.throws(() => computeMarketConsensus({asOf: '2026-02-30T19:00:00.000Z', quotes: []}), /valid ISO timestamp/);
 });
+
+test('handles integer pushable lines with shared push-aware EV', () => {
+  const quotes = [
+    {provider: 'fanduel', overOdds: 1.9, underOdds: 1.9, capturedAt: '2026-12-21T19:00:00.000Z'},
+  ];
+  const noPush = computeMarketConsensus({
+    side: 'over',
+    line: 20,
+    targetOdds: 2.0,
+    quotes,
+  });
+  assert.equal(noPush.pushAware, false);
+  assert.equal(noPush.consensusEv, null, 'integer line without pushProbability must not report conditional EV as wager EV');
+
+  const withPush = computeMarketConsensus({
+    side: 'over',
+    line: 20,
+    pushProbability: 0.2,
+    targetOdds: 2.2,
+    quotes,
+  });
+  assert.equal(withPush.pushAware, true);
+  // Conditional p=0.5, push=0.2 -> win=0.4, loss=0.4 -> EV = 0.4 * 1.2 - 0.4 = +0.08
+  assert.equal(withPush.consensusEv, 0.08);
+});

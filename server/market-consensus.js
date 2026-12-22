@@ -6,6 +6,8 @@
 // cross-book disagreement, and compares both the target price and our model
 // probability against that independent consensus.
 
+const {calculatePushAwareEv} = require('./prediction-robustness');
+
 const DEFAULT_MIN_REFERENCE_BOOKS = 3;
 
 function finite(value) {
@@ -80,6 +82,8 @@ function normalizeProvider(name) {
 function computeMarketConsensus({
   quotes = [],
   side = 'over',
+  line = null,
+  pushProbability = null,
   targetProvider = null,
   targetOdds = null,
   modelProbability = null,
@@ -88,6 +92,13 @@ function computeMarketConsensus({
 } = {}) {
   const normalizedSide = side === 'under' ? 'under' : 'over';
   const exclude = normalizeProvider(targetProvider);
+  const numericLine = finite(line);
+  const isIntegerLine = numericLine !== null && Number.isInteger(numericLine);
+  const rawPush = finite(pushProbability);
+  if (rawPush !== null && (rawPush < 0 || rawPush >= 1)) {
+    throw new Error('pushProbability must be between 0 (inclusive) and 1 (exclusive)');
+  }
+  const effectivePush = rawPush !== null ? rawPush : (isIntegerLine ? null : 0);
   let cutoffMs = null;
   if (asOf !== null && asOf !== undefined) {
     cutoffMs = parseStrictIsoUtcMs(asOf);
@@ -134,8 +145,8 @@ function computeMarketConsensus({
 
   const targetPrice = finite(targetOdds);
   const breakEvenProbability = targetPrice > 1 ? round(1 / targetPrice, 4) : null;
-  const consensusEv = targetPrice > 1 && rawConsensus !== null
-    ? round(rawConsensus * targetPrice - 1, 4)
+  const consensusEv = targetPrice > 1 && rawConsensus !== null && effectivePush !== null
+    ? round(calculatePushAwareEv({conditionalWinProb: rawConsensus, pushProb: effectivePush, odds: targetPrice}), 4)
     : null;
   const modelProb = finite(modelProbability);
   const modelVsConsensus = modelProb !== null && rawConsensus !== null
@@ -145,6 +156,9 @@ function computeMarketConsensus({
   return {
     shadowOnly: true,
     side: normalizedSide,
+    line: numericLine,
+    pushProbability: effectivePush,
+    pushAware: effectivePush !== null,
     excludedProvider: exclude || null,
     referenceCount: references.length,
     minReferenceBooks,
