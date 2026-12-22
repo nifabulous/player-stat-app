@@ -1,0 +1,184 @@
+'use strict';
+
+// Triggers basketball prediction refreshes independently whenever SportyBet
+// writes eligible pregame prices into market_lines, so a failed or disabled
+// Stake capture never blocks valid SportyBet games from getting predictions.
+
+const {runPredictionCycle} = require('./run-predictions');
+
+const PREDICTION_WINDOWS = new Set(['t24', 't1', 't15']);
+
+function flattenCaptures(sportyBetResult) {
+  if (!sportyBetResult || typeof sportyBetResult !== 'object') return [];
+  const out = [];
+  for (const item of Array.isArray(sportyBetResult.captures) ? sportyBetResult.captures : []) {
+    if (!item || typeof item !== 'object') continue;
+    // runSportyBetBasketballCaptureCycle nests per-window capture results.
+    if (Array.isArray(item.captures)) {
+      const parentWindow = item.captureWindow || null;
+      const parentNow = item.now || sportyBetResult.now || null;
+      for (const child of item.captures) {
+        if (!child || typeof child !== 'object') continue;
+        out.push({
+          ...child,
+          captureWindow: child.captureWindow || parentWindow,
+          snapshotAt: child.snapshotAt || parentNow,
+        });
+      }
+    } else {
+      out.push({
+        ...item,
+        captureWindow: item.captureWindow || sportyBetResult.captureWindow || null,
+        snapshotAt: item.snapshotAt || sportyBetResult.now || null,
+      });
+    }
+  }
+  return out;
+}
+
+function collectEligibleSportyBetRefreshTargets(db, sportyBetResult, {now}) {
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) throw new Error('now must be a valid ISO timestamp');
+
+  const raw = flattenCaptures(sportyBetResult);
+  const byWindow = new Map();
+  const skipped = [];
+  const seen = new Set();
+
+  const gameStmt = db.prepare(`SELECT id, league, scheduled_at AS scheduledAt, status
+    FROM games WHERE id = ? AND sport = 'basketball'`);
+
+  for (const entry of raw) {
+    const gameId = entry.gameId ? String(entry.gameId) : null;
+    if (!gameId) continue;
+    const captureWindow = entry.captureWindow ? String(entry.captureWindow) : null;
+    const snapshotAt = entry.snapshotAt || now;
+    const dedupeKey = `${captureWindow || 'bootstrap'}|${gameId}|${snapshotAt}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    if (!(Number(entry.rows) > 0)) {
+      skipped.push({gameId, captureWindow, reason: 'no-rows-written'});
+      continue;
+    }
+    if (captureWindow === 'closing') {
+      skipped.push({gameId, captureWindow, reason: 'capture-only-window'});
+      continue;
+    }
+    if (captureWindow && !PREDICTION_WINDOWS.has(captureWindow)) {
+      skipped.push({gameId, captureWindow, reason: 'unsupported-window'});
+      continue;
+    }
+    const game = gameStmt.get(gameId);
+    if (!game || game.status !== 'scheduled') {
+      skipped.push({gameId, captureWindow, reason: 'game-not-scheduled'});
+      continue;
+    }
+    const tipMs = Date.parse(game.scheduledAt);
+    if (!Number.isFinite(tipMs) || tipMs <= nowMs) {
+      skipped.push({gameId, captureWindow, reason: 'game-started-or-missing'});
+      continue;
+    }
+    if (String(game.league || '').toUpperCase() !== 'NBA') {
+      skipped.push({gameId, captureWindow, reason: 'league-not-nba'});
+      continue;
+    }
+    const groupKey = `${captureWindow || 'bootstrap'}|${snapshotAt}`;
+    if (!byWindow.has(groupKey)) {
+      byWindow.set(groupKey, {captureWindow: captureWindow || 'bootstrap', snapshotAt, gameIds: []});
+    }
+    byWindow.get(groupKey).gameIds.push(gameId);
+  }
+
+  return {
+    groups: [...byWindow.values()].map(group => ({
+      ...group,
+      gameIds: [...new Set(group.gameIds)].sort(),
+    })),
+    skipped,
+  };
+}
+
+function alreadyRefreshedInDb(db, season, cycleKey) {
+  try {
+    const row = db.prepare(`SELECT 1 AS found FROM prediction_runs
+      WHERE sport = 'basketball' AND season = ? AND json_extract(config_json, '$.cycleKey') = ?
+      LIMIT 1`).get(season, cycleKey);
+    return Boolean(row);
+  } catch {
+    return false;
+  }
+}
+
+function runSportyBetPredictionRefresh({
+  db,
+  season = '2026/27',
+  sportyBetResult,
+  now = new Date().toISOString(),
+  refreshNow = null,
+  refreshPredictions = runPredictionCycle,
+  completedKeys = new Set(),
+} = {}) {
+  if (!db) return {status: 'skipped', reason: 'db-missing', refreshed: [], skipped: []};
+  if (!sportyBetResult || !['succeeded', 'completed-with-warnings'].includes(sportyBetResult.status)) {
+    return {status: 'skipped', reason: sportyBetResult?.status || 'no-sportybet-result', refreshed: [], skipped: []};
+  }
+
+  const {groups, skipped} = collectEligibleSportyBetRefreshTargets(db, sportyBetResult, {now});
+  if (!groups.length) {
+    return {status: 'no-eligible-games', refreshed: [], skipped};
+  }
+
+  const refreshed = [];
+  const failures = [];
+  for (const group of groups) {
+    const cycleKey = `sportybet-refresh:${season}:${group.captureWindow}:${group.snapshotAt}:${group.gameIds.join(',')}`;
+    if (completedKeys.has(cycleKey) || alreadyRefreshedInDb(db, season, cycleKey)) {
+      for (const gameId of group.gameIds) {
+        skipped.push({gameId, captureWindow: group.captureWindow, reason: 'already-refreshed-for-snapshot'});
+      }
+      continue;
+    }
+    const effectiveNow = refreshNow || now;
+    try {
+      const cycleResult = refreshPredictions(db, {
+        sport: 'basketball',
+        season,
+        now: effectiveNow,
+        affectedGameIds: group.gameIds,
+        cycleKey,
+      });
+      const cycleStatus = cycleResult?.status || null;
+      if (cycleStatus !== 'succeeded') {
+        failures.push({
+          captureWindow: group.captureWindow,
+          gameIds: group.gameIds,
+          status: cycleStatus || 'unknown',
+          error: cycleResult?.error || `prediction refresh returned ${cycleStatus || 'unknown'}`,
+        });
+        continue;
+      }
+      completedKeys.add(cycleKey);
+      refreshed.push({
+        captureWindow: group.captureWindow,
+        snapshotAt: group.snapshotAt,
+        gameIds: group.gameIds,
+        cycleKey,
+        status: cycleStatus,
+      });
+    } catch (error) {
+      failures.push({captureWindow: group.captureWindow, gameIds: group.gameIds, error: error.message});
+    }
+  }
+
+  const status = failures.length ? 'completed-with-warnings'
+    : refreshed.length ? 'succeeded'
+      : 'skipped';
+  return {status, refreshed, skipped, ...(failures.length ? {failures} : {})};
+}
+
+module.exports = {
+  collectEligibleSportyBetRefreshTargets,
+  flattenCaptures,
+  runSportyBetPredictionRefresh,
+};
