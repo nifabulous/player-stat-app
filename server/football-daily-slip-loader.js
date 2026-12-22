@@ -29,8 +29,13 @@ function buildDailyFootballSlipFromDb(db, {
   const maxKickoffMs = cutoffMs + Math.max(1, Math.min(168, Number(horizonHours) || 48)) * 3600_000;
   const normalizedBook = String(bookmaker || 'sportybet').trim().toLowerCase();
 
-  // Select newest quote per (match_id, market, line, selection) captured/imported <= asOf
-  // and newest pre-cutoff football_predictions row per match.
+  const effectiveAsOfIso = new Date(cutoffMs).toISOString();
+  const maxKickoffIso = new Date(maxKickoffMs).toISOString();
+  const allowedMarkets = [...ALLOWED_TEAM_MARKETS];
+  const marketMarks = allowedMarkets.map(() => '?').join(',');
+
+  // Push market, kickoff horizon, and UTC cutoff bounds into SQL, while keeping
+  // strict JS parseStrictUtcMs checks below as defense-in-depth.
   const quoteRows = db.prepare(`SELECT q.match_id AS matchId,
       q.bookmaker,
       q.market,
@@ -50,9 +55,20 @@ function buildDailyFootballSlipFromDb(db, {
     LEFT JOIN football_teams at ON at.id = m.away_team_id
     WHERE lower(q.bookmaker) = ?
       AND COALESCE(lower(q.entity_type), 'match') != 'player'
+      AND lower(q.market) IN (${marketMarks})
       AND m.status != 'finished'
-      AND m.kickoff_time IS NOT NULL
-    ORDER BY q.captured_at DESC, q.imported_at DESC`).all(normalizedBook);
+      AND m.kickoff_time > ?
+      AND m.kickoff_time <= ?
+      AND q.captured_at <= ?
+      AND q.imported_at <= ?
+    ORDER BY q.captured_at DESC, q.imported_at DESC`).all(
+    normalizedBook,
+    ...allowedMarkets,
+    effectiveAsOfIso,
+    maxKickoffIso,
+    effectiveAsOfIso,
+    effectiveAsOfIso,
+  );
 
   const matchIds = new Set();
   const latestQuotes = new Map();
