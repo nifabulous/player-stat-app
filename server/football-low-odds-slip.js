@@ -270,7 +270,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       continue;
     }
     const capMs = parseStrictUtcMs(raw.capturedAt);
-    const impMs = raw.importedAt ? parseStrictUtcMs(raw.importedAt) : capMs;
+    const impMs = parseStrictUtcMs(raw.importedAt);
     const tipMs = parseStrictUtcMs(raw.kickoffTime);
     const forecastMs = parseStrictUtcMs(raw.forecastGeneratedAt);
     const forecastCutoffMs = raw.forecastCutoffAt ? parseStrictUtcMs(raw.forecastCutoffAt) : null;
