@@ -1,7 +1,7 @@
 /* Performance overview (NBA). Fetches GET /api/performance/report for the chosen filters and renders it into
    #performanceContent. Wording, formats and charts live in performance-charts.js.
    Plan: docs/superpowers/plans/2026-12-22-ui-06-performance.md */
-const PERF = {status: 'idle', data: null, error: null, query: null, token: 0, loadedAt: 0, open: new Set(), toList: false, drawnWidth: 0};
+const PERF = {status: 'idle', data: null, error: null, query: null, token: 0, loadedAt: 0, open: new Set(), toList: false, drawnWidth: 0, dataQuery: null, heldFocus: null};
 const PERF_FRESH_MS = 5 * 60 * 1000;
 const PERF_KEYS = ['from', 'to', 'market', 'side', 'provider', 'model', 'price', 'day', 'band'];
 const PERF_RESULTS = {win: 'Won', loss: 'Lost', push: 'Push', void: 'Void', pending: 'Pending', missing: 'No stat line'};
@@ -28,7 +28,7 @@ async function loadPerformanceView({force = false} = {}){
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `request failed (${response.status})`);
     if (token !== PERF.token) return; // A newer filter change has taken over.
-    Object.assign(PERF, {status: 'ready', data: body, loadedAt: Date.now()});
+    Object.assign(PERF, {status: 'ready', data: body, dataQuery: query, loadedAt: Date.now()});
   } catch (error) {
     if (token !== PERF.token) return;
     Object.assign(PERF, {status: 'error', data: null, error: error.message});
@@ -201,7 +201,8 @@ function perfRestoreFocus(host, key){
 function renderPerformance(){
   const host = document.getElementById('performanceContent');
   if (!host || state.view !== 'performance') return;
-  const focused = perfFocusKey(host);
+  // A control inside an outdated report cannot hold focus, so it is kept until the matching report arrives.
+  const focused = perfFocusKey(host) ?? (document.activeElement === document.body ? PERF.heldFocus : null);
   host.querySelectorAll('details[data-perf-open]').forEach(node => { if (node.open) PERF.open.add(node.dataset.perfOpen); else PERF.open.delete(node.dataset.perfOpen); });
   const data = PERF.data;
   const width = Math.max(260, (host.clientWidth || 720) - 42);
@@ -213,9 +214,14 @@ function renderPerformance(){
     return;
   }
   host.setAttribute('aria-busy', String(PERF.status === 'loading'));
-  host.innerHTML = perfFilterBar(data) + perfCoverage(data) + perfTiles(data.summary) + perfProfit(data, width)
+  // Results for earlier filters stay on screen while the new ones load, marked as old and not usable.
+  const stale = PERF.dataQuery !== PERF.query;
+  host.innerHTML = perfFilterBar(data)
+    + (stale ? '<p class="perf-updating" role="status">Loading these filters. The figures below are for the previous choice.</p>' : '')
+    + `<div class="perf-report"${stale ? ' inert' : ''}>` + perfCoverage(data) + perfTiles(data.summary) + perfProfit(data, width)
     + perfCalibration(data, width) + perfMarkets(data) + perfProjection(data) + perfClosing(data) + perfCheck(data)
-    + perfSelections(data) + perfSpecialists();
+    + perfSelections(data) + '</div>' + perfSpecialists();
+  PERF.heldFocus = stale ? focused : null;
   perfRestoreFocus(host, focused);
   if (PERF.toList && PERF.status === 'ready') {
     PERF.toList = false;

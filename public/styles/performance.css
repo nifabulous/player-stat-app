@@ -1,6 +1,7 @@
 /* Performance overview. Colours come from theme.css, plus the two series hues validated for both surfaces. */
 #view-performance{--perf-model:#2F7FC1;--perf-book:#D97757}
-#performanceContent[aria-busy="true"]>:not(.perf-filters){opacity:.6}
+.perf-report[inert]{opacity:.5}
+.perf-updating{margin:16px 0 0;font-weight:600}
 .perf-filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;align-items:end}
 .perf-field{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--text-2);font-size:13px;font-weight:600}
 .perf-field .field,.perf-field .select-shell,.perf-field .select-trigger{width:100%;min-width:0}

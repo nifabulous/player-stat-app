@@ -96,3 +96,26 @@ test('a slower, older response never replaces a newer filter choice', async () =
   await context.load();
   assert.equal(pending.length, 2, 'a fresh result for the same filters is reused');
 });
+
+test('results for earlier filters are marked and cannot be used while new ones load', async () => {
+  const html = [];
+  const host = {clientWidth: 800, contains: () => false, querySelectorAll: () => [], querySelector: () => null,
+    setAttribute: () => {}, set innerHTML(value){ html.push(value); }};
+  const context = {state: {sport: 'basketball', view: 'performance', perfFilters: {}}, URLSearchParams, Date,
+    seasonFor: () => '2026/27', document: {getElementById: id => (id === 'performanceContent' ? host : null), addEventListener: () => {}},
+    window: {addEventListener: () => {}},
+    fetch: async () => ({ok: true, json: async () => ({})})};
+  vm.runInNewContext(`${source}
+    perfFilterBar = () => '<form></form>';
+    perfCoverage = perfTiles = perfProfit = perfCalibration = perfMarkets = perfProjection = perfClosing = perfCheck = perfSelections = () => '<b>figures</b>';
+    perfSpecialists = () => '';
+    this.load = loadPerformanceView;`, context);
+  await context.load();
+  assert.doesNotMatch(html.at(-1), /inert/);
+  context.state.perfFilters = {market: 'points'};
+  const second = context.load();
+  assert.match(html.at(-1), /class="perf-report" inert>/);
+  assert.match(html.at(-1), /previous choice/);
+  await second;
+  assert.doesNotMatch(html.at(-1), /inert|previous choice/);
+});
