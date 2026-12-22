@@ -7,14 +7,15 @@ const {normalizeTeamName, teamNamesMatch} = require('../server/basketball/team-m
 const {buildBasketballIdentityReport} = require('../server/basketball/identity-reconcile');
 
 test('normalizes NBA city aliases so LA Clippers matches Los Angeles Clippers', () => {
-  assert.equal(normalizeTeamName('LA Clippers'), normalizeTeamName('Los Angeles Clippers'));
-  assert.equal(teamNamesMatch('LA Clippers', 'Los Angeles Clippers'), true);
-  assert.equal(teamNamesMatch('NY Knicks', 'New York Knicks'), true);
-  assert.equal(teamNamesMatch('NO Pelicans', 'New Orleans Pelicans'), true);
-  assert.equal(teamNamesMatch('GS Warriors', 'Golden State Warriors'), true);
-  assert.equal(teamNamesMatch('SA Spurs', 'San Antonio Spurs'), true);
-  assert.equal(teamNamesMatch('OKC Thunder', 'Oklahoma City Thunder'), true);
-  assert.equal(normalizeTeamName('La Laguna Tenerife'), 'la laguna tenerife', 'Spanish article La must not become los angeles');
+  assert.equal(normalizeTeamName('LA Clippers', {league: 'NBA'}), normalizeTeamName('Los Angeles Clippers', {league: 'NBA'}));
+  assert.equal(teamNamesMatch('LA Clippers', 'Los Angeles Clippers', {league: 'NBA'}), true);
+  assert.equal(teamNamesMatch('NY Knicks', 'New York Knicks', {league: 'NBA'}), true);
+  assert.equal(teamNamesMatch('NO Pelicans', 'New Orleans Pelicans', {league: 'NBA'}), true);
+  assert.equal(teamNamesMatch('GS Warriors', 'Golden State Warriors', {league: 'NBA'}), true);
+  assert.equal(teamNamesMatch('SA Spurs', 'San Antonio Spurs', {league: 'NBA'}), true);
+  assert.equal(teamNamesMatch('OKC Thunder', 'Oklahoma City Thunder', {league: 'NBA'}), true);
+  assert.equal(normalizeTeamName('LAC', {league: 'EuroLeague'}), 'lac', 'NBA aliases must not apply outside NBA');
+  assert.equal(normalizeTeamName('La Laguna Tenerife', {league: 'EuroLeague'}), 'la laguna tenerife');
 });
 
 test('identity report flags duplicate teams, duplicate games, quarantined conflicts, and duplicate players', () => {
@@ -47,7 +48,7 @@ test('identity report flags duplicate teams, duplicate games, quarantined confli
   db.close();
 });
 
-test('groups overlapping 6-hour fixture windows into one cluster via union-find', () => {
+test('reports overlapping 6-hour fixture pairs without transitively merging a 10-hour span', () => {
   const db = openDb(':memory:');
   db.exec(`
     INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
@@ -59,9 +60,9 @@ test('groups overlapping 6-hour fixture windows into one cluster via union-find'
       ('g-10', 'basketball', 'NBA', '2026/27', '2026-12-22T10:00:00.000Z', 'scheduled', 't-h', 't-a', 'c', '2026-12-21T20:00:00.000Z');
   `);
   const report = buildBasketballIdentityReport(db, {league: 'NBA', season: '2026/27'});
-  assert.equal(report.summary.duplicateGameGroups, 1);
-  assert.equal(report.duplicateGames[0].count, 3);
-  assert.equal(report.summary.quarantinedGameGroups, 1);
-  assert.equal(report.quarantinedGames[0].reason, 'multiple-candidates');
+  assert.equal(report.summary.duplicateGameGroups, 2, 'should report (00:00, 05:00) and (05:00, 10:00) separately');
+  assert.equal(report.summary.quarantinedGameGroups, 2);
+  assert.equal(report.quarantinedGames[0].reason, 'overlapping-candidates');
+  assert.ok(report.duplicateGames.every(g => g.count === 2));
   db.close();
 });

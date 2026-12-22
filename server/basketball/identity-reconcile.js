@@ -26,7 +26,7 @@ function findDuplicateTeams(db, {league = 'NBA'} = {}) {
     ORDER BY name ASC, id ASC`).all(league);
   const byKey = new Map();
   for (const row of rows) {
-    const key = normalizeTeamName(row.name);
+    const key = normalizeTeamName(row.name, {league});
     if (!key) continue;
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(row);
@@ -52,22 +52,11 @@ function findDuplicateGames(db, {league = 'NBA', season = '2026/27'} = {}) {
     WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ?
     ORDER BY g.scheduled_at ASC, g.id ASC`).all(league, season);
 
-  // Connected components via union-find so overlapping 6-hour windows
-  // (e.g. 00:00, 05:00, 10:00) all land in the same cluster.
-  const parent = rows.map((_, idx) => idx);
-  const find = x => {
-    while (parent[x] !== x) {
-      parent[x] = parent[parent[x]];
-      x = parent[x];
-    }
-    return x;
-  };
-  const union = (a, b) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[rb] = ra;
-  };
-
+  // Evaluate direct matching pairs strictly within the 6-hour window so
+  // overlapping pairs (e.g. 00:00-05:00 and 05:00-10:00) are both reported
+  // without transitively merging 00:00 and 10:00 into one 10-hour cluster.
+  const pairs = [];
+  const pairCountByGame = new Map();
   for (let i = 0; i < rows.length; i += 1) {
     const base = rows[i];
     const baseMs = Date.parse(base.scheduledAt);
@@ -77,36 +66,32 @@ function findDuplicateGames(db, {league = 'NBA', season = '2026/27'} = {}) {
       const otherMs = Date.parse(other.scheduledAt);
       if (!Number.isFinite(otherMs)) continue;
       if (otherMs - baseMs > SIX_HOURS_MS) break;
-      if (teamNamesMatch(base.homeName, other.homeName) && teamNamesMatch(base.awayName, other.awayName)) {
-        union(i, j);
+      if (teamNamesMatch(base.homeName, other.homeName, {league})
+        && teamNamesMatch(base.awayName, other.awayName, {league})) {
+        pairs.push([base, other]);
+        pairCountByGame.set(base.id, (pairCountByGame.get(base.id) || 0) + 1);
+        pairCountByGame.set(other.id, (pairCountByGame.get(other.id) || 0) + 1);
       }
     }
-  }
-
-  const clusters = new Map();
-  for (let i = 0; i < rows.length; i += 1) {
-    const root = find(i);
-    if (!clusters.has(root)) clusters.set(root, []);
-    clusters.get(root).push(rows[i]);
   }
 
   const duplicateGroups = [];
   const quarantined = [];
 
-  for (const cluster of clusters.values()) {
-    if (cluster.length <= 1) continue;
+  for (const cluster of pairs) {
     const base = cluster[0];
     const statuses = new Set(cluster.map(item => item.status));
     const scored = cluster.filter(item => item.homeScore !== null && item.awayScore !== null);
     const scoreKeys = new Set(scored.map(item => `${item.homeScore}-${item.awayScore}`));
-    const hasConflict = statuses.size > 1 || scoreKeys.size > 1 || cluster.length > 2;
+    const overlapping = cluster.some(item => (pairCountByGame.get(item.id) || 0) > 1);
+    const hasConflict = statuses.size > 1 || scoreKeys.size > 1 || overlapping;
     const entry = {
       matchup: `${base.homeName} vs ${base.awayName}`,
       scheduledAt: base.scheduledAt,
       count: cluster.length,
       hasConflict,
       reason: hasConflict
-        ? (scoreKeys.size > 1 ? 'conflicting-scores' : statuses.size > 1 ? 'conflicting-statuses' : 'multiple-candidates')
+        ? (scoreKeys.size > 1 ? 'conflicting-scores' : statuses.size > 1 ? 'conflicting-statuses' : 'overlapping-candidates')
         : 'identical-fixture-duplicate',
       games: cluster,
     };
