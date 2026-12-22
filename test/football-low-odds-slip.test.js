@@ -21,6 +21,7 @@ function makeLeg(idx, overrides = {}) {
     modelProbability: 0.88,
     capturedAt: '2026-12-22T20:00:00.000Z',
     importedAt: '2026-12-22T20:01:00.000Z',
+    forecastGeneratedAt: '2026-12-22T20:05:00.000Z',
     ...overrides,
   };
 }
@@ -92,4 +93,28 @@ test('estimates Poisson team-market probabilities from football forecast', () =>
   assert.ok(homeToScore.probability > 0.80);
   assert.equal(Number(dc1x.probability.toFixed(2)), 0.79);
   assert.ok(cards3p.probability > 0.75);
+});
+
+test('enforces forecast cutoff, missing line rejection, push-aware fair odds, and non-negative stakes', () => {
+  const slip = buildLowOddsFootballSlip([
+    makeLeg(1, {line: 4, selection: 'Under 4', odds: 1.30, modelProbability: 0.65, pushProbability: 0.25}),
+    makeLeg(2, {forecastGeneratedAt: '2026-12-22T22:00:00.000Z'}), // forecast after asOf
+    makeLeg(3, {line: null}), // missing required line
+  ], {
+    provider: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+  });
+
+  assert.equal(slip.legCount, 1);
+  // (1 - 0.25) / 0.65 = 1.1538 -> 1.154
+  assert.equal(slip.legs[0].fairOdds, 1.154);
+  assert.equal(slip.fairParlayOdds, null);
+  assert.equal(slip.rejectedByReason['forecast-after-asOf'], 1);
+  assert.equal(slip.rejectedByReason['missing-line'], 1);
+
+  assert.throws(() => buildLowOddsFootballSlip([], {
+    asOf: '2026-12-22T21:00:00.000Z',
+    parlayStake: -5,
+    singleStake: 1,
+  }), /non-negative/);
 });

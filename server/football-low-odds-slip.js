@@ -27,6 +27,19 @@ const ALLOWED_TEAM_MARKETS = new Set([
   'btts',
 ]);
 
+const LINE_REQUIRED_MARKETS = new Set([
+  'total_goals',
+  'home_goals_total',
+  'away_goals_total',
+  'corners_total',
+  'home_corners_total',
+  'away_corners_total',
+  'cards_total',
+  'cards_first_half',
+  'cards_second_half',
+  'handicap',
+]);
+
 const DEFAULT_MIN_ODDS = 1.08;
 const DEFAULT_MAX_ODDS = 1.35;
 const DEFAULT_MIN_TARGET_ODDS = 10;
@@ -175,6 +188,14 @@ function buildLowOddsFootballSlip(candidates = [], {
   if (!(minOdds > 1 && maxOdds >= minOdds)) throw new Error('Invalid per-leg odds band');
   if (!(minTargetOdds > 1 && maxTargetOdds >= minTargetOdds)) throw new Error('Invalid target odds band');
   if (!Number.isFinite(minEdge)) throw new Error('minEdge must be finite');
+  const pStake = parlayStake === null || parlayStake === undefined ? null : finite(parlayStake);
+  const sStake = singleStake === null || singleStake === undefined ? null : finite(singleStake);
+  if (parlayStake !== null && parlayStake !== undefined && (pStake === null || pStake < 0)) {
+    throw new Error('parlayStake must be a non-negative finite number');
+  }
+  if (singleStake !== null && singleStake !== undefined && (sStake === null || sStake < 0)) {
+    throw new Error('singleStake must be a non-negative finite number');
+  }
 
   const normalizedProvider = provider ? String(provider).trim().toLowerCase() : null;
   const rejected = {};
@@ -198,12 +219,19 @@ function buildLowOddsFootballSlip(candidates = [], {
     const capMs = parseStrictUtcMs(raw.capturedAt);
     const impMs = raw.importedAt ? parseStrictUtcMs(raw.importedAt) : capMs;
     const tipMs = parseStrictUtcMs(raw.kickoffTime);
+    const forecastMs = parseStrictUtcMs(raw.forecastGeneratedAt);
     if (!Number.isFinite(capMs) || !Number.isFinite(impMs) || !Number.isFinite(tipMs)) {
       reject('invalid-timestamp');
       continue;
     }
+    if (!Number.isFinite(forecastMs)) {
+      reject('invalid-forecast-timestamp');
+      continue;
+    }
     if (capMs > cutoffMs || impMs > cutoffMs) { reject('after-asOf'); continue; }
+    if (forecastMs > cutoffMs) { reject('forecast-after-asOf'); continue; }
     if (capMs >= tipMs || impMs >= tipMs) { reject('post-kickoff'); continue; }
+    if (forecastMs >= tipMs) { reject('forecast-post-kickoff'); continue; }
 
     const odds = finite(raw.odds);
     if (odds === null || odds < minOdds || odds > maxOdds) {
@@ -215,8 +243,17 @@ function buildLowOddsFootballSlip(candidates = [], {
       reject('missing-model-probability');
       continue;
     }
+    const selection = String(raw.selection || '').trim();
+    if (!selection) {
+      reject('missing-selection');
+      continue;
+    }
     const pushProb = finite(raw.pushProbability);
     const numLine = finite(raw.line);
+    if (LINE_REQUIRED_MARKETS.has(market) && numLine === null) {
+      reject('missing-line');
+      continue;
+    }
     const isIntegerLine = numLine !== null && Number.isInteger(numLine);
     const effectivePush = pushProb !== null ? pushProb : (isIntegerLine ? null : 0);
     if (effectivePush === null || effectivePush < 0 || effectivePush >= 1 || prob + effectivePush > 1.0001) {
@@ -225,6 +262,7 @@ function buildLowOddsFootballSlip(candidates = [], {
     }
     const nonPushMass = 1 - effectivePush;
     const conditionalWinProb = nonPushMass > 0 ? Math.min(1, prob / nonPushMass) : 0;
+    const fairOdds = prob > 0 ? nonPushMass / prob : null;
     const edge = calculatePushAwareEv({conditionalWinProb, pushProb: effectivePush, odds});
     if (!Number.isFinite(edge) || edge < minEdge) {
       reject('edge-below-minimum');
@@ -240,14 +278,15 @@ function buildLowOddsFootballSlip(candidates = [], {
       provider: book,
       market,
       line: numLine,
-      selection: String(raw.selection || '').trim(),
+      selection,
       odds: round(odds, 3),
       rawOdds: odds,
       modelProbability: round(prob, 4),
       pushProbability: round(effectivePush, 4),
-      fairOdds: round(1 / prob, 3),
+      fairOdds: round(fairOdds, 3),
       edge: round(edge, 4),
       capturedAt: new Date(capMs).toISOString(),
+      forecastGeneratedAt: new Date(forecastMs).toISOString(),
     });
   }
 
@@ -292,6 +331,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       fairOdds: leg.fairOdds,
       edge: leg.edge,
       capturedAt: leg.capturedAt,
+      forecastGeneratedAt: leg.forecastGeneratedAt,
     });
     combinedOdds *= leg.rawOdds;
     combinedWinProb *= leg.modelProbability;
@@ -302,9 +342,8 @@ function buildLowOddsFootballSlip(candidates = [], {
   }
 
   const reachedMinTarget = combinedOdds >= minTargetOdds;
-  const pStake = finite(parlayStake);
-  const sStake = finite(singleStake);
-  const stakePlan = (pStake !== null && pStake >= 0) || (sStake !== null && sStake >= 0)
+  const hasPushLeg = legs.some(leg => leg.pushProbability > 0);
+  const stakePlan = (pStake !== null || sStake !== null)
     ? {
         parlayStake: round(pStake ?? 0, 2),
         singleStakePerLeg: round(sStake ?? 0, 2),
@@ -324,7 +363,7 @@ function buildLowOddsFootballSlip(candidates = [], {
     legCount: legs.length,
     combinedOdds: legs.length ? round(combinedOdds, 2) : null,
     estimatedCombinedWinProb: legs.length ? round(combinedWinProb, 4) : null,
-    fairParlayOdds: legs.length && combinedWinProb > 0 ? round(1 / combinedWinProb, 2) : null,
+    fairParlayOdds: legs.length && !hasPushLeg && combinedWinProb > 0 ? round(1 / combinedWinProb, 2) : null,
     reachedMinTarget,
     shortfallReason: reachedMinTarget ? null : (legs.length ? 'below-min-target-no-filler-legs' : 'no-positive-edge-team-legs'),
     eligibleMatches: ranked.length,
