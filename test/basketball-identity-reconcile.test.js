@@ -1,0 +1,47 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
+const {normalizeTeamName, teamNamesMatch} = require('../server/basketball/team-matching');
+const {buildBasketballIdentityReport} = require('../server/basketball/identity-reconcile');
+
+test('normalizes NBA city aliases so LA Clippers matches Los Angeles Clippers', () => {
+  assert.equal(normalizeTeamName('LA Clippers'), normalizeTeamName('Los Angeles Clippers'));
+  assert.equal(teamNamesMatch('LA Clippers', 'Los Angeles Clippers'), true);
+  assert.equal(teamNamesMatch('NY Knicks', 'New York Knicks'), true);
+  assert.equal(teamNamesMatch('NO Pelicans', 'New Orleans Pelicans'), true);
+  assert.equal(teamNamesMatch('GS Warriors', 'Golden State Warriors'), true);
+  assert.equal(teamNamesMatch('SA Spurs', 'San Antonio Spurs'), true);
+  assert.equal(teamNamesMatch('OKC Thunder', 'Oklahoma City Thunder'), true);
+});
+
+test('identity report flags duplicate teams, duplicate games, quarantined conflicts, and duplicate players', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('t-lac-1', 'basketball', 'NBA', 'LA Clippers', 1),
+      ('t-lac-2', 'basketball', 'NBA', 'Los Angeles Clippers', 1),
+      ('t-den', 'basketball', 'NBA', 'Denver Nuggets', 1),
+      ('t-cha', 'basketball', 'NBA', 'Charlotte Hornets', 1),
+      ('t-phi', 'basketball', 'NBA', 'Philadelphia 76ers', 1);
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, selected_source, updated_at) VALUES
+      ('g-lac-espn', 'basketball', 'NBA', '2026/27', '2026-12-22T03:30:00.000Z', 'scheduled', 't-lac-2', 't-den', NULL, NULL, 'espn-schedule', '2026-12-21T20:00:00.000Z'),
+      ('g-lac-sb', 'basketball', 'NBA', '2026/27', '2026-12-22T03:30:00.000Z', 'scheduled', 't-lac-1', 't-den', NULL, NULL, 'sportybet', '2026-12-21T20:00:00.000Z'),
+      ('g-cha-1', 'basketball', 'NBA', '2026/27', '2026-12-22T00:00:00.000Z', 'final', 't-cha', 't-phi', 110, 102, 'espn-schedule', '2026-12-22T03:00:00.000Z'),
+      ('g-cha-2', 'basketball', 'NBA', '2026/27', '2026-12-22T00:00:00.000Z', 'final', 't-cha', 't-phi', 109, 102, 'sportybet', '2026-12-22T03:00:00.000Z');
+    INSERT INTO canonical_players (id, sport, display_name, preferred_name, created_at) VALUES
+      ('p-1', 'basketball', 'Jalen Williams', 'Jalen Williams', '2026-10-01T00:00:00.000Z'),
+      ('p-2', 'basketball', 'Jalen Williams', 'Jalen Williams', '2026-10-02T00:00:00.000Z');
+  `);
+
+  const report = buildBasketballIdentityReport(db, {league: 'NBA', season: '2026/27'});
+  assert.equal(report.summary.duplicateTeamGroups, 1);
+  assert.equal(report.duplicateTeams[0].normalizedName, 'los angeles clippers');
+  assert.equal(report.summary.duplicateGameGroups, 2);
+  assert.equal(report.summary.quarantinedGameGroups, 1);
+  assert.equal(report.quarantinedGames[0].reason, 'conflicting-scores');
+  assert.equal(report.summary.duplicatePlayerGroups, 1);
+  assert.equal(report.duplicatePlayers[0].normalizedName, 'jalen williams');
+  db.close();
+});

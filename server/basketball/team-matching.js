@@ -4,10 +4,24 @@ const TEAM_NOISE_TOKENS = new Set(['bc', 'bk', 'kk', 'jk', 'fc', 'sk', 'cb', 'ac
   'fuzul', 'tarfin', 'ibi', 'mozzart', 'bet', 'ldlc', 'aktor', 'meridianbet', 'kosner', 'rapyd', 'armani']);
 const GENERIC_SINGLE_TEAM_TOKENS = new Set(['real', 'hapoel', 'club', 'basket', 'team']);
 
+const CITY_ALIASES = Object.freeze([
+  [/\bla\b/g, 'los angeles'],
+  [/\bny\b/g, 'new york'],
+  [/\bno\b/g, 'new orleans'],
+  [/\bgs\b/g, 'golden state'],
+  [/\bsa\b/g, 'san antonio'],
+  [/\bokc\b/g, 'oklahoma city'],
+  [/\bphx\b/g, 'phoenix'],
+]);
+
 function normalizeTeamName(value) {
-  const tokens = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  let text = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/olympiakos/g, 'olympiacos').replace(/milano/g, 'milan')
-    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const [pattern, replacement] of CITY_ALIASES) {
+    text = text.replace(pattern, replacement);
+  }
+  const tokens = text.split(/\s+/).filter(Boolean)
     .filter(token => !TEAM_NOISE_TOKENS.has(token));
   return tokens.join(' ');
 }
