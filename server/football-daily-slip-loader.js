@@ -35,78 +35,67 @@ function buildDailyFootballSlipFromDb(db, {
   const allowedMarkets = [...ALLOWED_TEAM_MARKETS];
   const marketMarks = allowedMarkets.map(() => '?').join(',');
 
-  // First narrow upcoming matches by kickoff window, then rank their latest
-  // pre-cutoff quote per market/line/selection (keeping strict JS checks below).
-  const quoteRows = db.prepare(`WITH upcoming AS (
-      SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
-        ht.name AS homeTeam, at.name AS awayTeam
-      FROM football_matches m
-      LEFT JOIN football_teams ht ON ht.id = m.home_team_id
-      LEFT JOIN football_teams at ON at.id = m.away_team_id
-      WHERE m.status != 'finished'
-        AND m.kickoff_time > ?
-        AND m.kickoff_time <= ?
-      ORDER BY m.kickoff_time ASC, m.id ASC
-      LIMIT 500
-    ),
-    ranked AS (
-      SELECT q.match_id AS matchId,
-        q.bookmaker,
-        q.market,
-        q.line,
-        q.selection,
-        q.odds,
-        q.entity_type AS entityType,
-        q.captured_at AS capturedAt,
-        q.imported_at AS importedAt,
-        u.matchDate,
-        u.kickoffTime,
-        u.homeTeam,
-        u.awayTeam,
-        ROW_NUMBER() OVER (
-          PARTITION BY q.match_id, lower(q.market), q.line, lower(TRIM(q.selection))
-          ORDER BY q.captured_at DESC, q.imported_at DESC
-        ) AS rn
-      FROM upcoming u
-      JOIN football_market_quotes q ON q.match_id = u.id
-      WHERE lower(q.bookmaker) = ?
+  // 1. Fetch bounded upcoming matches (501 sentinel detects truncation).
+  const upcomingRows = db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+      ht.name AS homeTeam, at.name AS awayTeam
+    FROM football_matches m
+    LEFT JOIN football_teams ht ON ht.id = m.home_team_id
+    LEFT JOIN football_teams at ON at.id = m.away_team_id
+    WHERE m.status != 'finished'
+      AND m.kickoff_time > ?
+      AND m.kickoff_time <= ?
+    ORDER BY m.kickoff_time ASC, m.id ASC
+    LIMIT 501`).all(effectiveAsOfIso, maxKickoffIso);
+  const matchesTruncated = upcomingRows.length > 500;
+  const boundedMatches = matchesTruncated ? upcomingRows.slice(0, 500) : upcomingRows;
+  const matchMeta = new Map(boundedMatches.map(m => [m.id, m]));
+
+  // 2. Fetch newest quotes in bounded batches of matches (7d capture window).
+  const latestQuotes = new Map();
+  const matchIds = new Set();
+  let quotesTruncated = false;
+  const upcomingIds = [...matchMeta.keys()];
+  for (let i = 0; i < upcomingIds.length; i += 100) {
+    const batch = upcomingIds.slice(i, i + 100);
+    const idMarks = batch.map(() => '?').join(',');
+    const batchRows = db.prepare(`SELECT q.match_id AS matchId,
+        q.bookmaker, q.market, q.line, q.selection, q.odds,
+        q.entity_type AS entityType, q.captured_at AS capturedAt, q.imported_at AS importedAt
+      FROM football_market_quotes q
+      WHERE q.match_id IN (${idMarks})
+        AND lower(q.bookmaker) = ?
         AND COALESCE(lower(q.entity_type), 'match') != 'player'
         AND lower(q.market) IN (${marketMarks})
         AND q.captured_at >= ?
         AND q.captured_at <= ?
         AND q.imported_at <= ?
-    )
-    SELECT matchId, bookmaker, market, line, selection, odds, entityType,
-      capturedAt, importedAt, matchDate, kickoffTime, homeTeam, awayTeam
-    FROM ranked
-    WHERE rn = 1
-    ORDER BY kickoffTime ASC, matchId ASC
-    LIMIT 5001`).all(
-    effectiveAsOfIso,
-    maxKickoffIso,
-    normalizedBook,
-    ...allowedMarkets,
-    minCapturedIso,
-    effectiveAsOfIso,
-    effectiveAsOfIso,
-  );
-  const truncated = quoteRows.length > 5000;
-  const boundedQuoteRows = truncated ? quoteRows.slice(0, 5000) : quoteRows;
-
-  const matchIds = new Set();
-  const latestQuotes = new Map();
-  for (const row of boundedQuoteRows) {
-    if (!ALLOWED_TEAM_MARKETS.has(String(row.market || '').trim().toLowerCase())) continue;
-    const tipMs = parseStrictUtcMs(row.kickoffTime);
-    const capMs = parseStrictUtcMs(row.capturedAt);
-    const impMs = parseStrictUtcMs(row.importedAt);
-    if (!Number.isFinite(tipMs) || tipMs <= cutoffMs || tipMs > maxKickoffMs) continue;
-    if (!Number.isFinite(capMs) || !Number.isFinite(impMs) || capMs > cutoffMs || impMs > cutoffMs) continue;
-    const key = `${row.matchId}|${row.market}|${row.line ?? ''}|${String(row.selection || '').trim().toLowerCase()}`;
-    if (latestQuotes.has(key)) continue;
-    latestQuotes.set(key, row);
-    matchIds.add(row.matchId);
+      ORDER BY q.captured_at DESC, q.imported_at DESC
+      LIMIT 5001`).all(
+      ...batch,
+      normalizedBook,
+      ...allowedMarkets,
+      minCapturedIso,
+      effectiveAsOfIso,
+      effectiveAsOfIso,
+    );
+    if (batchRows.length > 5000) quotesTruncated = true;
+    const rows = batchRows.length > 5000 ? batchRows.slice(0, 5000) : batchRows;
+    for (const row of rows) {
+      if (!ALLOWED_TEAM_MARKETS.has(String(row.market || '').trim().toLowerCase())) continue;
+      const meta = matchMeta.get(row.matchId);
+      if (!meta) continue;
+      const tipMs = parseStrictUtcMs(meta.kickoffTime);
+      const capMs = parseStrictUtcMs(row.capturedAt);
+      const impMs = parseStrictUtcMs(row.importedAt);
+      if (!Number.isFinite(tipMs) || tipMs <= cutoffMs || tipMs > maxKickoffMs) continue;
+      if (!Number.isFinite(capMs) || !Number.isFinite(impMs) || capMs > cutoffMs || impMs > cutoffMs) continue;
+      const key = `${row.matchId}|${row.market}|${row.line ?? ''}|${String(row.selection || '').trim().toLowerCase()}`;
+      if (latestQuotes.has(key)) continue;
+      latestQuotes.set(key, {...row, matchDate: meta.matchDate, kickoffTime: meta.kickoffTime, homeTeam: meta.homeTeam, awayTeam: meta.awayTeam});
+      matchIds.add(row.matchId);
+    }
   }
+  const truncated = matchesTruncated || quotesTruncated;
 
   const forecastByMatch = new Map();
   const ids = [...matchIds];
