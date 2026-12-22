@@ -108,3 +108,20 @@ test('a closed drawer is not displayed, whatever its layout rules say', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles', 'drawer.css'), 'utf8');
   assert.match(css, /\.drawer\[hidden\]\{display:none\}/);
 });
+
+test('a projection written at or after tip-off is never shown for that game', () => {
+  const start = source.indexOf('function drawerUpcoming');
+  const end = source.indexOf('function drawerLoad');
+  const context = {};
+  vm.runInNewContext(`${source.slice(start, end)}; this.upcoming = drawerUpcoming;`, context);
+  const tip = new Date(Date.now() + 3600000).toISOString();
+  const row = {playerId: 'p', scheduledAt: tip};
+  const before = new Date(Date.now() - 3600000).toISOString();
+  const after = new Date(Date.parse(tip) + 60000).toISOString();
+  const report = extra => ({result: {projections: [row], asOf: before}, completedAt: before, ...extra});
+  assert.equal(context.upcoming(report({}), 'p'), row);
+  assert.equal(context.upcoming(report({completedAt: after}), 'p'), null, 'finished after tip-off');
+  assert.equal(context.upcoming({result: {projections: [row], asOf: after}}, 'p'), null, 'data taken after tip-off');
+  assert.equal(context.upcoming({result: {projections: [row]}}, 'p'), null, 'no timing means it cannot be shown to be pregame');
+  assert.equal(context.upcoming(report({}), 'other'), null);
+});

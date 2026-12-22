@@ -56,9 +56,12 @@ async function drawerSection(name, token, load){
   }
 }
 
+// Only a projection made before tip-off is shown. A run written during or after a game is not a forecast of it.
 function drawerUpcoming(report, playerId){
   const now = Date.now() - 4 * 3600000;
-  return (report?.result?.projections || []).filter(row => row.playerId === playerId && Date.parse(row.scheduledAt) >= now)
+  const written = Math.max(Date.parse(report?.result?.asOf) || 0, Date.parse(report?.completedAt) || 0);
+  if (!written) return null;
+  return (report?.result?.projections || []).filter(row => row.playerId === playerId && Date.parse(row.scheduledAt) >= now && written < Date.parse(row.scheduledAt))
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
 }
 
