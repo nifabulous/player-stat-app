@@ -52,8 +52,7 @@ function buildDailyFootballSlipFromDb(db, {
       AND COALESCE(lower(q.entity_type), 'match') != 'player'
       AND m.status != 'finished'
       AND m.kickoff_time IS NOT NULL
-      AND q.odds BETWEEN ? AND ?
-    ORDER BY q.captured_at DESC, q.imported_at DESC`).all(normalizedBook, minOdds, maxOdds);
+    ORDER BY q.captured_at DESC, q.imported_at DESC`).all(normalizedBook);
 
   const matchIds = new Set();
   const latestQuotes = new Map();
