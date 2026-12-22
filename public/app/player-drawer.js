@@ -288,7 +288,7 @@ function drawerAccuracyBlock(){
 
 function drawerFoulsBlock(){
   const entry = DRAWER.sections.pf;
-  if (entry?.status !== 'ready') return '';
+  if (entry?.status !== 'ready') return drawerBlock('Personal fouls', drawerGuard(['pf'], () => ''));
   const row = drawerUpcoming(entry.data, DRAWER.playerId);
   if (!row) return '';
   const M = PSLSpecialistModel;

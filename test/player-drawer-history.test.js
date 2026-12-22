@@ -143,3 +143,15 @@ test('a report without a usable status is never described as available', () => {
   context.current = {status: null, report: null};
   assert.match(context.block(), /No injury report on file/);
 });
+
+test('the personal fouls section shows loading and error states instead of vanishing', () => {
+  const start = source.indexOf('function drawerFoulsBlock');
+  const end = source.indexOf('function drawerRender');
+  const context = {DRAWER: {sections: {}, playerId: 'p'}, drawerBlock: (title, body) => `${title}:${body}`, drawerGuard: names => (context.DRAWER.sections[names[0]]?.status === 'error' ? 'error-state' : 'loading-state'), drawerUpcoming: () => null, PSLSpecialistModel: {}};
+  vm.runInNewContext(`${source.slice(start, end)}; this.fouls = drawerFoulsBlock;`, context);
+  assert.equal(context.fouls(), 'Personal fouls:loading-state');
+  context.DRAWER.sections = {pf: {status: 'error'}};
+  assert.equal(context.fouls(), 'Personal fouls:error-state');
+  context.DRAWER.sections = {pf: {status: 'ready', data: {}}};
+  assert.equal(context.fouls(), '', 'ready with no upcoming projection stays out of the way');
+});
