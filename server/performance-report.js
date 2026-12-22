@@ -86,8 +86,8 @@ function closingMovements(db, entries) {
 
 function loadPerformance(db, season) {
   const {entries} = paperReport(db, season);
-  const versions = new Map(db.prepare(`SELECT p.id, r.model_version AS version FROM player_predictions p
-    JOIN prediction_runs r ON r.id = p.run_id WHERE r.sport = 'basketball' AND r.season = ?`).all(season)
+  const versions = new Map(rowsFor(db, entries.map(entry => entry.predictionId), marks => `SELECT p.id,
+    r.model_version AS version FROM player_predictions p JOIN prediction_runs r ON r.id = p.run_id WHERE p.id IN (${marks})`)
     .map(row => [row.id, String(row.version)]));
   const players = new Map(rowsFor(db, entries.map(entry => entry.playerId), marks => `SELECT id,
     COALESCE(preferred_name, display_name) AS name FROM canonical_players WHERE id IN (${marks})`)
