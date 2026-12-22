@@ -100,6 +100,8 @@ test('estimates Poisson team-market probabilities from football forecast', () =>
 test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line rejection, push-aware fair odds, and non-negative stakes', () => {
   const slip = buildLowOddsFootballSlip([
     makeLeg(1, {line: 4, selection: 'Under 4', odds: 1.30, modelProbability: 0.65, pushProbability: 0.25}),
+    makeLeg(7, {line: 4, selection: 'Under 4', odds: 1.30, probabilityKind: 'conditional', modelProbability: 0.8667, pushProbability: 0.25}),
+    makeLeg(8, {forecastCutoffAt: null, forecast: {expectedGoals: {home: 1.8, away: 1.1, total: 2.9}}}), // in-memory forecast without cutoff rejected
     makeLeg(2, {forecastGeneratedAt: '2026-12-22T22:00:00.000Z'}), // forecast after asOf
     makeLeg(3, {line: null}), // missing required line
     makeLeg(4, {line: 2.25, selection: 'Over 2.25'}), // unsupported Asian quarter line
@@ -110,10 +112,12 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     asOf: '2026-12-22T21:00:00.000Z',
   });
 
-  assert.equal(slip.legCount, 1);
-  // (1 - 0.25) / 0.65 = 1.1538 -> 1.154
+  assert.equal(slip.legCount, 2);
+  // (1 - 0.25) / 0.65 = 1.1538 -> 1.154 for both unconditional and conditional inputs
   assert.equal(slip.legs[0].fairOdds, 1.154);
+  assert.equal(slip.legs[1].fairOdds, 1.154);
   assert.equal(slip.fairParlayOdds, null);
+  assert.equal(slip.rejectedByReason['invalid-forecast-cutoff'], 1);
   assert.equal(slip.rejectedByReason['forecast-after-asOf'], 1);
   assert.equal(slip.rejectedByReason['missing-line'], 2);
   assert.equal(slip.rejectedByReason['unsupported-quarter-line'], 1);

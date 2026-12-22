@@ -235,7 +235,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       reject('invalid-forecast-timestamp');
       continue;
     }
-    if (forecastCutoffMs !== null && (!Number.isFinite(forecastCutoffMs) || forecastCutoffMs > forecastMs || forecastCutoffMs > cutoffMs)) {
+    if (forecastCutoffMs === null || !Number.isFinite(forecastCutoffMs) || forecastCutoffMs > forecastMs || forecastCutoffMs > cutoffMs || forecastCutoffMs >= tipMs) {
       reject('invalid-forecast-cutoff');
       continue;
     }
@@ -266,14 +266,20 @@ function buildLowOddsFootballSlip(candidates = [], {
 
     let prob = null;
     let pushProb = null;
+    let probKind = 'unconditional';
     if (raw.forecast && typeof raw.forecast === 'object') {
       const derived = estimateTeamMarketProbability(raw.forecast, {market, line: numLine, selection});
       if (!derived) { reject('missing-model-probability'); continue; }
       prob = finite(derived.probability);
       pushProb = finite(derived.pushProbability);
     } else {
-      if (!raw.forecastId || forecastCutoffMs === null) {
+      if (!raw.forecastId) {
         reject('missing-forecast-provenance');
+        continue;
+      }
+      probKind = String(raw.probabilityKind || 'unconditional').trim().toLowerCase();
+      if (probKind !== 'unconditional' && probKind !== 'conditional') {
+        reject('invalid-probability-kind');
         continue;
       }
       prob = finite(raw.modelProbability);
@@ -285,13 +291,18 @@ function buildLowOddsFootballSlip(candidates = [], {
     }
     const isIntegerLine = numLine !== null && Number.isInteger(numLine);
     const effectivePush = pushProb !== null ? pushProb : (isIntegerLine ? null : 0);
-    if (effectivePush === null || effectivePush < 0 || effectivePush >= 1 || prob + effectivePush > 1.0001) {
+    if (effectivePush === null || effectivePush < 0 || effectivePush >= 1) {
       reject('missing-push-probability');
       continue;
     }
     const nonPushMass = 1 - effectivePush;
-    const conditionalWinProb = nonPushMass > 0 ? Math.min(1, prob / nonPushMass) : 0;
-    const fairOdds = prob > 0 ? nonPushMass / prob : null;
+    const unconditionalWinProb = probKind === 'conditional' ? prob * nonPushMass : prob;
+    if (unconditionalWinProb + effectivePush > 1.0001) {
+      reject('missing-push-probability');
+      continue;
+    }
+    const conditionalWinProb = probKind === 'conditional' ? prob : (nonPushMass > 0 ? Math.min(1, prob / nonPushMass) : 0);
+    const fairOdds = conditionalWinProb > 0 ? 1 / conditionalWinProb : null;
     const edge = calculatePushAwareEv({conditionalWinProb, pushProb: effectivePush, odds});
     if (!Number.isFinite(edge) || edge < minEdge) {
       reject('edge-below-minimum');
@@ -310,12 +321,15 @@ function buildLowOddsFootballSlip(candidates = [], {
       selection,
       odds: round(odds, 3),
       rawOdds: odds,
-      modelProbability: round(prob, 4),
+      modelProbability: round(unconditionalWinProb, 4),
+      conditionalWinProbability: round(conditionalWinProb, 4),
+      probabilityKind: probKind,
       pushProbability: round(effectivePush, 4),
       fairOdds: round(fairOdds, 3),
       edge: round(edge, 4),
       capturedAt: new Date(capMs).toISOString(),
       forecastGeneratedAt: new Date(forecastMs).toISOString(),
+      forecastCutoffAt: new Date(forecastCutoffMs).toISOString(),
       forecastId: raw.forecastId || null,
     });
   }
