@@ -103,18 +103,33 @@ function isIntegerOrHalfLine(line) {
   return line !== null && Number.isFinite(line) && Math.abs(line * 2 - Math.round(line * 2)) < 1e-9;
 }
 
-function selectionLineMatches(selection, numLine) {
+const TOTAL_MARKETS = new Set([
+  'total_goals', 'home_goals_total', 'away_goals_total',
+  'corners_total', 'home_corners_total', 'away_corners_total',
+]);
+const CARD_MARKETS = new Set(['cards_total', 'cards_first_half', 'cards_second_half']);
+const DOUBLE_CHANCE_SELECTIONS = new Set(['home or draw', 'draw or away', 'home or away', '1x', 'x2', '12']);
+const RESULT_SELECTIONS = new Set(['home', 'draw', 'away', 'home win', 'away win', '1', 'x', '2']);
+
+function isValidMarketSelection(market, selection, numLine) {
   const sel = String(selection || '').trim().toLowerCase();
-  const ouMatch = /^(?:over|under)\s+(-?\d+(?:\.\d+)?)$/.exec(sel);
-  if (ouMatch) {
-    if (numLine === null) return false;
-    return Math.abs(Number(ouMatch[1]) - numLine) < 1e-9;
+  if (!sel) return false;
+  if (TOTAL_MARKETS.has(market)) {
+    const m = /^(?:over|under)\s+(-?\d+(?:\.\d+)?)$/.exec(sel);
+    return Boolean(m && numLine !== null && Math.abs(Number(m[1]) - numLine) < 1e-9);
   }
-  const plusMatch = /^(\d+)\+$/.exec(sel);
-  if (plusMatch && numLine !== null) {
-    return Math.abs(Number(plusMatch[1]) - numLine) < 1e-9;
+  if (CARD_MARKETS.has(market)) {
+    const ou = /^(?:over|under)\s+(-?\d+(?:\.\d+)?)$/.exec(sel);
+    if (ou) return numLine !== null && Math.abs(Number(ou[1]) - numLine) < 1e-9;
+    const plus = /^(\d+)\+$/.exec(sel);
+    if (plus) return numLine === null || Math.abs(Number(plus[1]) - numLine) < 1e-9;
+    return false;
   }
-  return true;
+  if (market === 'btts') return sel === 'yes' || sel === 'no';
+  if (market === 'double_chance') return DOUBLE_CHANCE_SELECTIONS.has(sel);
+  if (market === 'result') return RESULT_SELECTIONS.has(sel);
+  if (market === 'handicap' || market === 'handicap_3way') return /^(home|away|draw)\b/.test(sel);
+  return false;
 }
 
 // Derives a baseline Poisson probability for supported team/game goal, corner,
@@ -126,7 +141,7 @@ function estimateTeamMarketProbability(forecast, {market, line, selection} = {})
   const numLine = finite(line);
   if (numLine !== null && !isIntegerOrHalfLine(numLine)) return null;
   if (numLine !== null && (numLine < 0 || numLine > MAX_SUPPORTED_LINE)) return null;
-  if (!selectionLineMatches(sel, numLine)) return null;
+  if (!isValidMarketSelection(market, sel, numLine)) return null;
   const xgHome = finite(forecast.expectedGoals?.home);
   const xgAway = finite(forecast.expectedGoals?.away);
   const xgTotal = finite(forecast.expectedGoals?.total) ?? (xgHome !== null && xgAway !== null ? xgHome + xgAway : null);
@@ -296,8 +311,8 @@ function buildLowOddsFootballSlip(candidates = [], {
       reject('unsupported-quarter-line');
       continue;
     }
-    if (!selectionLineMatches(selection, numLine)) {
-      reject('selection-line-mismatch');
+    if (!isValidMarketSelection(market, selection, numLine)) {
+      reject('invalid-market-selection');
       continue;
     }
 
