@@ -54,12 +54,12 @@ function evaluateAgentVariants(observations = [], {variantKeys = VARIANT_KEYS, a
     const deltaBrier = baseline?.brierScore !== null && metrics?.brierScore !== null
       ? round(metrics.brierScore - baseline.brierScore, 4)
       : null;
-    const degradesBaseline = key !== baselineKey && deltaLogLoss !== null && deltaLogLoss > 0;
+    const degradesOrTiesBaseline = key !== baselineKey && deltaLogLoss !== null && deltaLogLoss >= 0;
     variants[key] = {
       ...metrics,
       deltaLogLossVsBaseline: deltaLogLoss,
       deltaBrierVsBaseline: deltaBrier,
-      shadowRecommended: key !== baselineKey && (deltaLogLoss === null || degradesBaseline),
+      shadowRecommended: key !== baselineKey && (deltaLogLoss === null || degradesOrTiesBaseline),
     };
   }
 
@@ -85,8 +85,12 @@ function evaluateFilterRejections(observations = [], {asOf = null} = {}) {
   }
   let keptCount = 0;
   let keptWins = 0;
+  let keptOddsCount = 0;
+  let keptProfit = 0;
   let rejectedCount = 0;
   let rejectedWins = 0;
+  let rejectedOddsCount = 0;
+  let rejectedProfit = 0;
   let pushesExcluded = 0;
 
   for (const obs of Array.isArray(observations) ? observations : []) {
@@ -98,12 +102,21 @@ function evaluateFilterRejections(observations = [], {asOf = null} = {}) {
     if (obs.won !== true && obs.won !== false && obs.won !== 1 && obs.won !== 0) continue;
     if (typeof obs.rejected !== 'boolean') continue;
     const won = obs.won === true || obs.won === 1 ? 1 : 0;
+    const odds = typeof obs.odds === 'number' && Number.isFinite(obs.odds) && obs.odds > 1 ? obs.odds : null;
     if (obs.rejected) {
       rejectedCount += 1;
       rejectedWins += won;
+      if (odds !== null) {
+        rejectedOddsCount += 1;
+        rejectedProfit += won ? odds - 1 : -1;
+      }
     } else {
       keptCount += 1;
       keptWins += won;
+      if (odds !== null) {
+        keptOddsCount += 1;
+        keptProfit += won ? odds - 1 : -1;
+      }
     }
   }
 
@@ -112,13 +125,17 @@ function evaluateFilterRejections(observations = [], {asOf = null} = {}) {
   const winRateLift = keptWinRate !== null && rejectedWinRate !== null
     ? round(keptWinRate - rejectedWinRate, 4)
     : null;
+  const keptRoi = keptOddsCount ? round(keptProfit / keptOddsCount, 4) : null;
+  const rejectedRoi = rejectedOddsCount ? round(rejectedProfit / rejectedOddsCount, 4) : null;
+  const roiLift = keptRoi !== null && rejectedRoi !== null ? round(keptRoi - rejectedRoi, 4) : null;
 
   return {
     pushesExcluded,
-    kept: {count: keptCount, wins: keptWins, winRate: keptWinRate},
-    rejected: {count: rejectedCount, wins: rejectedWins, winRate: rejectedWinRate},
+    kept: {count: keptCount, wins: keptWins, winRate: keptWinRate, pricedCount: keptOddsCount, roi: keptRoi},
+    rejected: {count: rejectedCount, wins: rejectedWins, winRate: rejectedWinRate, pricedCount: rejectedOddsCount, roi: rejectedRoi},
     winRateLift,
-    addsValue: winRateLift !== null ? winRateLift > 0 : null,
+    roiLift,
+    addsValue: roiLift !== null ? roiLift > 0 : (winRateLift !== null ? winRateLift > 0 : null),
   };
 }
 

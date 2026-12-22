@@ -107,10 +107,12 @@ test('excludes missing, invalid, or post-asOf scheduled, prediction, quote, and 
     makeEntry(3, 5, {generatedAt: '2026-11-06T00:00:00.000Z', observedAt: '2026-11-04T03:00:00.000Z'}), // generated after asOf
     makeEntry(3, 6, {capturedAt: '2026-11-06T00:00:00.000Z', observedAt: '2026-11-04T03:00:00.000Z'}), // captured after asOf
     makeEntry(10, 3, {observedAt: '2026-11-11T03:00:00.000Z'}), // scheduled after asOf
+    makeEntry(4, 7, {capturedAt: '2026-11-04T22:00:00.000Z', generatedAt: '2026-11-04T23:30:00.000Z', scheduledAt: '2026-11-04T23:00:00.000Z', observedAt: '2026-11-04T23:55:00.000Z'}), // post-tipoff prediction
   ], {asOf: '2026-11-05T00:00:00.000Z', targetGameDays: 30});
 
   assert.equal(report.validCount, 1);
   assert.equal(report.futureExcludedCount, 5);
+  assert.equal(report.quarantinedExcludedCount, 1);
 });
 
 test('buildNbaRecoveryReport propagates ledger quarantines and asOf into cohort', () => {

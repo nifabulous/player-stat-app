@@ -131,7 +131,7 @@ function auditSelectionLedgerSequences(db, {season = '2026/27'} = {}) {
       valid += 1;
     } else {
       for (const reason of check.reasons) byReason[reason] = (byReason[reason] || 0) + 1;
-      quarantined.push({id: row.id, gameId: row.gameId, provider: row.provider, market: row.market, line: row.line, reasons: check.reasons});
+      quarantined.push({id: row.id, gameId: row.gameId, playerId: row.playerId, provider: row.provider, market: row.market, line: row.line, reasons: check.reasons});
     }
   }
   return {total: rows.length, valid, quarantinedCount: quarantined.length, lockedAtChecked: false, byReason, quarantined};

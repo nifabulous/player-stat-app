@@ -137,8 +137,8 @@ function buildQuarantinedKeys(quarantinedRows = []) {
     if (!row) continue;
     if (row.id) keys.add(row.id);
     if (row.selectionId) keys.add(row.selectionId);
-    if (row.gameId && row.market) {
-      keys.add(`${row.gameId}|${row.playerId ?? ''}|${row.market}`);
+    if (row.gameId && row.playerId && row.market) {
+      keys.add(`${row.gameId}|${row.playerId}|${row.market}`);
     }
   }
   return keys;
@@ -198,6 +198,10 @@ function evaluateValidationCohort(entries = [], {
       if (!Number.isFinite(observedMs) || observedMs > cutoffMs) {
         futureExcludedCount += 1;
         excluded.push({key, reason: Number.isFinite(observedMs) ? 'after-asOf-observed' : 'missing-or-invalid-observedAt'});
+        continue;
+      }
+      if (capturedMs > generatedMs || generatedMs >= scheduledMs || capturedMs >= scheduledMs) {
+        excluded.push({key, reason: 'ledger-quarantined'});
         continue;
       }
     }
