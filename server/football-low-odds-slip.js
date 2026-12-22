@@ -41,6 +41,19 @@ const LINE_REQUIRED_MARKETS = new Set([
   'handicap_3way',
 ]);
 
+const PUSH_ELIGIBLE_MARKETS = new Set([
+  'total_goals',
+  'home_goals_total',
+  'away_goals_total',
+  'corners_total',
+  'home_corners_total',
+  'away_corners_total',
+  'cards_total',
+  'cards_first_half',
+  'cards_second_half',
+  'handicap',
+]);
+
 const DEFAULT_MIN_ODDS = 1.08;
 const DEFAULT_MAX_ODDS = 1.35;
 const DEFAULT_MIN_TARGET_ODDS = 10;
@@ -295,7 +308,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       continue;
     }
     const isIntegerLine = numLine !== null && Number.isInteger(numLine);
-    const canPush = isIntegerLine && market !== 'handicap_3way';
+    const canPush = PUSH_ELIGIBLE_MARKETS.has(market) && isIntegerLine && !/^\d+\+$/.test(selection.trim());
     if (!canPush && pushProb !== null && pushProb > 0) {
       reject('invalid-push-probability');
       continue;
