@@ -139,14 +139,16 @@ function daily(entries) {
   });
 }
 
-const decidedOnly = entries => entries.filter(entry => DECIDED.has(entry.result));
+// A whole-number line can push, so its probability is not the chance of winning among decided picks. Calibration and
+// scoring leave those lines out, as the market check does.
+const calibratable = entry => DECIDED.has(entry.result) && !Number.isInteger(entry.line);
 const hasPrice = entry => entry.marketProbability !== null;
 const winRate = entries => (entries.length ? round(entries.filter(entry => entry.result === 'win').length / entries.length) : null);
 
-// The model is judged on every settled pick in the band. The bookmaker can only be judged where a margin free price
+// The model is judged on every settled half point pick in the band. The bookmaker can only be judged where a margin free price
 // exists, so it carries its own count and its own hit rate.
 function probabilityBands(entries) {
-  return [...Map.groupBy(decidedOnly(entries), entry => bandOf(entry.modelProbability))].sort(([a], [b]) => a - b)
+  return [...Map.groupBy(entries.filter(calibratable), entry => bandOf(entry.modelProbability))].sort(([a], [b]) => a - b)
     .map(([band, list]) => {
       const {profit, roi} = summarize(list);
       const priced = list.filter(hasPrice);
@@ -159,7 +161,7 @@ function probabilityBands(entries) {
 
 // Model and bookmaker are scored on exactly the same settled selections.
 function scores(entries) {
-  const priced = decidedOnly(entries).filter(hasPrice);
+  const priced = entries.filter(calibratable).filter(hasPrice);
   const score = key => ({
     brier: round(mean(priced.map(entry => (entry[key] - Number(entry.result === 'win')) ** 2))),
     logLoss: round(mean(priced.map(entry => {
@@ -194,11 +196,12 @@ function closingSummary(entries) {
   return {selections: entries.length, laterPrice: toward + away + unchanged, toward, away, unchanged};
 }
 
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const realDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`))
+  && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 const FILTERS = {
-  from: value => DAY_PATTERN.test(value),
-  to: value => DAY_PATTERN.test(value),
-  day: value => DAY_PATTERN.test(value),
+  from: realDay,
+  to: realDay,
+  day: realDay,
   market: value => /^[A-Za-z0-9]{1,40}$/.test(value),
   side: value => value === 'over' || value === 'under',
   provider: value => /^[A-Za-z0-9-]{1,40}$/.test(value),
@@ -215,6 +218,7 @@ function readFilters(params) {
     if (!valid(value)) return {error: `${name} is invalid`};
     filters[name] = value;
   }
+  if (filters.from && filters.to && filters.from > filters.to) return {error: 'from is invalid: it is after to'};
   return {filters};
 }
 
@@ -231,7 +235,7 @@ function buildReport({entries, evidence, evidenceVersion}, filters, season) {
   // The drill-down keys narrow only the list of selections, never the totals above it.
   const band = filters.band === undefined ? null : bandOf(Number(filters.band));
   const picked = kept.filter(entry => (!filters.day || entry.day === filters.day)
-      && (band === null || (DECIDED.has(entry.result) && bandOf(entry.modelProbability) === band)))
+      && (band === null || (calibratable(entry) && bandOf(entry.modelProbability) === band)))
     .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt) || String(a.player).localeCompare(String(b.player))
       || a.market.localeCompare(b.market));
   return {

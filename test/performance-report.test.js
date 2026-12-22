@@ -74,6 +74,15 @@ test('probability bands keep their lower edge and score the bookmaker on the sam
   assert.ok(Math.abs(out.scores.bookmaker.brier - (0.25 + 0.3025 + 0.04) / 3) < 1e-4);
 });
 
+test('whole-number lines count toward returns but not toward calibration or scores', () => {
+  const entries = [entry({line: 10, result: 'win'}), entry({line: 10, result: 'push'}), entry({line: 10.5, result: 'loss'})];
+  const out = report(entries);
+  assert.equal(out.summary.units, 3);
+  assert.deepEqual(out.bands.map(band => [band.count, band.observed]), [[1, 0]]);
+  assert.equal(out.scores.count, 1);
+  assert.equal(report(entries, {band: '0.6'}).selections.total, 1);
+});
+
 test('filters narrow the totals, drill-down keys narrow only the selection list', () => {
   const entries = [
     entry({market: 'points', side: 'over'}),
@@ -126,7 +135,8 @@ test('closing movement counts only a later price captured before tip-off', () =>
 test('parameters are checked before they are used', () => {
   assert.deepEqual(readFilters(new URLSearchParams('side=over&band=0.6&from=2026-12-11')),
     {filters: {price: 'not-standalone', side: 'over', band: '0.6', from: '2026-12-11'}});
-  for (const bad of ['side=both', 'band=2', 'from=11-12-2026', 'price=all', 'market=a%20b', 'model=v7']) {
+  for (const bad of ['side=both', 'band=2', 'from=11-12-2026', 'price=all', 'market=a%20b', 'model=v7',
+    'from=2026-02-31', 'day=2026-13-01', 'from=2026-12-12&to=2026-12-11']) {
     assert.match(readFilters(new URLSearchParams(bad)).error, /is invalid/, bad);
   }
 });
