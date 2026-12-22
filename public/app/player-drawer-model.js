@@ -46,13 +46,15 @@
     return {games: rows.length, minutes: round(mean(pick('minutes'))), tpm: round(mean(pick('tpm'))), tpa: round(mean(pick('tpa'))), rate: attempts ? round(made / attempts) : null};
   }
 
-  // The latest forecast made before tip-off, per game. A forecast made at or after tip-off is never used.
+  // The latest forecast made before tip-off, per game. Both when it was written and the data cutoff it used
+  // must precede tip-off, so a forecast written afterwards cannot slip in on an earlier cutoff.
   function joinForecasts(rows, history) {
     const best = new Map();
     for (const item of Array.isArray(history) ? history : []) {
       const start = time(item.scheduledAt);
-      const made = time(item.cutoffAt || item.generatedAt);
-      if (!Number.isFinite(start) || !Number.isFinite(made) || made >= start) continue;
+      const made = time(item.generatedAt);
+      const cutoff = time(item.cutoffAt || item.generatedAt);
+      if (!Number.isFinite(start) || !(made < start) || !(cutoff < start)) continue;
       const current = best.get(item.gameId);
       if (!current || made > current.made) best.set(item.gameId, {made, value: num(item.forecast?.threes?.estimate)});
     }
