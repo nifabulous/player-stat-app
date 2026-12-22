@@ -60,10 +60,16 @@ function computeMarketConsensus({
   targetProvider = null,
   targetOdds = null,
   modelProbability = null,
+  asOf = null,
   minReferenceBooks = DEFAULT_MIN_REFERENCE_BOOKS,
 } = {}) {
   const normalizedSide = side === 'under' ? 'under' : 'over';
   const exclude = normalizeProvider(targetProvider);
+  let cutoffMs = null;
+  if (asOf !== null && asOf !== undefined) {
+    cutoffMs = typeof asOf === 'string' && asOf.trim() ? Date.parse(asOf) : NaN;
+    if (!Number.isFinite(cutoffMs)) throw new Error('asOf must be a valid ISO timestamp');
+  }
   const byProvider = new Map();
 
   for (const quote of Array.isArray(quotes) ? quotes : []) {
@@ -71,14 +77,17 @@ function computeMarketConsensus({
     if (!provider) continue;
     if (exclude && provider === exclude) continue;
     if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
+    const ts = typeof quote?.capturedAt === 'string' && quote.capturedAt.trim()
+      ? Date.parse(quote.capturedAt)
+      : NaN;
+    if (!Number.isFinite(ts)) continue;
+    if (cutoffMs !== null && ts > cutoffMs) continue;
     const fair = removeTwoWayMargin(quote?.overOdds, quote?.underOdds);
     if (!fair) continue;
     const fairProbability = normalizedSide === 'over' ? fair.overProbability : fair.underProbability;
     const existing = byProvider.get(provider);
-    const ts = quote?.capturedAt ? Date.parse(quote.capturedAt) : -Infinity;
-    const existingTs = existing?.capturedAt ? Date.parse(existing.capturedAt) : -Infinity;
     // Keep the newest valid quote per reference bookmaker.
-    if (!existing || ts >= existingTs) {
+    if (!existing || ts >= existing.capturedMs) {
       byProvider.set(provider, {
         provider,
         overOdds: finite(quote.overOdds),
@@ -86,7 +95,8 @@ function computeMarketConsensus({
         fairProbability: round(fairProbability, 4),
         rawFairProbability: fairProbability,
         overroundPct: round(fair.overroundPct, 2),
-        capturedAt: quote?.capturedAt || null,
+        capturedAt: new Date(ts).toISOString(),
+        capturedMs: ts,
       });
     }
   }
@@ -126,7 +136,7 @@ function computeMarketConsensus({
     breakEvenProbability,
     consensusEv,
     modelVsConsensus,
-    references: references.map(({rawFairProbability, ...rest}) => rest),
+    references: references.map(({rawFairProbability, capturedMs, ...rest}) => rest),
   };
 }
 

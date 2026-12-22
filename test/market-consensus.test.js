@@ -55,3 +55,22 @@ test('removeTwoWayMargin returns null for invalid odds', () => {
   assert.equal(removeTwoWayMargin(null, 1.9), null);
   assert.equal(removeTwoWayMargin(1.9, -2), null);
 });
+
+test('enforces asOf cutoff and rejects missing or malformed capture timestamps', () => {
+  const result = computeMarketConsensus({
+    side: 'over',
+    targetProvider: 'stake',
+    asOf: '2026-12-21T20:00:00.000Z',
+    quotes: [
+      {provider: 'fanduel', overOdds: 1.40, underOdds: 2.80, capturedAt: 'not-a-timestamp'},
+      {provider: 'fanduel', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-21T19:00:00.000Z'},
+      {provider: 'fanduel', overOdds: 1.20, underOdds: 4.50, capturedAt: '2026-12-21T21:00:00.000Z'},
+      {provider: 'pinnacle', overOdds: 1.90, underOdds: 1.90},
+    ],
+  });
+
+  assert.equal(result.referenceCount, 1);
+  assert.equal(result.consensusProbability, 0.5);
+  assert.equal(result.references[0].capturedAt, '2026-12-21T19:00:00.000Z');
+  assert.throws(() => computeMarketConsensus({asOf: 'invalid', quotes: []}), /valid ISO timestamp/);
+});
