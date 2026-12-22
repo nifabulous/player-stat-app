@@ -40,10 +40,11 @@ function movement(entry, rows) {
   const same = closing.find(row => row.line === entry.line);
   let change;
   if (same) {
-    if (entry.marketProbability === null) return null;
+    if (!Number.isFinite(entry.marketProbability)) return null;
     change = same.fair[entry.side + 'Probability'] - entry.marketProbability;
   } else {
-    // The line was replaced. The main line is the one priced closest to even.
+    // The line was replaced. The main line is the one priced closest to even. "toward" means the market moved the way
+    // of the pick: a higher line says the player is now expected to do more, which agrees with an over.
     const main = closing.sort((a, b) => Math.abs(a.fair.overProbability - 0.5) - Math.abs(b.fair.overProbability - 0.5))[0];
     change = entry.side === 'over' ? main.line - entry.line : entry.line - main.line;
   }
@@ -150,7 +151,7 @@ function daily(entries) {
 // A whole-number line can push, so its probability is not the chance of winning among decided picks. Calibration and
 // scoring leave those lines out, as the market check does.
 const calibratable = entry => DECIDED.has(entry.result) && !Number.isInteger(entry.line);
-const hasPrice = entry => entry.marketProbability !== null;
+const hasPrice = entry => Number.isFinite(entry.marketProbability);
 const winRate = entries => (entries.length ? round(entries.filter(entry => entry.result === 'win').length / entries.length) : null);
 
 // The model is judged on every settled half point pick in the band. The bookmaker can only be judged where a margin free price

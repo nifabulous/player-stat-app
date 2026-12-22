@@ -128,7 +128,8 @@ test('closing movement counts only a later price captured before tip-off', () =>
   assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z', 10.5, 1.5, 2.6)]), 'toward');
   assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z', 10.5, 2.6, 1.5)]), 'away');
   assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z')]), 'unchanged');
-  assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z', 11.5)]), 'toward', 'a higher line backs an over');
+  assert.equal(movement(pick, [row('2026-12-10T20:00:00.000Z', 11.5)]), 'toward',
+    'a line that rose from 10.5 to 11.5 says the market now expects more, which agrees with the over taken');
   assert.equal(movement({...pick, side: 'under'}, [row('2026-12-10T20:00:00.000Z', 11.5)]), 'away');
 });
 
@@ -182,7 +183,11 @@ test('the endpoint reads frozen selections from the real schema', t => {
   const ok = call('/api/performance/report');
   assert.equal(ok.status, 200);
   assert.equal(ok.body.summary.profit, 1);
-  assert.equal(ok.body.closing.toward, 1);
+  assert.equal(ok.body.closing.toward, 1, 'the same line closed at a shorter over price');
+  // Over 2.0 and under 1.8 carry the margin. Without it the bookmaker gives the over 1.8 / 3.8.
+  assert.equal(ok.body.scores.count, 1);
+  assert.ok(Math.abs(ok.body.scores.bookmaker.brier - (1.8 / 3.8 - 1) ** 2) < 1e-4);
+  assert.equal(ok.body.selections.rows[0].marketProbability, 0.4737);
   assert.equal(ok.body.selections.rows[0].player, 'Test Player');
   assert.equal(ok.body.evidenceVersion, undefined);
   assert.ok(Array.isArray(ok.body.evidence.rows));
