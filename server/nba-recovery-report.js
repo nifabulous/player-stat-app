@@ -4,26 +4,38 @@
 // Aggregates ledger timestamp-sequence quarantine counts, basketball identity
 // duplicates, zero-minute-played misses, and Phase 5 product-separated paper
 // validation cohort readiness without mutating database state.
+// Note: `loadPerformance` entries do not persist a separate outcome `observedAt`
+// timestamp, so cohort point-in-time filtering bounds entries by `scheduledAt <= asOf`
+// (and `observedAt <= asOf` when present).
 
 const {auditSelectionLedgerSequences} = require('./ledger-sequence');
 const {buildBasketballIdentityReport} = require('./basketball/identity-reconcile');
 const {findZeroMinutePlayedMisses} = require('./availability-states');
 const {loadPerformance} = require('./performance-report');
-const {evaluateValidationCohort} = require('./nba-cohort-tracker');
+const {buildQuarantinedKeys, evaluateValidationCohort} = require('./nba-cohort-tracker');
 
 function buildNbaRecoveryReport(db, {
   season = '2026/27',
   asOf = null,
   targetGameDays = 30,
+  minCalibrationSample = targetGameDays,
   maxCalibrationGapPp = 3,
+  auditLedgerFn = auditSelectionLedgerSequences,
+  identityReportFn = buildBasketballIdentityReport,
+  zeroMinuteFn = findZeroMinutePlayedMisses,
+  loadPerformanceFn = loadPerformance,
 } = {}) {
   const effectiveAsOf = asOf || new Date().toISOString();
-  const ledger = auditSelectionLedgerSequences(db, {season});
-  const identity = buildBasketballIdentityReport(db, {league: 'NBA'});
-  const zeroMinute = findZeroMinutePlayedMisses(db, {season, asOf: effectiveAsOf});
-  const performance = loadPerformance(db, season);
+  const ledger = auditLedgerFn(db, {season});
+  const identity = identityReportFn(db, {league: 'NBA'});
+  const zeroMinute = zeroMinuteFn(db, {season, asOf: effectiveAsOf});
+  const performance = loadPerformanceFn(db, season);
+  const quarantinedKeys = buildQuarantinedKeys(ledger.quarantined || []);
   const cohort = evaluateValidationCohort(performance.entries || [], {
+    quarantinedKeys,
+    asOf: effectiveAsOf,
     targetGameDays,
+    minCalibrationSample,
     maxCalibrationGapPp,
   });
 

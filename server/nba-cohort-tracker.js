@@ -2,7 +2,8 @@
 
 // Phase 5 prospective paper validation cohort tracker.
 // Separates standalone, sgm, and unspecified quotes, excludes quarantined
-// ledger rows, and enforces explicit promotion gates (30+ valid game days,
+// ledger rows and post-asOf entries, and enforces explicit promotion gates
+// (30+ valid game days across graded, calibration, and common-priced cohorts,
 // calibration gap < 3pp, Brier better than bookmaker on common subset, and
 // positive game-clustered ROI lower bound on verified standalone quotes).
 
@@ -44,9 +45,19 @@ function normalizeProduct(value) {
   return 'unspecified';
 }
 
+function countUniqueGameDays(entries) {
+  const days = new Set();
+  for (const e of entries) {
+    const ms = parseStrictUtcMs(e.scheduledAt);
+    if (Number.isFinite(ms)) days.add(new Date(ms).toISOString().slice(0, 10));
+  }
+  return days.size;
+}
+
 function evaluateProductCohort(entries, {
   product,
   targetGameDays = DEFAULT_TARGET_GAME_DAYS,
+  minCalibrationSample = targetGameDays,
   maxCalibrationGapPp = DEFAULT_MAX_CALIBRATION_GAP_PP,
 } = {}) {
   const graded = entries.filter(e => e.result === 'win' || e.result === 'loss' || e.result === 'push');
@@ -61,12 +72,9 @@ function evaluateProductCohort(entries, {
     return mp !== null && mp >= 0 && mp <= 1;
   });
 
-  const gameDays = new Set();
-  for (const e of graded) {
-    const ms = parseStrictUtcMs(e.scheduledAt);
-    if (Number.isFinite(ms)) gameDays.add(new Date(ms).toISOString().slice(0, 10));
-  }
-  const validGameDays = gameDays.size;
+  const validGameDays = countUniqueGameDays(graded);
+  const calibrationGameDays = countUniqueGameDays(halfPointDecided);
+  const commonPricedGameDays = countUniqueGameDays(commonPriced);
 
   const profit = graded.reduce((sum, e) => sum + returnOf(e), 0);
   const roi = graded.length ? profit / graded.length : null;
@@ -84,6 +92,12 @@ function evaluateProductCohort(entries, {
   const blockingReasons = [];
   if (product !== 'standalone') blockingReasons.push('not-verified-standalone');
   if (validGameDays < targetGameDays) blockingReasons.push('insufficient-game-days');
+  if (halfPointDecided.length < minCalibrationSample || calibrationGameDays < targetGameDays) {
+    blockingReasons.push('insufficient-calibration-sample');
+  }
+  if (commonPriced.length < minCalibrationSample || commonPricedGameDays < targetGameDays) {
+    blockingReasons.push('insufficient-common-priced-sample');
+  }
   if (calibrationGapPp === null || calibrationGapPp >= maxCalibrationGapPp) blockingReasons.push('calibration-gap-above-target');
   if (modelBrier === null || bookmakerBrier === null || modelBrier >= bookmakerBrier) blockingReasons.push('brier-not-better-than-bookmaker');
   if (spread.lower === null || spread.lower <= 0) blockingReasons.push('roi-lower-bound-not-positive');
@@ -97,7 +111,10 @@ function evaluateProductCohort(entries, {
     losses: entries.filter(e => e.result === 'loss').length,
     pushes: entries.filter(e => e.result === 'push').length,
     validGameDays,
+    calibrationGameDays,
+    commonPricedGameDays,
     targetGameDays,
+    minCalibrationSample,
     remainingGameDays: Math.max(0, targetGameDays - validGameDays),
     profit: round(profit),
     roi: round(roi),
@@ -114,21 +131,65 @@ function evaluateProductCohort(entries, {
   };
 }
 
+function buildQuarantinedKeys(quarantinedRows = []) {
+  const keys = new Set();
+  for (const row of Array.isArray(quarantinedRows) ? quarantinedRows : []) {
+    if (!row) continue;
+    if (row.id) keys.add(row.id);
+    if (row.selectionId) keys.add(row.selectionId);
+    if (row.gameId && row.market) {
+      keys.add(`${row.gameId}|${row.playerId ?? ''}|${row.market}`);
+    }
+  }
+  return keys;
+}
+
 function evaluateValidationCohort(entries = [], {
   quarantinedKeys = new Set(),
+  asOf = null,
   targetGameDays = DEFAULT_TARGET_GAME_DAYS,
+  minCalibrationSample = targetGameDays,
   maxCalibrationGapPp = DEFAULT_MAX_CALIBRATION_GAP_PP,
 } = {}) {
+  const cutoffMs = asOf === null || asOf === undefined ? null : parseStrictUtcMs(asOf);
+  if (cutoffMs !== null && !Number.isFinite(cutoffMs)) {
+    throw new Error('asOf must be a valid ISO timestamp');
+  }
+
   const excluded = [];
   const valid = [];
+  let futureExcludedCount = 0;
   const quarantinedSet = quarantinedKeys instanceof Set ? quarantinedKeys : new Set(quarantinedKeys || []);
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry) continue;
-    const key = entry.selectionId || entry.id || `${entry.gameId}|${entry.playerId}|${entry.market}`;
-    if (entry.quarantined === true || quarantinedSet.has(key) || (entry.selectionId && quarantinedSet.has(entry.selectionId))) {
+    const compositeKey = `${entry.gameId}|${entry.playerId ?? ''}|${entry.market}`;
+    const key = entry.selectionId || entry.id || compositeKey;
+    if (
+      entry.quarantined === true
+      || quarantinedSet.has(key)
+      || (entry.selectionId && quarantinedSet.has(entry.selectionId))
+      || (entry.id && quarantinedSet.has(entry.id))
+      || quarantinedSet.has(compositeKey)
+    ) {
       excluded.push({key, reason: 'ledger-quarantined'});
       continue;
+    }
+    if (cutoffMs !== null) {
+      const scheduledMs = parseStrictUtcMs(entry.scheduledAt);
+      if (!Number.isFinite(scheduledMs) || scheduledMs > cutoffMs) {
+        futureExcludedCount += 1;
+        excluded.push({key, reason: 'after-asOf-scheduled'});
+        continue;
+      }
+      if (entry.observedAt !== undefined && entry.observedAt !== null) {
+        const observedMs = parseStrictUtcMs(entry.observedAt);
+        if (!Number.isFinite(observedMs) || observedMs > cutoffMs) {
+          futureExcludedCount += 1;
+          excluded.push({key, reason: 'after-asOf-observed'});
+          continue;
+        }
+      }
     }
     const odds = finite(entry.odds);
     if (odds === null || odds <= 1) {
@@ -146,16 +207,19 @@ function evaluateValidationCohort(entries = [], {
   for (const product of PRODUCTS) {
     byProduct[product] = evaluateProductCohort(
       valid.filter(e => e.product === product),
-      {product, targetGameDays, maxCalibrationGapPp},
+      {product, targetGameDays, minCalibrationSample, maxCalibrationGapPp},
     );
   }
 
   return {
     shadowOnly: true,
+    asOf: cutoffMs !== null ? new Date(cutoffMs).toISOString() : null,
     totalInput: Array.isArray(entries) ? entries.length : 0,
     validCount: valid.length,
-    quarantinedExcludedCount: excluded.length,
+    quarantinedExcludedCount: excluded.filter(e => e.reason === 'ledger-quarantined').length,
+    futureExcludedCount,
     targetGameDays,
+    minCalibrationSample,
     maxCalibrationGapPp,
     byProduct,
     standaloneReadyForPromotion: byProduct.standalone.readyForPromotion,
@@ -166,6 +230,7 @@ module.exports = {
   DEFAULT_MAX_CALIBRATION_GAP_PP,
   DEFAULT_TARGET_GAME_DAYS,
   PRODUCTS,
+  buildQuarantinedKeys,
   evaluateProductCohort,
   evaluateValidationCohort,
 };

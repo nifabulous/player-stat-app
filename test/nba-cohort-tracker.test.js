@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {evaluateValidationCohort} = require('../server/nba-cohort-tracker');
+const {buildNbaRecoveryReport} = require('../server/nba-recovery-report');
 
 function makeEntry(day, idx, overrides = {}) {
   return {
@@ -49,8 +50,6 @@ test('separates standalone, sgm, and unspecified cohorts and excludes quarantine
 test('passes promotion gate only when standalone meets all 30-day criteria', () => {
   const entries = [];
   for (let day = 1; day <= 30; day += 1) {
-    // 2 wins, 1 loss pattern -> 66.7% hit rate vs 0.65 model probability (1.67pp gap < 3pp)
-    // and at odds 2.0, every day has positive expected ROI.
     entries.push(makeEntry(day, day, {
       product: 'standalone',
       odds: 2.0,
@@ -63,14 +62,79 @@ test('passes promotion gate only when standalone meets all 30-day criteria', () 
   const report = evaluateValidationCohort(entries, {targetGameDays: 30, maxCalibrationGapPp: 3});
   const s = report.byProduct.standalone;
   assert.equal(s.validGameDays, 30);
+  assert.equal(s.calibrationGameDays, 30);
+  assert.equal(s.commonPricedGameDays, 30);
   assert.equal(s.remainingGameDays, 0);
   assert.ok(s.calibrationGapPp < 3, `gap=${s.calibrationGapPp}`);
   assert.ok(s.modelBrier < s.bookmakerBrier);
   assert.ok(s.roiClusteredLower > 0);
   assert.equal(s.readyForPromotion, true);
   assert.equal(report.standaloneReadyForPromotion, true);
-  // SGM must never be promoted even with identical inputs
+
   const sgmOnly = evaluateValidationCohort(entries.map(e => ({...e, product: 'sgm'})), {targetGameDays: 30});
   assert.equal(sgmOnly.byProduct.sgm.readyForPromotion, false);
   assert.ok(sgmOnly.byProduct.sgm.blockingReasons.includes('not-verified-standalone'));
+});
+
+test('blocks promotion when 30 graded days contain only one calibration/common-priced row', () => {
+  const entries = [];
+  for (let day = 1; day <= 30; day += 1) {
+    entries.push(makeEntry(day, day, {
+      line: day === 1 ? 20.5 : 20, // integer lines cannot enter calibration/Brier subset
+      marketProbability: day === 1 ? 0.50 : null,
+      result: day % 3 === 0 ? 'loss' : 'win',
+      modelProbability: 0.66,
+    }));
+  }
+
+  const report = evaluateValidationCohort(entries, {targetGameDays: 30, maxCalibrationGapPp: 3});
+  const s = report.byProduct.standalone;
+  assert.equal(s.validGameDays, 30);
+  assert.equal(s.calibrationSample, 1);
+  assert.equal(s.commonPricedSample, 1);
+  assert.equal(s.readyForPromotion, false);
+  assert.ok(s.blockingReasons.includes('insufficient-calibration-sample'));
+  assert.ok(s.blockingReasons.includes('insufficient-common-priced-sample'));
+});
+
+test('excludes post-asOf scheduled and observed outcomes from cohort metrics', () => {
+  const report = evaluateValidationCohort([
+    makeEntry(1, 1, {observedAt: '2026-11-02T03:00:00.000Z'}),
+    makeEntry(2, 2, {observedAt: '2026-11-15T03:00:00.000Z'}), // observed after asOf
+    makeEntry(10, 3), // scheduled after asOf
+  ], {asOf: '2026-11-05T00:00:00.000Z', targetGameDays: 30});
+
+  assert.equal(report.validCount, 1);
+  assert.equal(report.futureExcludedCount, 2);
+});
+
+test('buildNbaRecoveryReport propagates ledger quarantines and asOf into cohort', () => {
+  const report = buildNbaRecoveryReport({}, {
+    season: '2026/27',
+    asOf: '2026-11-05T00:00:00.000Z',
+    auditLedgerFn: () => ({
+      total: 3,
+      valid: 2,
+      quarantinedCount: 1,
+      lockedAtChecked: false,
+      byReason: {'imported-after-cutoff': 1},
+      quarantined: [{id: 'q-1', gameId: 'g-1-1', playerId: 'p-1', market: 'points'}],
+    }),
+    identityReportFn: () => ({
+      duplicateTeams: [], duplicateGames: [], quarantinedGames: [], duplicatePlayers: [],
+    }),
+    zeroMinuteFn: () => ({count: 0, misses: []}),
+    loadPerformanceFn: () => ({
+      entries: [
+        makeEntry(1, 1, {id: 'q-1', selectionId: 'q-1'}),
+        makeEntry(2, 2),
+        makeEntry(10, 3), // scheduled after asOf
+      ],
+    }),
+  });
+
+  assert.equal(report.ledgerSequence.quarantinedCount, 1);
+  assert.equal(report.cohort.quarantinedExcludedCount, 1);
+  assert.equal(report.cohort.futureExcludedCount, 1);
+  assert.equal(report.cohort.validCount, 1);
 });
