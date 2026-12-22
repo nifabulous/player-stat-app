@@ -31,41 +31,55 @@ function buildDailyFootballSlipFromDb(db, {
 
   const effectiveAsOfIso = new Date(cutoffMs).toISOString();
   const maxKickoffIso = new Date(maxKickoffMs).toISOString();
+  const minCapturedIso = new Date(cutoffMs - 7 * 86_400_000).toISOString();
   const allowedMarkets = [...ALLOWED_TEAM_MARKETS];
   const marketMarks = allowedMarkets.map(() => '?').join(',');
 
-  // Push market, kickoff horizon, and UTC cutoff bounds into SQL, while keeping
-  // strict JS parseStrictUtcMs checks below as defense-in-depth.
-  const quoteRows = db.prepare(`SELECT q.match_id AS matchId,
-      q.bookmaker,
-      q.market,
-      q.line,
-      q.selection,
-      q.odds,
-      q.entity_type AS entityType,
-      q.captured_at AS capturedAt,
-      q.imported_at AS importedAt,
-      m.match_date AS matchDate,
-      m.kickoff_time AS kickoffTime,
-      ht.name AS homeTeam,
-      at.name AS awayTeam
-    FROM football_market_quotes q
-    JOIN football_matches m ON m.id = q.match_id
-    LEFT JOIN football_teams ht ON ht.id = m.home_team_id
-    LEFT JOIN football_teams at ON at.id = m.away_team_id
-    WHERE lower(q.bookmaker) = ?
-      AND COALESCE(lower(q.entity_type), 'match') != 'player'
-      AND lower(q.market) IN (${marketMarks})
-      AND m.status != 'finished'
-      AND m.kickoff_time > ?
-      AND m.kickoff_time <= ?
-      AND q.captured_at <= ?
-      AND q.imported_at <= ?
-    ORDER BY q.captured_at DESC, q.imported_at DESC`).all(
+  // Push market, kickoff horizon, capture window, and latest-quote deduplication
+  // into SQL (keeping strict JS parseStrictUtcMs checks below as defense-in-depth).
+  const quoteRows = db.prepare(`WITH ranked AS (
+      SELECT q.match_id AS matchId,
+        q.bookmaker,
+        q.market,
+        q.line,
+        q.selection,
+        q.odds,
+        q.entity_type AS entityType,
+        q.captured_at AS capturedAt,
+        q.imported_at AS importedAt,
+        m.match_date AS matchDate,
+        m.kickoff_time AS kickoffTime,
+        ht.name AS homeTeam,
+        at.name AS awayTeam,
+        ROW_NUMBER() OVER (
+          PARTITION BY q.match_id, lower(q.market), q.line, lower(TRIM(q.selection))
+          ORDER BY q.captured_at DESC, q.imported_at DESC
+        ) AS rn
+      FROM football_market_quotes q
+      JOIN football_matches m ON m.id = q.match_id
+      LEFT JOIN football_teams ht ON ht.id = m.home_team_id
+      LEFT JOIN football_teams at ON at.id = m.away_team_id
+      WHERE lower(q.bookmaker) = ?
+        AND COALESCE(lower(q.entity_type), 'match') != 'player'
+        AND lower(q.market) IN (${marketMarks})
+        AND m.status != 'finished'
+        AND m.kickoff_time > ?
+        AND m.kickoff_time <= ?
+        AND q.captured_at >= ?
+        AND q.captured_at <= ?
+        AND q.imported_at <= ?
+    )
+    SELECT matchId, bookmaker, market, line, selection, odds, entityType,
+      capturedAt, importedAt, matchDate, kickoffTime, homeTeam, awayTeam
+    FROM ranked
+    WHERE rn = 1
+    ORDER BY kickoffTime ASC, matchId ASC
+    LIMIT 5000`).all(
     normalizedBook,
     ...allowedMarkets,
     effectiveAsOfIso,
     maxKickoffIso,
+    minCapturedIso,
     effectiveAsOfIso,
     effectiveAsOfIso,
   );
