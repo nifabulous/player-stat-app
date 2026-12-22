@@ -185,4 +185,4 @@ if (require.main === module) {
   } finally { db.close(); }
 }
 
-module.exports = {REQUIREMENTS, fitModelWeight, assessMarket, assessEvidence, basketballEvidence, footballEvidence};
+module.exports = {REQUIREMENTS, fitModelWeight, clusteredMean, assessMarket, assessEvidence, basketballEvidence, footballEvidence};
