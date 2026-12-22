@@ -127,15 +127,23 @@
     return state.sport === 'basketball' && !String(state.dataset.basketball || '').startsWith('history:');
   }
 
+  // The drawer module loads on first use, so a move elsewhere during that wait has to cancel the pending open.
+  let playerRequest = 0;
   async function openPlayer(playerId, options) {
+    const request = ++playerRequest;
     await root.PSLModuleLoader.loadAppModule('drawer');
+    if (request !== playerRequest) return;
     root.PSLDrawer.open(playerId, options);
+  }
+  function dismissPlayer() {
+    playerRequest++;
+    root.PSLDrawer?.dismiss();
   }
 
   async function go(destinationId, sectionId) {
     const target = Nav.targetFor(destinationId, sectionId, currentCaps());
     if (!target) return;
-    root.PSLDrawer?.dismiss();
+    dismissPlayer();
     showNotice('');
     closeLayers();
     if (compactQuery.matches) setSidebar('collapsed');
@@ -252,5 +260,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy, canOpenPlayer, openPlayer};
+  root.PSLShell = {sync, go, setBusy, canOpenPlayer, openPlayer, dismissPlayer};
 })(window);

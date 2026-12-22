@@ -357,7 +357,7 @@ const settleFootballSearch = INTERACTIONS.debounce(() => frameFootballMatchCente
 const settlePredictionSearch = INTERACTIONS.debounce(() => framePredictions(), 140);
 
 async function showView(view, {scrollTop = false} = {}){
-  if (view !== state.view) window.PSLDrawer?.dismiss();
+  if (view !== state.view) window.PSLShell?.dismissPlayer();
   try {
     await prepareViewModules(view);
     return INTERACTIONS.transition(() => {
@@ -380,7 +380,7 @@ document.addEventListener('click', e => {
   if (!t) return;
   if (!t.disabled) MOTION?.animateControl(t.matches('input[type="checkbox"]') ? (t.closest('label') || t) : t);
   const d = t.dataset;
-  if (d.sport) { window.PSLDrawer?.dismiss(); setSport(d.sport); return; }
+  if (d.sport) { window.PSLShell?.dismissPlayer(); setSport(d.sport); return; }
   if (d.tabGo) { showView(d.tabGo, {scrollTop:true}); return; }
   if (d.openGame) { state.match = {gameId:d.openGame, fromPlayerId:state.selected, data:null, loading:false, error:null, lineupPlayerId:null}; showView('match', {scrollTop:true}); return; }
   if (d.streakTeam) { state.teamSel = d.streakTeam; showView('teams', {scrollTop:true}); return; }

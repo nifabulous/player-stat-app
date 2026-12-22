@@ -155,3 +155,34 @@ test('the personal fouls section shows loading and error states instead of vanis
   context.DRAWER.sections = {pf: {status: 'ready', data: {}}};
   assert.equal(context.fouls(), '', 'ready with no upcoming projection stays out of the way');
 });
+
+test('a move elsewhere while the drawer module loads cancels the pending open', async () => {
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'public', 'shell.js'), 'utf8');
+  const start = shell.indexOf('  // The drawer module loads on first use');
+  const end = shell.indexOf('  async function go(destinationId');
+  const opened = [];
+  const pending = [];
+  const release = () => pending.splice(0).forEach(resolve => resolve());
+  const root = {PSLModuleLoader: {loadAppModule: () => new Promise(resolve => pending.push(resolve))}, PSLDrawer: {open: id => opened.push(id), dismiss: () => {}}};
+  const context = {root};
+  vm.runInNewContext(`${shell.slice(start, end)}; this.api = {openPlayer, dismissPlayer};`, context);
+  const stale = context.api.openPlayer('a');
+  context.api.dismissPlayer();
+  release();
+  await stale;
+  assert.deepEqual(opened, [], 'the player is not opened over the page the user moved to');
+  const first = context.api.openPlayer('b');
+  const second = context.api.openPlayer('c');
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(opened, ['c'], 'only the latest request opens');
+});
+
+test('a known available status without a report is stated, not replaced by no report', () => {
+  const start = source.indexOf('function drawerAvailabilityBlock');
+  const end = source.indexOf('function drawerFormBlock');
+  const context = {PSLSpecialistModel: {availabilityBadge: () => null}, esc: value => String(value), drawerBlock: (title, body) => body, drawerGuard: (names, render) => render(), drawerStatus: () => ({status: 'available', report: null})};
+  vm.runInNewContext(`${source.slice(start, end)}; this.block = drawerAvailabilityBlock;`, context);
+  assert.match(context.block(), /Available/);
+  assert.doesNotMatch(context.block(), /No injury report/);
+});

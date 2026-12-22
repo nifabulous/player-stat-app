@@ -45,7 +45,7 @@ function specDetail(agentKey, row, span){
   const M = PSLSpecialistModel;
   const report = row.report;
   const badge = M.availabilityBadge(row.status);
-  const availability = report || badge
+  const availability = report || badge || row.status === 'available'
     ? `<p>${badge ? esc(badge.label) : row.status === 'available' ? 'Available' : 'Status n/a'}${report?.comment ? `. ${esc(report.comment)}` : ''}</p>${report?.source ? `<p class="note">Source ${esc(report.source)}${report.observedAt ? `, checked ${esc(M.timeWat(report.observedAt))} WAT, ${esc(M.ageText(report.observedAt, Date.now()))}` : ''}</p>` : ''}`
     : '<p>No injury report on file.</p>';
   const reasons = row.reasons.length ? `<ul>${row.reasons.map(reason => `<li>${esc(reason.text)}</li>`).join('')}</ul>` : '<p>No signals for this projection.</p>';

@@ -173,7 +173,7 @@ function drawerAvailabilityBlock(){
     const M = PSLSpecialistModel;
     const {status, report} = drawerStatus();
     const badge = M.availabilityBadge(status);
-    if (!report && !badge) return '<p class="note">No injury report on file.</p>';
+    if (!report && !badge && status !== 'available') return '<p class="note">No injury report on file.</p>';
     const meta = report?.source ? `Source ${esc(report.source)}${report.observedAt ? `, checked ${esc(M.timeWat(report.observedAt))} WAT, ${esc(M.ageText(report.observedAt, Date.now()))}` : ''}` : '';
     const label = badge ? esc(badge.label) : status === 'available' ? 'Available' : 'Status n/a';
     return `<p>${label}${report?.shortComment ? `. ${esc(report.shortComment)}` : ''}</p>${meta ? `<p class="note">${meta}</p>` : ''}`;

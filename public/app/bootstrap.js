@@ -206,7 +206,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
 function restoreDrawer(){
   if (state.drawerPlayer && window.PSLShell?.canOpenPlayer()) { void window.PSLShell.openPlayer(state.drawerPlayer, {push:false}); return; }
   state.drawerPlayer = null;
-  window.PSLDrawer?.dismiss();
+  window.PSLShell?.dismissPlayer();
 }
 
 function renderFooter(){
