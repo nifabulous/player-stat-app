@@ -94,6 +94,7 @@ test('handles integer pushable lines with shared push-aware EV', () => {
   const noPush = computeMarketConsensus({
     side: 'over',
     line: 20,
+    targetProvider: 'stake',
     targetOdds: 2.0,
     targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
@@ -104,6 +105,7 @@ test('handles integer pushable lines with shared push-aware EV', () => {
 
   const missingLine = computeMarketConsensus({
     side: 'over',
+    targetProvider: 'stake',
     targetOdds: 2.0,
     targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
@@ -115,6 +117,7 @@ test('handles integer pushable lines with shared push-aware EV', () => {
   const futureTarget = computeMarketConsensus({
     side: 'over',
     line: 20.5,
+    targetProvider: 'stake',
     targetOdds: 2.2,
     targetCapturedAt: '2026-12-21T20:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',
@@ -123,10 +126,20 @@ test('handles integer pushable lines with shared push-aware EV', () => {
   assert.equal(futureTarget.breakEvenProbability, null, 'post-cutoff target price must be excluded');
   assert.equal(futureTarget.consensusEv, null);
 
+  assert.throws(() => computeMarketConsensus({
+    side: 'over',
+    line: 20.5,
+    targetOdds: 2.0,
+    targetCapturedAt: '2026-12-21T19:30:00.000Z',
+    asOf: '2026-12-21T20:00:00.000Z',
+    quotes,
+  }), /targetProvider is required/);
+
   const withPush = computeMarketConsensus({
     side: 'over',
     line: 20,
     pushProbability: 0.2,
+    targetProvider: 'stake',
     targetOdds: 2.2,
     targetCapturedAt: '2026-12-21T19:30:00.000Z',
     asOf: '2026-12-21T20:00:00.000Z',

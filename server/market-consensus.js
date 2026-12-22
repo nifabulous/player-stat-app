@@ -154,6 +154,9 @@ function computeMarketConsensus({
   const meetsMinBooks = references.length >= minReferenceBooks;
 
   const rawTargetPrice = finite(targetOdds);
+  if (rawTargetPrice !== null && !exclude) {
+    throw new Error('targetProvider is required when evaluating targetOdds');
+  }
   const targetTs = parseStrictIsoUtcMs(targetCapturedAt);
   const targetValid = rawTargetPrice !== null && rawTargetPrice > 1
     && Number.isFinite(targetTs) && targetTs <= cutoffMs && cutoffMs - targetTs <= maxAgeMs;
