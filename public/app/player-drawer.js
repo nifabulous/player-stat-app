@@ -2,7 +2,7 @@
    recent form, opponent and teammate context, bookmaker prices and past forecast accuracy. Each section loads
    on its own. Data handling is in player-drawer-model.js. Plan: docs/superpowers/plans/2026-12-22-ui-05-player-drawer.md */
 
-const DRAWER = {open: false, playerId: null, token: 0, trigger: null, base: null, pushed: false, window: 10, allThresholds: false, sections: {}, shared: {}, openDetails: new Set(), bound: false};
+const DRAWER = {open: false, playerId: null, token: 0, trigger: null, base: null, pushed: false, expectPop: false, window: 10, allThresholds: false, sections: {}, shared: {}, openDetails: new Set(), bound: false};
 const DRAWER_SHARED_MS = 5 * 60 * 1000;
 const DRAWER_BOOKMAKERS = {sportybet: 'SportyBet', stake: 'Stake'};
 
@@ -216,7 +216,8 @@ function drawerMadeChart(rows){
   const marks = rows.map((row, i) => {
     const x = left + slot * i + (slot - bar) / 2;
     const tip = `${drawerDate(row.scheduledAt)} ${row.opponent || ''}: ${M.num(row.tpm, 0)} made of ${M.num(row.tpa, 0)}${row.forecast === null ? '' : `, forecast ${M.num(row.forecast, 1)}`}`;
-    const column = row.tpm === null || row.tpm <= 0 ? '' : `<path class="actual" d="M${x} ${y(0)}V${y(row.tpm) + radius}q0-${radius} ${radius}-${radius}h${bar - 2 * radius}q${radius} 0 ${radius} ${radius}V${y(0)}z"/>`;
+    // A game with no makes still gets a stub on the baseline, so it cannot be mistaken for a missing game.
+    const column = row.tpm === null ? '' : row.tpm <= 0 ? `<rect class="actual" x="${x}" y="${y(0) - 2}" width="${bar}" height="2"/>` : `<path class="actual" d="M${x} ${y(0)}V${y(row.tpm) + radius}q0-${radius} ${radius}-${radius}h${bar - 2 * radius}q${radius} 0 ${radius} ${radius}V${y(0)}z"/>`;
     const dot = row.forecast === null ? '' : `<circle class="forecast" cx="${x + bar / 2}" cy="${y(row.forecast)}" r="4"/>`;
     const label = i % step === 0 ? `<text class="tick" x="${x + bar / 2}" y="${height - 6}" text-anchor="middle">${drawerDate(row.scheduledAt)}</text>` : '';
     return `<g><title>${esc(tip)}</title><rect class="hit" x="${left + slot * i}" y="${top}" width="${slot}" height="${height - top - bottom}"/>${column}${dot}</g>${label}`;
@@ -238,7 +239,7 @@ function drawerTrend(rows, key, title){
   const path = points.map((point, n) => `${n ? 'L' : 'M'}${x(point.i)} ${y(point.value)}`).join('');
   const last = points.at(-1);
   const hits = points.map(point => `<circle class="hit" cx="${x(point.i)}" cy="${y(point.value)}" r="9"><title>${drawerDate(point.at)}: ${M.num(point.value, 0)}</title></circle>`).join('');
-  return `<figure class="drawer-chart"><figcaption>${title}, most recent ${M.num(last.value, 0)}</figcaption>`
+  return `<figure class="drawer-chart"><figcaption>${title}: ${M.num(last.value, 0)} in the latest game</figcaption>`
     + `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${title} over the last ${rows.length} games. The games table lists every value."><path class="trend" d="${path}"/><circle class="trend-end" cx="${x(last.i)}" cy="${y(last.value)}" r="4"/>${hits}</svg></figure>`;
 }
 
@@ -347,26 +348,31 @@ function drawerClose(){
   DRAWER.pushed = false;
   state.drawerPlayer = null;
   drawerHide();
-  if (pushed) window.history.back();
+  // Going back fires popstate, which must not rebuild the page behind.
+  if (pushed) { DRAWER.expectPop = true; window.history.back(); }
   else syncViewUrl({mode: 'replace'});
 }
 
-// Closed because the user moved elsewhere. The new page writes its own URL.
+// Called when the user moves elsewhere, open or not. The new page writes its own URL, and Back afterwards is a
+// normal page change, so the drawer's memory of the old page is dropped.
 function drawerDismiss(){
-  if (!DRAWER.open) return;
+  DRAWER.base = null;
   DRAWER.pushed = false;
+  if (!DRAWER.open) return;
   state.drawerPlayer = null;
   drawerHide({restoreFocus: false});
 }
 
 // Back and Forward that only change the drawer are handled here, so the page behind is not rebuilt.
 function drawerPopstate(){
-  const params = new URLSearchParams(window.location.search);
-  const playerId = params.get('drawer');
-  const rest = drawerRest(window.location.search);
-  if (DRAWER.base === null || rest !== DRAWER.base || (!playerId && !DRAWER.open)) return false;
-  if (playerId) { DRAWER.pushed = true; state.drawerPlayer = playerId; drawerShow(playerId); }
-  else { DRAWER.pushed = false; state.drawerPlayer = null; drawerHide(); }
+  if (DRAWER.expectPop) { DRAWER.expectPop = false; return true; }
+  const playerId = new URLSearchParams(window.location.search).get('drawer');
+  if (DRAWER.base === null || drawerRest(window.location.search) !== DRAWER.base) return false;
+  if (playerId) { DRAWER.pushed = true; state.drawerPlayer = playerId; drawerShow(playerId); return true; }
+  if (!DRAWER.open) return false;
+  DRAWER.pushed = false;
+  state.drawerPlayer = null;
+  drawerHide();
   return true;
 }
 

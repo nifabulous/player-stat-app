@@ -1,0 +1,91 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app', 'player-drawer.js'), 'utf8');
+
+// Loads the drawer's open, close and history functions with the rendering and loading stubbed out.
+function harness(search = '?view=players') {
+  const location = {search};
+  const calls = [];
+  const element = {hidden: true, innerHTML: '', setAttribute() {}, querySelector: () => null, contains: () => false};
+  const context = {
+    URLSearchParams,
+    state: {},
+    location,
+    window: {location, history: {back: () => calls.push('back')}, matchMedia: () => ({matches: false})},
+    document: {getElementById: id => (id === 'playerDrawer' ? element : {inert: false, focus() {}}), contains: () => false, addEventListener() {}, createElement: () => element, body: {appendChild() {}}},
+    syncViewUrl: ({mode}) => {
+      calls.push(`sync:${mode}`);
+      const params = new URLSearchParams(location.search);
+      if (context.state.drawerPlayer) params.set('drawer', context.state.drawerPlayer); else params.delete('drawer');
+      location.search = `?${params}`;
+    },
+  };
+  const start = source.indexOf('const DRAWER = {');
+  const end = source.indexOf('const drawerSeason');
+  const openStart = source.indexOf('/* ---- Open and close ---- */');
+  const openEnd = source.indexOf("if (typeof document !== 'undefined' && !DRAWER.bound)");
+  const stubs = 'function drawerEnsureHost(){ return document.getElementById("playerDrawer"); } function drawerHost(){ return document.getElementById("playerDrawer"); } function drawerPhone(){ return false; } function drawerLoad(){ DRAWER.sections = {x: 1}; } function drawerRender(){}';
+  vm.runInNewContext(`${source.slice(start, end)}\n${stubs}\n${source.slice(openStart, openEnd)}; this.api = {open: drawerOpen, close: drawerClose, dismiss: drawerDismiss, popstate: drawerPopstate, DRAWER};`, context);
+  return {context, api: context.api, calls, location, element};
+}
+
+test('opening pushes one history entry and closing goes back without rebuilding the page', () => {
+  const {api, calls, location, element} = harness();
+  api.open('p1');
+  assert.deepEqual(calls, ['sync:push']);
+  assert.match(location.search, /drawer=p1/);
+  api.close();
+  assert.deepEqual(calls, ['sync:push', 'back']);
+  assert.equal(element.hidden, true);
+  location.search = '?view=players';
+  assert.equal(api.popstate(), true, 'the pop caused by closing is swallowed, so the page is not rebuilt');
+});
+
+test('switching players replaces the entry instead of stacking', () => {
+  const {api, calls} = harness();
+  api.open('p1');
+  api.open('p2');
+  assert.deepEqual(calls, ['sync:push', 'sync:replace']);
+});
+
+test('Back and Forward that only toggle the drawer are handled without a page restore', () => {
+  const {api, location, element, context} = harness();
+  api.open('p1');
+  location.search = '?view=players';
+  assert.equal(api.popstate(), true);
+  assert.equal(element.hidden, true);
+  assert.equal(context.state.drawerPlayer, null);
+  location.search = '?view=players&drawer=p1';
+  assert.equal(api.popstate(), true, 'Forward reopens it');
+  assert.equal(element.hidden, false);
+});
+
+test('after moving to another page, Back is a normal page restore', () => {
+  const {api, location} = harness();
+  api.open('p1');
+  api.dismiss();
+  location.search = '?view=players';
+  assert.equal(api.popstate(), false, 'the page behind must be rebuilt');
+  location.search = '?view=players&drawer=p1';
+  assert.equal(api.popstate(), false);
+});
+
+test('a popped entry for a different page always restores the page', () => {
+  const {api, location} = harness();
+  api.open('p1');
+  location.search = '?view=teams';
+  assert.equal(api.popstate(), false);
+});
+
+test('a drawer opened from a link closes by rewriting the URL, not by going back', () => {
+  const {api, calls} = harness('?view=players&drawer=p1');
+  api.open('p1', {push: false});
+  api.close();
+  assert.deepEqual(calls, ['sync:replace']);
+});

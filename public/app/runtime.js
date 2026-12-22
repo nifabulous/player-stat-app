@@ -357,6 +357,7 @@ const settleFootballSearch = INTERACTIONS.debounce(() => frameFootballMatchCente
 const settlePredictionSearch = INTERACTIONS.debounce(() => framePredictions(), 140);
 
 async function showView(view, {scrollTop = false} = {}){
+  if (view !== state.view) window.PSLDrawer?.dismiss();
   try {
     await prepareViewModules(view);
     return INTERACTIONS.transition(() => {
