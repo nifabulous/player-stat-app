@@ -167,3 +167,19 @@ test('fails closed when recommendation line or odds are null or blank', () => {
   assert.equal(report.malformedSnapshots.count, 1);
   db.close();
 });
+
+test('recovery-readiness route rejects non-ISO asOf timestamps', () => {
+  const {handlePredictionIntegrityRequest} = require('../server/prediction-integrity-route');
+  const db = openDb(':memory:');
+  let status = null;
+  let body = null;
+  handlePredictionIntegrityRequest({
+    db,
+    url: new URL('http://localhost:3000/api/predictions/recovery-readiness?asOf=December%2017,%201995'),
+    validId: () => true,
+    send: (s, b) => { status = s; body = b; },
+  });
+  assert.equal(status, 400);
+  assert.match(body.error, /valid ISO timestamp/);
+  db.close();
+});

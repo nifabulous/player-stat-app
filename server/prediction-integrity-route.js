@@ -4,6 +4,7 @@ const {readSport} = require('./db');
 const {memoByDbVersion} = require('./read-cache');
 const {auditPredictionIntegrity} = require('./prediction-integrity');
 const {buildNbaRecoveryReport} = require('./nba-recovery-report');
+const {parseStrictUtcMs} = require('./ledger-sequence');
 
 function handlePredictionIntegrityRequest({db, url, send, validId}) {
   const sport = url.searchParams.get('sport') || 'basketball';
@@ -13,7 +14,7 @@ function handlePredictionIntegrityRequest({db, url, send, validId}) {
   const season = seasonText || readSport(db, sport).meta.season || '2026/27';
   if (url.pathname === '/api/predictions/recovery-readiness') {
     const asOf = url.searchParams.get('asOf') || null;
-    if (asOf !== null && !Number.isFinite(Date.parse(asOf))) return send(400, {error: 'asOf must be a valid ISO timestamp'});
+    if (asOf !== null && !Number.isFinite(parseStrictUtcMs(asOf))) return send(400, {error: 'asOf must be a valid ISO timestamp'});
     return send(200, memoByDbVersion(db, `recovery-readiness|${JSON.stringify([sport, season, asOf])}`, () =>
       buildNbaRecoveryReport(db, {season, asOf})));
   }
