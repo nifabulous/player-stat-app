@@ -148,13 +148,13 @@ function runSportyBetPredictionRefresh({
         affectedGameIds: group.gameIds,
         cycleKey,
       });
-      const cycleStatus = cycleResult?.status || 'succeeded';
-      if (cycleStatus === 'failed' || cycleStatus === 'completed-with-warnings') {
+      const cycleStatus = cycleResult?.status || null;
+      if (cycleStatus !== 'succeeded') {
         failures.push({
           captureWindow: group.captureWindow,
           gameIds: group.gameIds,
-          status: cycleStatus,
-          error: cycleResult?.error || `prediction refresh returned ${cycleStatus}`,
+          status: cycleStatus || 'unknown',
+          error: cycleResult?.error || `prediction refresh returned ${cycleStatus || 'unknown'}`,
         });
         continue;
       }
