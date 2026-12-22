@@ -74,7 +74,7 @@ function buildDailyFootballSlipFromDb(db, {
     FROM ranked
     WHERE rn = 1
     ORDER BY kickoffTime ASC, matchId ASC
-    LIMIT 5000`).all(
+    LIMIT 5001`).all(
     normalizedBook,
     ...allowedMarkets,
     effectiveAsOfIso,
@@ -83,10 +83,12 @@ function buildDailyFootballSlipFromDb(db, {
     effectiveAsOfIso,
     effectiveAsOfIso,
   );
+  const truncated = quoteRows.length > 5000;
+  const boundedQuoteRows = truncated ? quoteRows.slice(0, 5000) : quoteRows;
 
   const matchIds = new Set();
   const latestQuotes = new Map();
-  for (const row of quoteRows) {
+  for (const row of boundedQuoteRows) {
     if (!ALLOWED_TEAM_MARKETS.has(String(row.market || '').trim().toLowerCase())) continue;
     const tipMs = parseStrictUtcMs(row.kickoffTime);
     const capMs = parseStrictUtcMs(row.capturedAt);
@@ -177,6 +179,7 @@ function buildDailyFootballSlipFromDb(db, {
     ...slip,
     asOf: effectiveAsOf,
     horizonHours,
+    truncated,
     scannedMatches: matchIds.size,
     matchesWithForecast: forecastByMatch.size,
     matchesMissingForecast,
