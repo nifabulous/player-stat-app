@@ -9,7 +9,8 @@ const {memoByDbVersion} = require('./read-cache');
 // every payload in read-cache.js. The server calls this at startup; a handler built without it syncs on first use.
 const synced = new WeakSet();
 function ensureCompetitionRegistry(db) {
-  if (synced.has(db)) return;
+  // The report worker reads through a connection that cannot write; the server has synced by then.
+  if (synced.has(db) || db.prepare('PRAGMA query_only').get().query_only) return;
   syncCompetitionRegistry(db);
   synced.add(db);
 }
