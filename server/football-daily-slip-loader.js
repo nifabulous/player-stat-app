@@ -35,9 +35,21 @@ function buildDailyFootballSlipFromDb(db, {
   const allowedMarkets = [...ALLOWED_TEAM_MARKETS];
   const marketMarks = allowedMarkets.map(() => '?').join(',');
 
-  // Push market, kickoff horizon, capture window, and latest-quote deduplication
-  // into SQL (keeping strict JS parseStrictUtcMs checks below as defense-in-depth).
-  const quoteRows = db.prepare(`WITH ranked AS (
+  // First narrow upcoming matches by kickoff window, then rank their latest
+  // pre-cutoff quote per market/line/selection (keeping strict JS checks below).
+  const quoteRows = db.prepare(`WITH upcoming AS (
+      SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime,
+        ht.name AS homeTeam, at.name AS awayTeam
+      FROM football_matches m
+      LEFT JOIN football_teams ht ON ht.id = m.home_team_id
+      LEFT JOIN football_teams at ON at.id = m.away_team_id
+      WHERE m.status != 'finished'
+        AND m.kickoff_time > ?
+        AND m.kickoff_time <= ?
+      ORDER BY m.kickoff_time ASC, m.id ASC
+      LIMIT 500
+    ),
+    ranked AS (
       SELECT q.match_id AS matchId,
         q.bookmaker,
         q.market,
@@ -47,24 +59,19 @@ function buildDailyFootballSlipFromDb(db, {
         q.entity_type AS entityType,
         q.captured_at AS capturedAt,
         q.imported_at AS importedAt,
-        m.match_date AS matchDate,
-        m.kickoff_time AS kickoffTime,
-        ht.name AS homeTeam,
-        at.name AS awayTeam,
+        u.matchDate,
+        u.kickoffTime,
+        u.homeTeam,
+        u.awayTeam,
         ROW_NUMBER() OVER (
           PARTITION BY q.match_id, lower(q.market), q.line, lower(TRIM(q.selection))
           ORDER BY q.captured_at DESC, q.imported_at DESC
         ) AS rn
-      FROM football_market_quotes q
-      JOIN football_matches m ON m.id = q.match_id
-      LEFT JOIN football_teams ht ON ht.id = m.home_team_id
-      LEFT JOIN football_teams at ON at.id = m.away_team_id
+      FROM upcoming u
+      JOIN football_market_quotes q ON q.match_id = u.id
       WHERE lower(q.bookmaker) = ?
         AND COALESCE(lower(q.entity_type), 'match') != 'player'
         AND lower(q.market) IN (${marketMarks})
-        AND m.status != 'finished'
-        AND m.kickoff_time > ?
-        AND m.kickoff_time <= ?
         AND q.captured_at >= ?
         AND q.captured_at <= ?
         AND q.imported_at <= ?
@@ -75,10 +82,10 @@ function buildDailyFootballSlipFromDb(db, {
     WHERE rn = 1
     ORDER BY kickoffTime ASC, matchId ASC
     LIMIT 5001`).all(
-    normalizedBook,
-    ...allowedMarkets,
     effectiveAsOfIso,
     maxKickoffIso,
+    normalizedBook,
+    ...allowedMarkets,
     minCapturedIso,
     effectiveAsOfIso,
     effectiveAsOfIso,
@@ -106,11 +113,21 @@ function buildDailyFootballSlipFromDb(db, {
   for (let i = 0; i < ids.length; i += 200) {
     const batch = ids.slice(i, i + 200);
     const marks = batch.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT id, match_id AS matchId, generated_at AS generatedAt,
-        cutoff_at AS cutoffAt, forecast_json AS forecastJson
-      FROM football_predictions
-      WHERE match_id IN (${marks})
-      ORDER BY generated_at DESC, id DESC`).all(...batch);
+    const rows = db.prepare(`WITH ranked_fp AS (
+        SELECT id, match_id AS matchId, generated_at AS generatedAt,
+          cutoff_at AS cutoffAt, forecast_json AS forecastJson,
+          ROW_NUMBER() OVER (
+            PARTITION BY match_id
+            ORDER BY generated_at DESC, id DESC
+          ) AS rn
+        FROM football_predictions
+        WHERE match_id IN (${marks})
+          AND generated_at <= ?
+          AND cutoff_at <= ?
+      )
+      SELECT id, matchId, generatedAt, cutoffAt, forecastJson
+      FROM ranked_fp
+      WHERE rn = 1`).all(...batch, effectiveAsOfIso, effectiveAsOfIso);
     for (const row of rows) {
       if (forecastByMatch.has(row.matchId)) continue;
       const genMs = parseStrictUtcMs(row.generatedAt);
