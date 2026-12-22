@@ -23,6 +23,9 @@ test('builds ordered low/expected/high minutes scenarios with risk penalties', (
 
   const zero = buildMinutesDistribution({expectedMinutes: 0});
   assert.deepEqual(zero.scenarios.map(s => s.minutes), [0, 0, 0]);
+
+  const heavyStarter = buildMinutesDistribution({expectedMinutes: 44, starter: true});
+  assert.equal(heavyStarter.expectedMinutes, 44, 'starter projection above 40 must not be clipped below regulation');
 });
 
 test('integrates stat threshold probability across low/expected/high minutes scenarios', () => {

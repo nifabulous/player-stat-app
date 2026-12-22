@@ -83,7 +83,7 @@ function buildMinutesDistribution({
   const blowoutLowPenalty = bRisk * 4.0;
   const foulLowPenalty = fRisk * 3.0;
 
-  const adjExpected = clamp(base + backToBackDelta, 0, starter === true ? 40 : REGULATION_MINUTES);
+  const adjExpected = clamp(base + backToBackDelta, 0, REGULATION_MINUTES);
   const lowMinutes = clamp(adjExpected - Math.min(12, empiricalLowGap + blowoutLowPenalty + foulLowPenalty), 0, adjExpected);
   const highMinutes = clamp(adjExpected + Math.min(10, empiricalHighGap), adjExpected, REGULATION_MINUTES);
 
