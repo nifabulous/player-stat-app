@@ -161,3 +161,38 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     {market: 'total_goals', line: 0.5, selection: 'Over 3.5'},
   ), null);
 });
+
+test('allows N+ cards_total selection without separate line field (Issue #235)', () => {
+  const slip = buildLowOddsFootballSlip([
+    makeLeg(20, {market: 'cards_total', line: null, selection: '3+', odds: 1.25, modelProbability: 0.85, pushProbability: 0}),
+  ], {
+    provider: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+  });
+  assert.equal(slip.legCount, 1);
+  assert.equal(slip.legs[0].selection, '3+');
+  assert.equal(slip.legs[0].line, null);
+});
+
+test('daily slip route rejects non-ISO asOf and invalid minEdge', () => {
+  const {handleFootballRequest} = require('../server/football-route');
+  let status = null;
+  let body = null;
+  handleFootballRequest({
+    db: {},
+    url: new URL('http://localhost:3000/api/football/daily-slip?asOf=not-a-date'),
+    memoByDbVersion: (_db, _key, fn) => fn(),
+    send: (s, b) => { status = s; body = b; return true; },
+  });
+  assert.equal(status, 400);
+  assert.match(body.error, /ISO/);
+
+  handleFootballRequest({
+    db: {},
+    url: new URL('http://localhost:3000/api/football/daily-slip?minEdge=0'),
+    memoByDbVersion: (_db, _key, fn) => fn(),
+    send: (s, b) => { status = s; body = b; return true; },
+  });
+  assert.equal(status, 400);
+  assert.match(body.error, /strictly positive/);
+});

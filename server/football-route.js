@@ -8,6 +8,8 @@ const {listFootballMarketQuotes} = require('./football-market-quotes');
 const {evaluateFootballMarketQuotes, SUPPORTED_FAMILIES} = require('./football-market-evaluation');
 const {listFootballPlayerProps, SUPPORTED_PROP_MARKETS} = require('./football-player-props');
 const {buildFootballCanaryReport} = require('./football-canary');
+const {buildDailyFootballSlipFromDb} = require('./football-daily-slip-loader');
+const {parseStrictUtcMs} = require('./ledger-sequence');
 const {SEASON_FLOOR, readFootballSeason, redirectSeasonId} = require('./football-table-store');
 
 function handleFootballRequest({db, url, send, memoByDbVersion}) {
@@ -76,6 +78,28 @@ function handleFootballRequest({db, url, send, memoByDbVersion}) {
         limit: Number(limitText),
         cutoffAt: cutoffText || new Date().toISOString(),
       }), {maxAgeMs: 60_000});
+      return send(200, result, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
+    } catch (error) {
+      return send(400, {error: error.message});
+    }
+  }
+  if (url.pathname === '/api/football/daily-slip') {
+    const bookmaker = url.searchParams.get('bookmaker') || 'sportybet';
+    const asOf = url.searchParams.get('asOf') || null;
+    const minEdgeText = url.searchParams.get('minEdge');
+    const parlayStakeText = url.searchParams.get('parlayStake');
+    const singleStakeText = url.searchParams.get('singleStake');
+    if (!/^[A-Za-z][A-Za-z0-9._-]{1,40}$/.test(bookmaker)) return send(400, {error: 'bookmaker is invalid'});
+    if (asOf !== null && !Number.isFinite(parseStrictUtcMs(asOf))) return send(400, {error: 'asOf must be a valid ISO timestamp'});
+    const minEdge = minEdgeText === null ? 0.02 : Number(minEdgeText);
+    if (!Number.isFinite(minEdge) || minEdge <= 0) return send(400, {error: 'minEdge must be strictly positive'});
+    const parlayStake = parlayStakeText === null ? null : Number(parlayStakeText);
+    const singleStake = singleStakeText === null ? null : Number(singleStakeText);
+    try {
+      const key = `football-daily-slip|${JSON.stringify([bookmaker, asOf, minEdge, parlayStake, singleStake])}`;
+      const result = memoByDbVersion(db, key, () => buildDailyFootballSlipFromDb(db, {
+        bookmaker, asOf, minEdge, parlayStake, singleStake,
+      }));
       return send(200, result, 'application/json; charset=utf-8', {cacheControl: 'private, max-age=30, stale-while-revalidate=60'});
     } catch (error) {
       return send(400, {error: error.message});
