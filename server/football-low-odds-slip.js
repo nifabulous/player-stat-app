@@ -143,7 +143,9 @@ function estimateTeamMarketProbability(forecast, {market, line, selection} = {})
     if (lambda === null || lambda < 0) return null;
     const plusMatch = /^(\d+)\+$/.exec(sel);
     if (plusMatch) {
-      return {probability: poissonAtLeast(lambda, Number(plusMatch[1])), pushProbability: 0};
+      const threshold = Number(plusMatch[1]);
+      if (!Number.isSafeInteger(threshold) || threshold < 0 || threshold > MAX_SUPPORTED_LINE) return null;
+      return {probability: poissonAtLeast(lambda, threshold), pushProbability: 0};
     }
     if (numLine === null) return null;
     if (sel.startsWith('over')) {

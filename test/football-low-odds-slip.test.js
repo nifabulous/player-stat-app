@@ -145,4 +145,8 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     {expectedGoals: {home: 1.8, away: 1.1, total: 2.9}},
     {market: 'total_goals', line: 100000, selection: 'Over 100000'},
   ), null);
+  assert.equal(estimateTeamMarketProbability(
+    {expectedCards: {total: 4.2}},
+    {market: 'cards_total', selection: '999999999+'},
+  ), null);
 });
