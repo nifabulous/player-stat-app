@@ -129,7 +129,9 @@ function drawerNextGame(){
   const projection = drawerProjection();
   const upcoming = DRAWER.sections.games?.data?.teamSchedule?.upcoming?.[0];
   const when = iso => `${new Date(Date.parse(iso) + 3600000).toISOString().slice(8, 10)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][new Date(Date.parse(iso) + 3600000).getUTCMonth()]}, ${M.timeWat(iso)} WAT`;
-  let line = 'No upcoming game on record.';
+  // Saying there is no game while the schedule is still loading would be a wrong claim.
+  const settled = ['games', 'three'].every(name => ['ready', 'error'].includes(DRAWER.sections[name]?.status));
+  let line = settled ? 'No upcoming game on record.' : 'Loading next game…';
   if (projection) line = `${projection.teamName && String(projection.matchup || '').startsWith(projection.teamName) ? 'at' : 'vs'} ${projection.opponentName}, ${when(projection.scheduledAt)}`;
   else if (upcoming) {
     const team = drawerPlayer().team;

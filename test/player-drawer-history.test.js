@@ -89,3 +89,17 @@ test('a drawer opened from a link closes by rewriting the URL, not by going back
   api.close();
   assert.deepEqual(calls, ['sync:replace']);
 });
+
+test('the next game line never claims there is no game while the data is still loading', () => {
+  const start = source.indexOf('function drawerNextGame');
+  const end = source.indexOf('function drawerProjectionBlock');
+  const context = {PSLSpecialistModel: {timeWat: () => '02:00'}, esc: value => String(value), drawerProjection: () => null, drawerPlayer: () => ({team: 'Home'}), DRAWER: {sections: {}}};
+  vm.runInNewContext(`${source.slice(start, end)}; this.next = drawerNextGame;`, context);
+  assert.match(context.next(), /Loading next game/);
+  context.DRAWER.sections = {games: {status: 'ready', data: {}}};
+  assert.match(context.next(), /Loading next game/, 'still waiting on the projections');
+  context.DRAWER.sections = {games: {status: 'ready', data: {}}, three: {status: 'error'}};
+  assert.match(context.next(), /No upcoming game on record/);
+  context.DRAWER.sections = {games: {status: 'ready', data: {teamSchedule: {upcoming: [{scheduledAt: '2026-12-22T01:00:00.000Z', awayTeam: 'Home', homeTeam: 'Rival'}]}}}, three: {status: 'ready', data: {}}};
+  assert.match(context.next(), /at Rival, 22 Dec, 02:00 WAT/);
+});
