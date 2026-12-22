@@ -54,33 +54,35 @@ function marketOverProbability(overOdds, underOdds) {
 }
 
 function filterPreCutoffHistory(history, asOf) {
-  if (!Array.isArray(history)) return [];
-  const cutoffMs = asOf !== null && asOf !== undefined ? Date.parse(asOf) : NaN;
-  if (asOf !== null && asOf !== undefined && !Number.isFinite(cutoffMs)) {
+  if (asOf === null || asOf === undefined || typeof asOf !== 'string' || !asOf.trim()) {
     throw new Error('asOf must be a valid ISO timestamp');
   }
+  const cutoffMs = Date.parse(asOf);
+  if (!Number.isFinite(cutoffMs)) {
+    throw new Error('asOf must be a valid ISO timestamp');
+  }
+  if (!Array.isArray(history)) return [];
   const out = [];
   for (const row of history) {
     if (!row || typeof row !== 'object') continue;
     const val = finite(row.value);
     if (val === null || val < 0) continue;
-    if (Number.isFinite(cutoffMs)) {
-      const ts = typeof row.scheduledAt === 'string' && row.scheduledAt.trim()
-        ? Date.parse(row.scheduledAt)
-        : NaN;
-      if (!Number.isFinite(ts) || ts >= cutoffMs) continue;
-    }
+    const schedMs = typeof row.scheduledAt === 'string' && row.scheduledAt.trim()
+      ? Date.parse(row.scheduledAt)
+      : NaN;
+    const obsMs = typeof row.observedAt === 'string' && row.observedAt.trim()
+      ? Date.parse(row.observedAt)
+      : NaN;
+    if (!Number.isFinite(schedMs) || schedMs >= cutoffMs) continue;
+    if (!Number.isFinite(obsMs) || obsMs > cutoffMs) continue;
     out.push({
       value: val,
       minutes: finite(row.minutes),
-      scheduledAt: row.scheduledAt || null,
+      scheduledAt: row.scheduledAt,
+      observedAt: row.observedAt,
     });
   }
-  out.sort((a, b) => {
-    const am = a.scheduledAt ? Date.parse(a.scheduledAt) : 0;
-    const bm = b.scheduledAt ? Date.parse(b.scheduledAt) : 0;
-    return am - bm;
-  });
+  out.sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
   return out;
 }
 
@@ -168,13 +170,28 @@ function scoreModel(observations, modelKey) {
   };
 }
 
-// Evaluates all specified models strictly on the SAME subset of observations
-// where every requested model has a valid probability in [0, 1].
+function isPushObservation(obs) {
+  if (obs.push === true || obs.outcome === 'push' || obs.result === 'push' || obs.won === null) return true;
+  const line = finite(obs.line);
+  const actual = finite(obs.actualValue);
+  return line !== null && Number.isInteger(line) && actual !== null && actual === line;
+}
+
+// Evaluates all specified models strictly on the SAME non-push subset of
+// observations where every requested model has a valid probability in [0, 1].
 function evaluateBenchmarks(observations = [], modelKeys = null) {
-  const validObs = (Array.isArray(observations) ? observations : []).filter(obs => {
-    if (!obs || typeof obs !== 'object') return false;
-    return obs.won === true || obs.won === false || obs.won === 1 || obs.won === 0;
-  });
+  const validObs = [];
+  let pushesExcluded = 0;
+  for (const obs of Array.isArray(observations) ? observations : []) {
+    if (!obs || typeof obs !== 'object') continue;
+    if (isPushObservation(obs)) {
+      pushesExcluded += 1;
+      continue;
+    }
+    if (obs.won === true || obs.won === false || obs.won === 1 || obs.won === 0) {
+      validObs.push(obs);
+    }
+  }
 
   const keys = Array.isArray(modelKeys) && modelKeys.length
     ? [...new Set(modelKeys)]
@@ -195,7 +212,8 @@ function evaluateBenchmarks(observations = [], modelKeys = null) {
     .sort((a, b) => results[a].logLoss - results[b].logLoss || a.localeCompare(b));
 
   return {
-    totalObservations: validObs.length,
+    totalObservations: validObs.length + pushesExcluded,
+    pushesExcluded,
     commonObservations: common.length,
     excludedObservations: validObs.length - common.length,
     rankedByLogLoss,

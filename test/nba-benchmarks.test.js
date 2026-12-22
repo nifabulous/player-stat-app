@@ -9,9 +9,22 @@ test('builds B0-B4 benchmark forecasts strictly from pre-cutoff history', () => 
     value: i < 5 ? 4 : 8,
     minutes: 30,
     scheduledAt: `2026-12-${String(i + 1).padStart(2, '0')}T01:00:00.000Z`,
+    observedAt: `2026-12-${String(i + 1).padStart(2, '0')}T04:00:00.000Z`,
   }));
+  // Pre-cutoff schedule but post-cutoff observation must be excluded.
+  history.push({
+    value: 50,
+    minutes: 30,
+    scheduledAt: '2026-12-19T23:00:00.000Z',
+    observedAt: '2026-12-20T02:00:00.000Z',
+  });
   // Post-cutoff outlier must be excluded.
-  history.push({value: 99, minutes: 30, scheduledAt: '2026-12-22T01:00:00.000Z'});
+  history.push({
+    value: 99,
+    minutes: 30,
+    scheduledAt: '2026-12-22T01:00:00.000Z',
+    observedAt: '2026-12-22T04:00:00.000Z',
+  });
 
   const out = buildBenchmarkForecasts({
     history,
@@ -30,6 +43,7 @@ test('builds B0-B4 benchmark forecasts strictly from pre-cutoff history', () => 
   assert.equal(out.b3_minutesAdjusted.mean, 7);
   assert.equal(out.b4_market.overProbability, 0.5);
   assert.ok(out.b1_last5.overProbability > out.b0_season.overProbability);
+  assert.throws(() => buildBenchmarkForecasts({history, line: 5.5}), /valid ISO timestamp/);
 });
 
 test('evaluateBenchmarks scores all models strictly on identical common observations', () => {
@@ -61,10 +75,22 @@ test('evaluateBenchmarks scores all models strictly on identical common observat
         b6_challenger: {probability: 0.01, mean: 1},
       },
     },
+    // Push on integer line must be excluded rather than scored as a loss.
+    {
+      won: false,
+      line: 6,
+      actualValue: 6,
+      models: {
+        b0_season: {probability: 0.8, mean: 8},
+        b4_market: {probability: 0.5, mean: null},
+        b6_challenger: {probability: 0.7, mean: 7},
+      },
+    },
   ];
 
   const report = evaluateBenchmarks(observations, ['b0_season', 'b4_market', 'b6_challenger']);
-  assert.equal(report.totalObservations, 3);
+  assert.equal(report.totalObservations, 4);
+  assert.equal(report.pushesExcluded, 1);
   assert.equal(report.commonObservations, 2);
   assert.equal(report.excludedObservations, 1);
   assert.deepEqual(report.rankedByLogLoss, ['b6_challenger', 'b4_market', 'b0_season']);
