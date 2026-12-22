@@ -78,6 +78,7 @@ test('tracks players projected for zero minutes who subsequently play in a final
       projections: [
         {gameId: 'g1', playerId: 'p-miss', playerName: 'Surprise Active', expectedMinutes: 0, injuryStatus: 'out'},
         {gameId: 'g1', playerId: 'p-dnp', playerName: 'Actually Out', expectedMinutes: 0, injuryStatus: 'out'},
+        {gameId: 'g1', playerId: 'p-miss', playerName: 'Null Minutes', expectedMinutes: null, injuryStatus: 'unknown'},
       ],
     }),
   );

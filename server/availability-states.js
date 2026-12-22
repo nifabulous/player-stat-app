@@ -108,7 +108,7 @@ function findZeroMinutePlayedMisses(db, {season = '2026/27', agentName = 'three-
     const list = parsed?.projections || parsed?.allProjections || [];
     for (const item of list) {
       if (!item?.gameId || !item?.playerId) continue;
-      if (Number(item.expectedMinutes) !== 0) continue;
+      if (typeof item.expectedMinutes !== 'number' || item.expectedMinutes !== 0) continue;
       const key = `${run.id}\0${item.gameId}\0${item.playerId}`;
       if (seen.has(key)) continue;
       seen.add(key);
