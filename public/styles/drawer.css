@@ -2,6 +2,7 @@
 /* Chart hues are validated against both surfaces for colour vision deficiency and contrast. */
 :root{--chart-actual:#2F7FC1;--chart-forecast:#D97757}
 .drawer{position:fixed;top:0;right:0;bottom:0;z-index:60;display:flex;flex-direction:column;width:min(460px,100vw);background:var(--surface);border-left:1px solid var(--line-strong)}
+.drawer[hidden]{display:none}
 .drawer-head{display:flex;align-items:flex-start;gap:12px;padding:16px;border-bottom:1px solid var(--line)}
 .drawer-who{flex:1;min-width:0}
 .drawer-who h2{margin:0;font-size:22px;line-height:1.2}

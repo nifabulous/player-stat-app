@@ -103,3 +103,8 @@ test('the next game line never claims there is no game while the data is still l
   context.DRAWER.sections = {games: {status: 'ready', data: {teamSchedule: {upcoming: [{scheduledAt: '2026-12-22T01:00:00.000Z', awayTeam: 'Home', homeTeam: 'Rival'}]}}}, three: {status: 'ready', data: {}}};
   assert.match(context.next(), /at Rival, 22 Dec, 02:00 WAT/);
 });
+
+test('a closed drawer is not displayed, whatever its layout rules say', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles', 'drawer.css'), 'utf8');
+  assert.match(css, /\.drawer\[hidden\]\{display:none\}/);
+});
