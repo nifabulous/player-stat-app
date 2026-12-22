@@ -38,6 +38,7 @@ const LINE_REQUIRED_MARKETS = new Set([
   'cards_first_half',
   'cards_second_half',
   'handicap',
+  'handicap_3way',
 ]);
 
 const DEFAULT_MIN_ODDS = 1.08;
@@ -84,13 +85,18 @@ function poissonAtMost(lambda, threshold) {
   return Math.min(1, Math.max(0, cdf));
 }
 
+function isIntegerOrHalfLine(line) {
+  return line !== null && Number.isFinite(line) && Math.abs(line * 2 - Math.round(line * 2)) < 1e-9;
+}
+
 // Derives a baseline Poisson probability for supported team/game goal, corner,
 // and card markets from a `football_predictions` forecast object. Returns null
-// when the forecast lacks the required lambda or the market is unsupported.
+// when the forecast lacks the required lambda or the market/line is unsupported.
 function estimateTeamMarketProbability(forecast, {market, line, selection} = {}) {
   if (!forecast || typeof forecast !== 'object') return null;
   const sel = String(selection || '').trim().toLowerCase();
   const numLine = finite(line);
+  if (numLine !== null && !isIntegerOrHalfLine(numLine)) return null;
   const xgHome = finite(forecast.expectedGoals?.home);
   const xgAway = finite(forecast.expectedGoals?.away);
   const xgTotal = finite(forecast.expectedGoals?.total) ?? (xgHome !== null && xgAway !== null ? xgHome + xgAway : null);
@@ -220,12 +226,17 @@ function buildLowOddsFootballSlip(candidates = [], {
     const impMs = raw.importedAt ? parseStrictUtcMs(raw.importedAt) : capMs;
     const tipMs = parseStrictUtcMs(raw.kickoffTime);
     const forecastMs = parseStrictUtcMs(raw.forecastGeneratedAt);
+    const forecastCutoffMs = raw.forecastCutoffAt ? parseStrictUtcMs(raw.forecastCutoffAt) : null;
     if (!Number.isFinite(capMs) || !Number.isFinite(impMs) || !Number.isFinite(tipMs)) {
       reject('invalid-timestamp');
       continue;
     }
     if (!Number.isFinite(forecastMs)) {
       reject('invalid-forecast-timestamp');
+      continue;
+    }
+    if (forecastCutoffMs !== null && (!Number.isFinite(forecastCutoffMs) || forecastCutoffMs > forecastMs || forecastCutoffMs > cutoffMs)) {
+      reject('invalid-forecast-cutoff');
       continue;
     }
     if (capMs > cutoffMs || impMs > cutoffMs) { reject('after-asOf'); continue; }
@@ -238,20 +249,38 @@ function buildLowOddsFootballSlip(candidates = [], {
       reject('odds-outside-band');
       continue;
     }
-    const prob = finite(raw.modelProbability);
-    if (prob === null || prob <= 0 || prob >= 1) {
-      reject('missing-model-probability');
-      continue;
-    }
     const selection = String(raw.selection || '').trim();
     if (!selection) {
       reject('missing-selection');
       continue;
     }
-    const pushProb = finite(raw.pushProbability);
     const numLine = finite(raw.line);
     if (LINE_REQUIRED_MARKETS.has(market) && numLine === null) {
       reject('missing-line');
+      continue;
+    }
+    if (numLine !== null && !isIntegerOrHalfLine(numLine)) {
+      reject('unsupported-quarter-line');
+      continue;
+    }
+
+    let prob = null;
+    let pushProb = null;
+    if (raw.forecast && typeof raw.forecast === 'object') {
+      const derived = estimateTeamMarketProbability(raw.forecast, {market, line: numLine, selection});
+      if (!derived) { reject('missing-model-probability'); continue; }
+      prob = finite(derived.probability);
+      pushProb = finite(derived.pushProbability);
+    } else {
+      if (!raw.forecastId || forecastCutoffMs === null) {
+        reject('missing-forecast-provenance');
+        continue;
+      }
+      prob = finite(raw.modelProbability);
+      pushProb = finite(raw.pushProbability);
+    }
+    if (prob === null || prob <= 0 || prob >= 1) {
+      reject('missing-model-probability');
       continue;
     }
     const isIntegerLine = numLine !== null && Number.isInteger(numLine);
@@ -287,6 +316,7 @@ function buildLowOddsFootballSlip(candidates = [], {
       edge: round(edge, 4),
       capturedAt: new Date(capMs).toISOString(),
       forecastGeneratedAt: new Date(forecastMs).toISOString(),
+      forecastId: raw.forecastId || null,
     });
   }
 

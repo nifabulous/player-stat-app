@@ -21,6 +21,8 @@ function makeLeg(idx, overrides = {}) {
     modelProbability: 0.88,
     capturedAt: '2026-12-22T20:00:00.000Z',
     importedAt: '2026-12-22T20:01:00.000Z',
+    forecastId: `fp-${idx}`,
+    forecastCutoffAt: '2026-12-22T20:02:00.000Z',
     forecastGeneratedAt: '2026-12-22T20:05:00.000Z',
     ...overrides,
   };
@@ -95,11 +97,14 @@ test('estimates Poisson team-market probabilities from football forecast', () =>
   assert.ok(cards3p.probability > 0.75);
 });
 
-test('enforces forecast cutoff, missing line rejection, push-aware fair odds, and non-negative stakes', () => {
+test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line rejection, push-aware fair odds, and non-negative stakes', () => {
   const slip = buildLowOddsFootballSlip([
     makeLeg(1, {line: 4, selection: 'Under 4', odds: 1.30, modelProbability: 0.65, pushProbability: 0.25}),
     makeLeg(2, {forecastGeneratedAt: '2026-12-22T22:00:00.000Z'}), // forecast after asOf
     makeLeg(3, {line: null}), // missing required line
+    makeLeg(4, {line: 2.25, selection: 'Over 2.25'}), // unsupported Asian quarter line
+    makeLeg(5, {market: 'handicap_3way', line: null, selection: 'Home (0:1)'}), // missing 3-way line
+    makeLeg(6, {forecastId: null}), // missing provenance
   ], {
     provider: 'sportybet',
     asOf: '2026-12-22T21:00:00.000Z',
@@ -110,7 +115,9 @@ test('enforces forecast cutoff, missing line rejection, push-aware fair odds, an
   assert.equal(slip.legs[0].fairOdds, 1.154);
   assert.equal(slip.fairParlayOdds, null);
   assert.equal(slip.rejectedByReason['forecast-after-asOf'], 1);
-  assert.equal(slip.rejectedByReason['missing-line'], 1);
+  assert.equal(slip.rejectedByReason['missing-line'], 2);
+  assert.equal(slip.rejectedByReason['unsupported-quarter-line'], 1);
+  assert.equal(slip.rejectedByReason['missing-forecast-provenance'], 1);
 
   assert.throws(() => buildLowOddsFootballSlip([], {
     asOf: '2026-12-22T21:00:00.000Z',
