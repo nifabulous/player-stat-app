@@ -12,7 +12,7 @@ const {classifyProduct} = require('./agents/three-pm-eval');
 const LAGOS_OFFSET = 3600000; // Africa/Lagos is UTC+1 all year.
 const PRICES = ['not-standalone', 'sgm', 'unspecified', 'standalone'];
 const SELECTION_LIMIT = 100;
-const ID_BATCH = 200; // Keeps each query well inside the parameter limit and bounds the rows held at once.
+const ID_BATCH = 200; // Keeps each query well inside the parameter limit.
 const DECIDED = new Set(['win', 'loss']);
 const GRADED = new Set(['win', 'loss', 'push']);
 
@@ -57,20 +57,28 @@ function batches(ids) {
 
 // Runs a query for just the ids the selections name.
 const rowsFor = (db, ids, sql) => batches(ids).flatMap(batch => db.prepare(sql(batch.map(() => '?').join(','))).all(...batch));
-const captureKey = row => JSON.stringify([row.gameId, row.playerId, row.market, row.provider]);
-
-// One batch of games at a time, so the captured prices of a whole season are never held together.
+// Reads only the prices captured after each selection and captured and imported before its tip-off, a batch of
+// selections at a time, so neither the rows read nor the memory used grows with the rest of the price history.
 function closingMovements(db, entries) {
-  const byGame = Map.groupBy(entries, entry => entry.gameId);
+  const query = db.prepare(`WITH wanted AS (
+      SELECT key AS position, json_extract(value, '$[0]') AS gameId, json_extract(value, '$[1]') AS playerId,
+        json_extract(value, '$[2]') AS market, json_extract(value, '$[3]') AS provider,
+        json_extract(value, '$[4]') AS taken, json_extract(value, '$[5]') AS tip
+      FROM json_each(?))
+    SELECT w.position, ml.captured_at AS capturedAt, ml.imported_at AS importedAt, ml.line, ml.over_odds AS overOdds,
+      ml.under_odds AS underOdds, ml.source_url AS sourceUrl, json_extract(ml.payload_json, '$.product') AS payloadProduct
+    FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id = w.playerId AND ml.market = w.market
+    WHERE ml.provider = w.provider AND julianday(ml.captured_at) > julianday(w.taken)
+      AND julianday(ml.captured_at) < julianday(w.tip) AND julianday(ml.imported_at) < julianday(w.tip)
+      AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL`);
+  const typed = entries.filter(entry => entry.product !== 'unspecified');
   const moved = new Map();
-  for (const batch of batches([...byGame.keys()])) {
-    const rows = rowsFor(db, batch, marks => `SELECT game_id AS gameId, player_id AS playerId, market, provider,
-        captured_at AS capturedAt, imported_at AS importedAt, line, over_odds AS overOdds, under_odds AS underOdds,
-        source_url AS sourceUrl, json_extract(payload_json, '$.product') AS payloadProduct
-      FROM market_lines WHERE game_id IN (${marks})
-        AND player_id IS NOT NULL AND over_odds IS NOT NULL AND under_odds IS NOT NULL AND line IS NOT NULL`);
-    const captures = Map.groupBy(rows.map(row => ({...row, product: classifyProduct(row.payloadProduct, row.sourceUrl)})), captureKey);
-    for (const entry of batch.flatMap(id => byGame.get(id))) moved.set(entry, movement(entry, captures.get(captureKey(entry))));
+  for (let start = 0; start < typed.length; start += ID_BATCH) {
+    const batch = typed.slice(start, start + ID_BATCH);
+    const wanted = batch.map(entry => [entry.gameId, entry.playerId, entry.market, entry.provider, entry.capturedAt, entry.scheduledAt]);
+    const later = Map.groupBy(query.all(JSON.stringify(wanted))
+      .map(row => ({...row, product: classifyProduct(row.payloadProduct, row.sourceUrl)})), row => row.position);
+    batch.forEach((entry, position) => moved.set(entry, movement(entry, later.get(position))));
   }
   return moved;
 }
