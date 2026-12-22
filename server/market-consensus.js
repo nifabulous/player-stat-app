@@ -93,7 +93,10 @@ function computeMarketConsensus({
   maxAgeHours = DEFAULT_MAX_QUOTE_AGE_HOURS,
   minReferenceBooks = DEFAULT_MIN_REFERENCE_BOOKS,
 } = {}) {
-  const normalizedSide = side === 'under' ? 'under' : 'over';
+  const normalizedSide = String(side ?? '').trim().toLowerCase();
+  if (normalizedSide !== 'over' && normalizedSide !== 'under') {
+    throw new Error('side must be "over" or "under"');
+  }
   const exclude = normalizeProvider(targetProvider);
   const numericMaxAge = finite(maxAgeHours);
   if (numericMaxAge === null || numericMaxAge <= 0 || numericMaxAge > 168) {

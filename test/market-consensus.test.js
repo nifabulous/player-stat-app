@@ -84,6 +84,7 @@ test('enforces asOf cutoff and rejects missing or malformed capture timestamps',
   assert.equal(result.references[0].capturedAt, '2026-12-21T19:00:00.000Z');
   assert.throws(() => computeMarketConsensus({asOf: 'invalid', quotes: []}), /valid ISO timestamp/);
   assert.throws(() => computeMarketConsensus({asOf: '2026-02-30T19:00:00.000Z', quotes: []}), /valid ISO timestamp/);
+  assert.throws(() => computeMarketConsensus({side: 'undre', asOf: '2026-12-21T20:00:00.000Z', quotes: []}), /side must be/);
 });
 
 test('handles integer pushable lines with shared push-aware EV', () => {
