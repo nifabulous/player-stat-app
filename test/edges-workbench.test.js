@@ -150,7 +150,14 @@ test('a submitted pick is approved only when it matches a saved candidate at the
   const judge = submittedPickJudge(db, {evaluatePick, cutoffAt: now});
   assert.equal(judge(saved).approved, true);
   assert.equal(judge({...saved, marketProbability: 0.9}).betProbability, judge(saved).betProbability, 'the saved probability wins');
-  for (const forged of [{odds: saved.odds + 1}, {line: saved.line + 1}, {gameId: 'other'}, {playerId: 'other'}]) {
+  for (const forged of [
+    {odds: saved.odds + 1},
+    {line: saved.line + 1},
+    {gameId: 'other'},
+    {playerId: 'other'},
+    {provider: 'sportybet'},
+    {product: 'sgm'},
+  ]) {
     assert.equal(judge({...saved, ...forged}).reason, 'price-not-verified');
   }
   assert.equal(submittedPickJudge(null, {evaluatePick})(saved).reason, 'price-not-verified');

@@ -6,8 +6,8 @@
 const {judgePick} = require('./pick-gate');
 const {listUnifiedEdges} = require('./edges-workbench');
 
-const IDENTITY = ['sport', 'gameId', 'playerId', 'market', 'side', 'line', 'odds'];
-const samePick = (left, right) => IDENTITY.every(field => String(left[field] ?? '').toLowerCase() === String(right[field] ?? '').toLowerCase());
+const IDENTITY = ['sport', 'gameId', 'playerId', 'provider', 'product', 'market', 'side', 'line', 'odds'];
+const samePick = (left, right) => IDENTITY.every(field => String(left[field] ?? '').trim().toLowerCase() === String(right[field] ?? '').trim().toLowerCase());
 
 function submittedPickJudge(db, {season, cutoffAt = null, evaluatePick = judgePick} = {}) {
   // A historical request sees only what was saved by its own cutoff, and no request sees the future.

@@ -12,16 +12,30 @@ This document tracks the next planned improvements for Player Stat Lab after the
 | #203 to #204 | Alternate Line Intelligence Engine (`server/alternate-lines.js`) and API route | Merged |
 | #205 | Quote freshness, suspension, future/post-kickoff validation, provider and product isolation, shared push-aware EV | Merged |
 | #206 | Server-side robustness resolver (`server/robustness-resolver.js`) with strict cutoff provenance | Merged |
+| #208 to #209 | SportyBet NBA player props & alternate milestone ladders, extended 3PM ladder (`p1Plus` to `p10Plus`) | Merged |
+| #210 to #214 | Shared market-anchored pick gate, settled evidence report (`npm run picks:evidence`), SportyBet team-total and duplicate-fixture fixes, read-cache performance pass, `stake-nba-capture` skill | Merged |
 
 ## Phase 2: Automated Alternate-Line Intelligence
 
 - **Capture available bookmaker ladders automatically.** Save primary and alternate lines independently with exact capture timestamps, provider, product, and suspension status.
 - **Evaluate every genuinely offered line.** Run the Alternate Line Intelligence Engine automatically against incoming player-prop captures without relying on manual API calls.
+- **Calculate exact incremental line worth.** Show the exact probability gained at each step (for example, `P(exact = 6)` when moving from Under 5.5 to Under 6.5) alongside the break-even shift and payout reduction.
 - **Store immutable evaluations and rejection reasons.** Record why each line passed, received `CONSIDER`, or received `PASS`/`RECHECK`.
-- **Surface comparisons in the specialist workspace.** Show the full line ladder (default and alternate lines side by side with odds, model probability, break-even probability, cushion, and stress-test survival) in the UI.
+- **Surface comparisons in the specialist workspace.** Show the full line ladder (default and alternate lines side by side with odds, model probability, consensus probability, break-even probability, cushion, incremental coverage, and stress-test survival) in the UI.
 - **Track line movement and closing prices.** Record subsequent snapshots for alternate lines to measure closing-line value (CLV).
 
-## Phase 3: Historical Strategy Comparison
+## Phase 3: Multi-Bookmaker Consensus and Opportunity Modelling
+
+- **Build an independent multi-bookmaker consensus engine.** Remove margin per bookmaker independently, compute the median fair probability across reference sources (excluding the bookmaker being evaluated), measure cross-book disagreement, and test the three-reference-bookmaker threshold in shadow mode.
+- **Separate underlying opportunities from conversion rates across specialists:**
+  - **Assists:** potential assists per minute, passes made, touches, time of possession, teammate shooting conversion.
+  - **Rebounds:** rebound chances per minute, contested vs uncontested rebounds, offensive vs defensive chances, opponent missed-shot projections, teammate competition.
+  - **Points / 3PM:** shot attempts, shot locations, free-throw attempts, catch-and-shoot opportunities, shot openness.
+  - **Steals / Blocks / Fouls / Turnovers:** deflections, opponent passing volume, rim attempts contested, drives defended, defensive pressure.
+- **Connect injury news to bookmaker reaction time.** Record when injury news is first observed, affected teammates, prior vs revised projections, and when each bookmaker moves, suspends, or reopens its lines.
+- **Separate data and settlement sources.** Keep player tracking (forecasting opportunities), live box scores (provisional), final official box scores (statistical evaluation), corrected official box scores (revised evaluation), and bookmaker settlement (actual ticket P&L) distinct.
+
+## Phase 4: Historical Strategy Comparison
 
 Evaluate the following strategies against identical historical fixtures using only genuinely observed pregame prices:
 
@@ -34,7 +48,7 @@ Evaluate the following strategies against identical historical fixtures using on
 | Highest model probability | Does prioritizing hit rate improve profitability? |
 | Highest expected value | Does prioritizing theoretical edge outperform alternatives? |
 
-## Phase 4: Parlay and SGM Evaluation
+## Phase 5: Parlay and SGM Evaluation
 
 - Capture actual combined bookmaker prices for SGMs and multi-game parlays instead of relying on multiplied single-leg odds.
 - Simulate correlated outcomes using empirical box-score correlations.
