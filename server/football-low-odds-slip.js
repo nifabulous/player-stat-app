@@ -103,6 +103,20 @@ function isIntegerOrHalfLine(line) {
   return line !== null && Number.isFinite(line) && Math.abs(line * 2 - Math.round(line * 2)) < 1e-9;
 }
 
+function selectionLineMatches(selection, numLine) {
+  const sel = String(selection || '').trim().toLowerCase();
+  const ouMatch = /^(?:over|under)\s+(-?\d+(?:\.\d+)?)$/.exec(sel);
+  if (ouMatch) {
+    if (numLine === null) return false;
+    return Math.abs(Number(ouMatch[1]) - numLine) < 1e-9;
+  }
+  const plusMatch = /^(\d+)\+$/.exec(sel);
+  if (plusMatch && numLine !== null) {
+    return Math.abs(Number(plusMatch[1]) - numLine) < 1e-9;
+  }
+  return true;
+}
+
 // Derives a baseline Poisson probability for supported team/game goal, corner,
 // and card markets from a `football_predictions` forecast object. Returns null
 // when the forecast lacks the required lambda or the market/line is unsupported.
@@ -112,6 +126,7 @@ function estimateTeamMarketProbability(forecast, {market, line, selection} = {})
   const numLine = finite(line);
   if (numLine !== null && !isIntegerOrHalfLine(numLine)) return null;
   if (numLine !== null && (numLine < 0 || numLine > MAX_SUPPORTED_LINE)) return null;
+  if (!selectionLineMatches(sel, numLine)) return null;
   const xgHome = finite(forecast.expectedGoals?.home);
   const xgAway = finite(forecast.expectedGoals?.away);
   const xgTotal = finite(forecast.expectedGoals?.total) ?? (xgHome !== null && xgAway !== null ? xgHome + xgAway : null);
@@ -279,6 +294,10 @@ function buildLowOddsFootballSlip(candidates = [], {
     }
     if (numLine !== null && !isIntegerOrHalfLine(numLine)) {
       reject('unsupported-quarter-line');
+      continue;
+    }
+    if (!selectionLineMatches(selection, numLine)) {
+      reject('selection-line-mismatch');
       continue;
     }
 

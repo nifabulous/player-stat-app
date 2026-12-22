@@ -65,7 +65,7 @@ test('keeps max 1 leg per match and never adds filler legs when below 10x target
   const slip = buildLowOddsFootballSlip([
     makeLeg(1, {market: 'total_goals', selection: 'Over 0.5', odds: 1.20, modelProbability: 0.90}),
     makeLeg(1, {market: 'home_goals_total', selection: 'Over 0.5', odds: 1.30, modelProbability: 0.88}),
-    makeLeg(2, {market: 'total_goals', selection: 'Under 5.5', odds: 1.18, modelProbability: 0.91}),
+    makeLeg(2, {market: 'total_goals', line: 5.5, selection: 'Under 5.5', odds: 1.18, modelProbability: 0.91}),
   ], {
     provider: 'sportybet',
     asOf: '2026-12-22T21:00:00.000Z',
@@ -149,5 +149,9 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
   assert.equal(estimateTeamMarketProbability(
     {expectedCards: {total: 4.2}},
     {market: 'cards_total', selection: '999999999+'},
+  ), null);
+  assert.equal(estimateTeamMarketProbability(
+    {expectedGoals: {home: 1.8, away: 1.1, total: 2.9}},
+    {market: 'total_goals', line: 0.5, selection: 'Over 3.5'},
   ), null);
 });
