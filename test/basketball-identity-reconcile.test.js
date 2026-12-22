@@ -14,6 +14,7 @@ test('normalizes NBA city aliases so LA Clippers matches Los Angeles Clippers', 
   assert.equal(teamNamesMatch('GS Warriors', 'Golden State Warriors'), true);
   assert.equal(teamNamesMatch('SA Spurs', 'San Antonio Spurs'), true);
   assert.equal(teamNamesMatch('OKC Thunder', 'Oklahoma City Thunder'), true);
+  assert.equal(normalizeTeamName('La Laguna Tenerife'), 'la laguna tenerife', 'Spanish article La must not become los angeles');
 });
 
 test('identity report flags duplicate teams, duplicate games, quarantined conflicts, and duplicate players', () => {
@@ -43,5 +44,24 @@ test('identity report flags duplicate teams, duplicate games, quarantined confli
   assert.equal(report.quarantinedGames[0].reason, 'conflicting-scores');
   assert.equal(report.summary.duplicatePlayerGroups, 1);
   assert.equal(report.duplicatePlayers[0].normalizedName, 'jalen williams');
+  db.close();
+});
+
+test('groups overlapping 6-hour fixture windows into one cluster via union-find', () => {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('t-h', 'basketball', 'NBA', 'Boston Celtics', 1),
+      ('t-a', 'basketball', 'NBA', 'Miami Heat', 1);
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at) VALUES
+      ('g-0', 'basketball', 'NBA', '2026/27', '2026-12-22T00:00:00.000Z', 'scheduled', 't-h', 't-a', 'a', '2026-12-21T20:00:00.000Z'),
+      ('g-5', 'basketball', 'NBA', '2026/27', '2026-12-22T05:00:00.000Z', 'scheduled', 't-h', 't-a', 'b', '2026-12-21T20:00:00.000Z'),
+      ('g-10', 'basketball', 'NBA', '2026/27', '2026-12-22T10:00:00.000Z', 'scheduled', 't-h', 't-a', 'c', '2026-12-21T20:00:00.000Z');
+  `);
+  const report = buildBasketballIdentityReport(db, {league: 'NBA', season: '2026/27'});
+  assert.equal(report.summary.duplicateGameGroups, 1);
+  assert.equal(report.duplicateGames[0].count, 3);
+  assert.equal(report.summary.quarantinedGameGroups, 1);
+  assert.equal(report.quarantinedGames[0].reason, 'multiple-candidates');
   db.close();
 });

@@ -52,45 +52,66 @@ function findDuplicateGames(db, {league = 'NBA', season = '2026/27'} = {}) {
     WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ?
     ORDER BY g.scheduled_at ASC, g.id ASC`).all(league, season);
 
-  const visited = new Set();
-  const duplicateGroups = [];
-  const quarantined = [];
+  // Connected components via union-find so overlapping 6-hour windows
+  // (e.g. 00:00, 05:00, 10:00) all land in the same cluster.
+  const parent = rows.map((_, idx) => idx);
+  const find = x => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
 
   for (let i = 0; i < rows.length; i += 1) {
     const base = rows[i];
-    if (visited.has(base.id)) continue;
     const baseMs = Date.parse(base.scheduledAt);
     if (!Number.isFinite(baseMs)) continue;
-    const cluster = [base];
     for (let j = i + 1; j < rows.length; j += 1) {
       const other = rows[j];
-      if (visited.has(other.id)) continue;
       const otherMs = Date.parse(other.scheduledAt);
       if (!Number.isFinite(otherMs)) continue;
       if (otherMs - baseMs > SIX_HOURS_MS) break;
       if (teamNamesMatch(base.homeName, other.homeName) && teamNamesMatch(base.awayName, other.awayName)) {
-        cluster.push(other);
+        union(i, j);
       }
     }
-    if (cluster.length > 1) {
-      for (const item of cluster) visited.add(item.id);
-      const statuses = new Set(cluster.map(item => item.status));
-      const scored = cluster.filter(item => item.homeScore !== null && item.awayScore !== null);
-      const scoreKeys = new Set(scored.map(item => `${item.homeScore}-${item.awayScore}`));
-      const hasConflict = statuses.size > 1 || scoreKeys.size > 1 || cluster.length > 2;
-      const entry = {
-        matchup: `${base.homeName} vs ${base.awayName}`,
-        scheduledAt: base.scheduledAt,
-        count: cluster.length,
-        hasConflict,
-        reason: hasConflict
-          ? (scoreKeys.size > 1 ? 'conflicting-scores' : statuses.size > 1 ? 'conflicting-statuses' : 'multiple-candidates')
-          : 'identical-fixture-duplicate',
-        games: cluster,
-      };
-      duplicateGroups.push(entry);
-      if (hasConflict) quarantined.push(entry);
-    }
+  }
+
+  const clusters = new Map();
+  for (let i = 0; i < rows.length; i += 1) {
+    const root = find(i);
+    if (!clusters.has(root)) clusters.set(root, []);
+    clusters.get(root).push(rows[i]);
+  }
+
+  const duplicateGroups = [];
+  const quarantined = [];
+
+  for (const cluster of clusters.values()) {
+    if (cluster.length <= 1) continue;
+    const base = cluster[0];
+    const statuses = new Set(cluster.map(item => item.status));
+    const scored = cluster.filter(item => item.homeScore !== null && item.awayScore !== null);
+    const scoreKeys = new Set(scored.map(item => `${item.homeScore}-${item.awayScore}`));
+    const hasConflict = statuses.size > 1 || scoreKeys.size > 1 || cluster.length > 2;
+    const entry = {
+      matchup: `${base.homeName} vs ${base.awayName}`,
+      scheduledAt: base.scheduledAt,
+      count: cluster.length,
+      hasConflict,
+      reason: hasConflict
+        ? (scoreKeys.size > 1 ? 'conflicting-scores' : statuses.size > 1 ? 'conflicting-statuses' : 'multiple-candidates')
+        : 'identical-fixture-duplicate',
+      games: cluster,
+    };
+    duplicateGroups.push(entry);
+    if (hasConflict) quarantined.push(entry);
   }
   return {duplicateGroups, quarantined};
 }

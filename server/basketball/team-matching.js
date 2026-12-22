@@ -4,24 +4,25 @@ const TEAM_NOISE_TOKENS = new Set(['bc', 'bk', 'kk', 'jk', 'fc', 'sk', 'cb', 'ac
   'fuzul', 'tarfin', 'ibi', 'mozzart', 'bet', 'ldlc', 'aktor', 'meridianbet', 'kosner', 'rapyd', 'armani']);
 const GENERIC_SINGLE_TEAM_TOKENS = new Set(['real', 'hapoel', 'club', 'basket', 'team']);
 
-const CITY_ALIASES = Object.freeze([
-  [/\bla\b/g, 'los angeles'],
-  [/\bny\b/g, 'new york'],
-  [/\bno\b/g, 'new orleans'],
-  [/\bgs\b/g, 'golden state'],
-  [/\bsa\b/g, 'san antonio'],
-  [/\bokc\b/g, 'oklahoma city'],
-  [/\bphx\b/g, 'phoenix'],
+const NBA_TEAM_ALIASES = new Map([
+  ['la clippers', 'los angeles clippers'],
+  ['lac', 'los angeles clippers'],
+  ['la lakers', 'los angeles lakers'],
+  ['lal', 'los angeles lakers'],
+  ['ny knicks', 'new york knicks'],
+  ['no pelicans', 'new orleans pelicans'],
+  ['gs warriors', 'golden state warriors'],
+  ['sa spurs', 'san antonio spurs'],
+  ['okc thunder', 'oklahoma city thunder'],
+  ['phx suns', 'phoenix suns'],
 ]);
 
 function normalizeTeamName(value) {
-  let text = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const cleaned = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/olympiakos/g, 'olympiacos').replace(/milano/g, 'milan')
     .replace(/[^a-z0-9]+/g, ' ').trim();
-  for (const [pattern, replacement] of CITY_ALIASES) {
-    text = text.replace(pattern, replacement);
-  }
-  const tokens = text.split(/\s+/).filter(Boolean)
+  const aliased = NBA_TEAM_ALIASES.get(cleaned) || cleaned;
+  const tokens = aliased.split(/\s+/).filter(Boolean)
     .filter(token => !TEAM_NOISE_TOKENS.has(token));
   return tokens.join(' ');
 }
