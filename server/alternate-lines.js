@@ -161,6 +161,40 @@ function evaluateSingleLine({
   };
 }
 
+function annotateStepComparisons(entries) {
+  const byGroup = new Map();
+  for (const entry of entries) {
+    const key = `${entry.side}|${entry.provider || ''}|${entry.product || ''}`;
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(entry);
+  }
+  for (const group of byGroup.values()) {
+    // Stricter -> safer order: Unders ascend (4.5 -> 5.5 -> 6.5); Overs descend (6.5 -> 5.5 -> 4.5).
+    const side = group[0].side;
+    const ordered = [...group].sort((a, b) => (side === 'under' ? a.line - b.line : b.line - a.line));
+    let prev = null;
+    for (const entry of ordered) {
+      const breakEven = entry.odds > 1 ? 1 / entry.odds : null;
+      const probAdv = breakEven !== null && entry.modelProbability !== null
+        ? entry.modelProbability - breakEven
+        : null;
+      entry.stepComparison = {
+        breakEvenProbability: round(breakEven, 4),
+        probabilityAdvantage: round(probAdv, 4),
+        previousLine: prev ? prev.line : null,
+        additionalCoverage: prev && entry.modelProbability !== null && prev.modelProbability !== null
+          ? round(entry.modelProbability - prev.modelProbability, 4)
+          : null,
+        breakEvenDelta: prev && breakEven !== null && prev.odds > 1
+          ? round(breakEven - 1 / prev.odds, 4)
+          : null,
+        oddsDelta: prev ? round(entry.odds - prev.odds, 4) : null,
+      };
+      prev = entry;
+    }
+  }
+}
+
 function rankEvaluatedLines(a, b) {
   const decisionOrder = {CONSIDER: 0, RECHECK: 1, PASS: 2, FORECAST_ONLY: 3};
   const da = decisionOrder[a.decision] ?? 9;
@@ -257,6 +291,7 @@ function evaluateAlternateLineLadder({
     }
   }
 
+  annotateStepComparisons(evaluated);
   evaluated.sort(rankEvaluatedLines);
   const qualifying = evaluated.filter(e => e.decision === 'CONSIDER');
   const rechecks = evaluated.filter(e => e.decision === 'RECHECK');

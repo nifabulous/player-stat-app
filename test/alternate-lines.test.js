@@ -125,3 +125,35 @@ test('rejects suspended, stale, unobserved, expired, and post-kickoff quotes', (
     market: 'assists', projection: 5, asOf: 'not-a-date', quotes: [],
   }), /valid timestamp/);
 });
+
+test('computes exact incremental probability worth across alternate lines (Giannis U4.5 -> U5.5 -> U6.5)', () => {
+  const ladder = evaluateAlternateLineLadder({
+    playerName: 'Giannis Antetokounmpo',
+    market: 'assists',
+    projection: 4.99,
+    history: [7, 4, 4, 3, 4, 2, 8, 6, 9, 4, 3, 4, 5, 3, 7, 7, 10, 3, 6, 6],
+    expectedMinutes: 31.71,
+    phi: 0.18,
+    asOf: '2026-12-21T20:00:00.000Z',
+    quotes: [
+      {line: 4.5, underOdds: 2.46, provider: 'stake', capturedAt: '2026-12-21T19:00:00.000Z'},
+      {line: 5.5, underOdds: 1.91, provider: 'stake', capturedAt: '2026-12-21T19:00:00.000Z'},
+      {line: 6.5, underOdds: 1.50, provider: 'stake', capturedAt: '2026-12-21T19:00:00.000Z'},
+    ],
+  });
+  const u45 = ladder.allLines.find(l => l.line === 4.5);
+  const u55 = ladder.allLines.find(l => l.line === 5.5);
+  const u65 = ladder.allLines.find(l => l.line === 6.5);
+
+  assert.equal(u45.stepComparison.previousLine, null);
+  assert.equal(u45.stepComparison.additionalCoverage, null);
+
+  assert.equal(u55.stepComparison.previousLine, 4.5);
+  assert.ok(Math.abs(u55.stepComparison.additionalCoverage - (u55.modelProbability - u45.modelProbability)) < 0.0002);
+  assert.ok(u55.stepComparison.oddsDelta < 0, 'moving to safer line lowers odds');
+
+  assert.equal(u65.stepComparison.previousLine, 5.5);
+  assert.ok(Math.abs(u65.stepComparison.additionalCoverage - (u65.modelProbability - u55.modelProbability)) < 0.0002);
+  assert.ok(u65.stepComparison.breakEvenDelta > 0, 'moving to safer line raises break-even probability');
+  assert.ok(Math.abs(u65.stepComparison.breakEvenProbability - 0.6667) < 0.0002);
+});
