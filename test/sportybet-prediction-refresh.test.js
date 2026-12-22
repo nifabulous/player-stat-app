@@ -114,3 +114,55 @@ test('failed Stake capture never blocks SportyBet-triggered prediction refresh',
   scheduler.stop();
   db.close();
 });
+
+test('partial SportyBet captures trigger refresh and non-success refresh results are retried', async () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const completedKeys = new Set();
+  const calls = [];
+  const partialResult = {
+    status: 'completed-with-warnings',
+    now: '2026-12-21T23:00:00.000Z',
+    captures: [{gameId: 'g-nba-ok', rows: 200, captureWindow: 't1'}],
+  };
+
+  // First refresh returns failed -> must NOT mark complete.
+  const first = runSportyBetPredictionRefresh({
+    db,
+    season: '2026/27',
+    sportyBetResult: partialResult,
+    now: '2026-12-21T23:00:05.000Z',
+    refreshPredictions: () => {
+      calls.push('failed');
+      return {status: 'failed', error: 'db busy'};
+    },
+    completedKeys,
+  });
+  assert.equal(first.status, 'completed-with-warnings');
+  assert.equal(first.refreshed.length, 0);
+  assert.equal(completedKeys.size, 0);
+
+  // Scheduler allows completed-with-warnings SportyBet capture to trigger refresh.
+  const scheduler = createMarketCaptureScheduler({
+    db,
+    env: {PSL_SPORTYBET_BASKETBALL_DIRECT: 'true', PSL_BASKETBALL_SEASON: '2026/27'},
+    runCycle: async () => ({status: 'succeeded'}),
+    runSportyBetBasketballCycle: async () => partialResult,
+    runSportyBetRefresh: args => runSportyBetPredictionRefresh({
+      ...args,
+      refreshPredictions: () => {
+        calls.push('retry-ok');
+        return {status: 'succeeded'};
+      },
+    }),
+    now: () => '2026-12-21T23:00:10.000Z',
+    setIntervalFn: () => 'timer',
+    clearIntervalFn() {},
+    logger: {info() {}, warn() {}, error() {}},
+  });
+  const res = await scheduler.start();
+  assert.equal(res.sportyBetRefresh.status, 'succeeded');
+  assert.deepEqual(calls, ['failed', 'retry-ok']);
+  scheduler.stop();
+  db.close();
+});

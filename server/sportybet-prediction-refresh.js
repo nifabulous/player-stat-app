@@ -148,13 +148,23 @@ function runSportyBetPredictionRefresh({
         affectedGameIds: group.gameIds,
         cycleKey,
       });
+      const cycleStatus = cycleResult?.status || 'succeeded';
+      if (cycleStatus === 'failed' || cycleStatus === 'completed-with-warnings') {
+        failures.push({
+          captureWindow: group.captureWindow,
+          gameIds: group.gameIds,
+          status: cycleStatus,
+          error: cycleResult?.error || `prediction refresh returned ${cycleStatus}`,
+        });
+        continue;
+      }
       completedKeys.add(cycleKey);
       refreshed.push({
         captureWindow: group.captureWindow,
         snapshotAt: group.snapshotAt,
         gameIds: group.gameIds,
         cycleKey,
-        status: cycleResult?.status || 'succeeded',
+        status: cycleStatus,
       });
     } catch (error) {
       failures.push({captureWindow: group.captureWindow, gameIds: group.gameIds, error: error.message});

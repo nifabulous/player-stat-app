@@ -89,7 +89,8 @@ function createMarketCaptureScheduler({
         }
         // Trigger prediction refreshes independently of Stake capture status whenever
         // SportyBet writes eligible pregame NBA prices.
-        if (db && typeof runSportyBetRefresh === 'function' && sportyBetBasketball?.status === 'succeeded') {
+        if (db && typeof runSportyBetRefresh === 'function'
+          && ['succeeded', 'completed-with-warnings'].includes(sportyBetBasketball?.status)) {
           try {
             sportyBetRefresh = runSportyBetRefresh({
               db,
