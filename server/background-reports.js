@@ -15,7 +15,7 @@ const {dbVersion} = require('./read-cache');
 const REPORT_PATHS = new Set([
   '/api/history', '/api/competitions',
   '/api/football/match-datasets', '/api/football/market-evaluation', '/api/football/predictions/evaluation',
-  '/api/predictions/health', '/api/predictions/evaluation', '/api/predictions/training-readiness',
+  '/api/predictions/health', '/api/predictions/evaluation', '/api/predictions/training-readiness', '/api/performance/report',
 ]);
 const TICK_MS = 5_000;
 const QUIET_MS = 10_000; // Rebuild after this long without a write.
@@ -42,7 +42,8 @@ function defaultReportUrls(db) {
   const urls = ['/api/history', '/api/competitions?sport=basketball', '/api/competitions?sport=football', '/api/football/match-datasets',
     `/api/predictions/health?sport=basketball&season=${season}`,
     `/api/predictions/evaluation?sport=basketball&season=${season}&scope=season`,
-    `/api/predictions/training-readiness?sport=basketball&season=${season}`];
+    `/api/predictions/training-readiness?sport=basketball&season=${season}`,
+    `/api/performance/report?sport=basketball&season=${season}`];
   const football = listFootballMatchDatasets(db).find(dataset => dataset.competition === 'Premier League');
   if (football) {
     const scope = new URLSearchParams({competition: football.competition, season: football.season});

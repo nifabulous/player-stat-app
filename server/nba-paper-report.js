@@ -91,7 +91,8 @@ function paperReport(db, season, {model = null} = {}) {
         generatedAt: row.generated_at, capturedAt: quote.capturedAt, provider: quote.provider,
         product: classifyProduct(quote.product, quote.sourceUrl),
         market: pick.market, side: pick.side, line: pick.line, odds: pick.odds,
-        modelProbability: pick.modelProbability, result: settle(JSON.parse(row.actual_json), pick)});
+        modelProbability: pick.modelProbability, result: settle(JSON.parse(row.actual_json), pick),
+        expected: snapshot.markets[pick.market].estimate ?? null, actual: JSON.parse(row.actual_json)?.[pick.market] ?? null});
     }
   }
   const byMarket = Object.fromEntries(Object.entries(Object.groupBy(entries, entry => entry.market))

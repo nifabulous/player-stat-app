@@ -25,6 +25,10 @@ modules:
 - Feature navigation prepares the requested module before rendering, so refresh,
   deep links, and browser Back/Forward remain safe while loaded modules are
   cached for the rest of the session.
+- `server/performance-report.js` aggregates the pregame selections from
+  `server/nba-paper-report.js` for `GET /api/performance/report`, which
+  `server/performance-route.js` serves. The endpoint only reads, and keeps same
+  game and unlabeled prices apart from standalone prices.
 - `server/import-run-policy.js` centralizes hash/change decisions and prevents an
   unchanged daily import from rebuilding the basketball read model.
 
