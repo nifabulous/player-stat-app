@@ -44,6 +44,14 @@ The server runs on one thread, so a slow read delays every other request. `serve
 each expensive read until the database changes. For this reason, a `GET` route must not write to the database: each
 write clears every cached result. Results that depend on the current time also have an age limit.
 
+A price capture writes to the database every few minutes, so the slowest reports have a second layer.
+`server/background-reports.js` rebuilds them on a worker thread after the writes stop, and pages get the last finished
+report without waiting. This covers history, competitions, match datasets, model health, model evaluation, training
+readiness, and the football evaluations. These reports can be a few minutes old, and never more than 10 minutes old.
+This layer needs Node.js 22.16 or later; on an earlier version, pages wait for these reports. The `x-report-built-at`
+response header shows when each one was built. Prices, picks, player props, and the slate always reflect the latest
+write.
+
 ## Use live data
 
 1. Create a free account at API-Sports and copy your key for each product: API-Football and API-NBA. Both free plans

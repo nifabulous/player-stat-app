@@ -14,6 +14,10 @@ modules:
   `server/prediction-*.js` modules.
 - `server/http-response.js` owns response compression, ETags, conditional 304s,
   and cache headers. Large JSON/text responses negotiate Brotli or gzip.
+- `server/background-reports.js` keeps slow reports ready and decides when to
+  rebuild them. `server/report-worker.js` builds them on a worker thread with the
+  same route code and a read-only connection. If the worker fails, the server
+  builds the report itself.
 - Query modules paginate prediction and player-game responses at the SQL boundary;
   the browser also renders forecast tables in 50-row pages and renders only the
   active view during shared navigation updates.

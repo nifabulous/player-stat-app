@@ -42,4 +42,9 @@ function memoByDbVersion(db, key, compute, {maxAgeMs = Infinity} = {}) {
   return value;
 }
 
-module.exports = {memoByDbVersion, dbVersion};
+// For a payload that also reads a file, which no database version covers.
+function clearReadCache(db) {
+  caches.delete(db);
+}
+
+module.exports = {clearReadCache, memoByDbVersion, dbVersion};

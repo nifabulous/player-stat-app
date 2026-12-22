@@ -21,6 +21,7 @@ const {listInjuryReports} = require('./injury-reports');
 const {writeResponse} = require('./http-response');
 const {readJsonBody} = require('./request-body');
 const {memoByDbVersion} = require('./read-cache');
+const {createBackgroundReports, defaultReportUrls} = require('./background-reports');
 const {identityKeyResolver} = require('./player-names');
 const {listMarketLines} = require('./market-lines');
 const {handleMarketHistoryRequest} = require('./market-history-route');
@@ -175,7 +176,7 @@ function localHostAllowed(req) {
 }
 
 // Builds the request handler. Takes the database and environment so tests can run it on an in-memory database.
-function createHandler({db, env = process.env}) {
+function createHandler({db, env = process.env, reports = null}) {
   return async (req, res) => {
     res._pslRequest = req;
     if (!localHostAllowed(req)) return send(res, 421, {error: 'host not allowed'});
@@ -189,10 +190,11 @@ function createHandler({db, env = process.env}) {
       const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists', '/api/agents/basketball-games', '/api/agents/alternate-lines'].includes(url.pathname);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
 
+    if (reports?.handles(url) && await reports.respond(url, (...reply) => send(res, ...reply))) return;
+
     if (url.pathname === '/favicon.ico') {
       return send(res, 204, '', 'image/x-icon');
     }
-
     if (url.pathname === '/' || url.pathname === '/index.html') {
       return send(res, 200, PAGE_HTML, 'text/html; charset=utf-8', {headers: PAGE_HEADERS});
     }
@@ -621,8 +623,8 @@ function ensureSeeded(db, log = console.log) {
     }
   }
 }
-function createServer({db, env}) {
-  return http.createServer(createHandler({db, env}));
+function createServer({db, env, reports}) {
+  return http.createServer(createHandler({db, env, reports}));
 }
 if (require.main === module) {
   loadDotEnv(path.join(__dirname, '..', '.env'));
@@ -630,18 +632,18 @@ if (require.main === module) {
   const file = env.PSL_DB || DEFAULT_DB;
   const port = Number(env.PORT || 3000);
   const db = openDb(file);
-  ensureSeeded(db);
-  const server = createServer({db, env}), marketCaptureScheduler = createMarketCaptureScheduler({
+  ensureSeeded(db); ensureCompetitionRegistry(db);
+  const reports = createBackgroundReports({db, file, urls: defaultReportUrls(db)}), server = createServer({db, env, reports}), marketCaptureScheduler = createMarketCaptureScheduler({
     db, env, runFootballCycle: runFootballMarketCaptureCycle,
     runSportyBetBasketballCycle: runSportyBetBasketballCaptureCycle,
     runBasketballResultsCycle: runBasketballResultsRefresh,
   });
-  const shutdown = () => { marketCaptureScheduler.stop(); server.close(() => db.close()); };
+  const shutdown = () => { marketCaptureScheduler.stop(); server.close(() => db.close()); void reports.stop(); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
   server.listen(port, '127.0.0.1', () => {
     console.log(`Player Stat Lab running at http://localhost:${port}`);
     console.log(`Database: ${file}`);
-    ensureCompetitionRegistry(db); cachedHistoricalDatasets(db); listFootballMatchDatasets(db);
+    reports.start();
     void marketCaptureScheduler.start();
   });
 }
