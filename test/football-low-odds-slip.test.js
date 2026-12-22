@@ -1,0 +1,95 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  buildLowOddsFootballSlip,
+  estimateTeamMarketProbability,
+} = require('../server/football-low-odds-slip');
+
+function makeLeg(idx, overrides = {}) {
+  return {
+    matchId: `m-${idx}`,
+    fixture: `Team A${idx} vs Team B${idx}`,
+    kickoffTime: '2026-12-23T20:00:00.000Z',
+    bookmaker: 'sportybet',
+    market: 'total_goals',
+    entityType: 'match',
+    line: 0.5,
+    selection: 'Over 0.5',
+    odds: 1.25,
+    modelProbability: 0.88,
+    capturedAt: '2026-12-22T20:00:00.000Z',
+    importedAt: '2026-12-22T20:01:00.000Z',
+    ...overrides,
+  };
+}
+
+test('builds flexible 10x-20x team-only slip and rejects player props, bad odds, negative edge, and post-cutoff quotes', () => {
+  const candidates = [];
+  for (let i = 1; i <= 14; i += 1) candidates.push(makeLeg(i, {odds: 1.25, modelProbability: 0.88}));
+  // Disallowed cases:
+  candidates.push(makeLeg(99, {market: 'player_shots', entityType: 'player'}));
+  candidates.push(makeLeg(98, {odds: 1.05, modelProbability: 0.99})); // below 1.08
+  candidates.push(makeLeg(97, {odds: 1.45, modelProbability: 0.80})); // above 1.35
+  candidates.push(makeLeg(96, {odds: 1.20, modelProbability: 0.82})); // negative edge (-1.6%)
+  candidates.push(makeLeg(95, {capturedAt: '2026-12-22T22:00:00.000Z'})); // after asOf
+  candidates.push(makeLeg(94, {bookmaker: 'stake'})); // wrong provider
+
+  const slip = buildLowOddsFootballSlip(candidates, {
+    provider: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+    parlayStake: 10,
+    singleStake: 5,
+  });
+
+  assert.equal(slip.shadowOnly, true);
+  assert.equal(slip.provider, 'sportybet');
+  assert.equal(slip.reachedMinTarget, true);
+  assert.ok(slip.combinedOdds >= 10 && slip.combinedOdds <= 20, `combinedOdds=${slip.combinedOdds}`);
+  assert.equal(slip.legCount, 11); // 1.25^11 = 11.64x
+  assert.equal(slip.rejectedByReason['non-team-market'], 1);
+  assert.equal(slip.rejectedByReason['odds-outside-band'], 2);
+  assert.equal(slip.rejectedByReason['edge-below-minimum'], 1);
+  assert.equal(slip.rejectedByReason['after-asOf'], 1);
+  assert.equal(slip.rejectedByReason['wrong-provider'], 1);
+  assert.equal(slip.stakePlan.parlayStake, 10);
+  assert.equal(slip.stakePlan.totalSinglesStake, 55);
+  assert.equal(slip.stakePlan.totalStaked, 65);
+});
+
+test('keeps max 1 leg per match and never adds filler legs when below 10x target', () => {
+  const slip = buildLowOddsFootballSlip([
+    makeLeg(1, {market: 'total_goals', selection: 'Over 0.5', odds: 1.20, modelProbability: 0.90}),
+    makeLeg(1, {market: 'home_goals_total', selection: 'Over 0.5', odds: 1.30, modelProbability: 0.88}),
+    makeLeg(2, {market: 'total_goals', selection: 'Under 5.5', odds: 1.18, modelProbability: 0.91}),
+  ], {
+    provider: 'sportybet',
+    asOf: '2026-12-22T21:00:00.000Z',
+  });
+
+  assert.equal(slip.legCount, 2);
+  assert.equal(slip.reachedMinTarget, false);
+  assert.equal(slip.shortfallReason, 'below-min-target-no-filler-legs');
+  assert.equal(slip.legs[0].market, 'home_goals_total'); // highest edge for match 1 kept
+});
+
+test('estimates Poisson team-market probabilities from football forecast', () => {
+  const forecast = {
+    expectedGoals: {home: 1.8, away: 1.1, total: 2.9},
+    expectedCorners: {home: 5.5, away: 4.0, total: 9.5},
+    expectedCards: {total: 4.2},
+    probabilities: {homeWin: 0.55, draw: 0.24, awayWin: 0.21},
+  };
+  const over05 = estimateTeamMarketProbability(forecast, {market: 'total_goals', line: 0.5, selection: 'Over 0.5'});
+  const under55 = estimateTeamMarketProbability(forecast, {market: 'total_goals', line: 5.5, selection: 'Under 5.5'});
+  const homeToScore = estimateTeamMarketProbability(forecast, {market: 'home_goals_total', line: 0.5, selection: 'Over 0.5'});
+  const dc1x = estimateTeamMarketProbability(forecast, {market: 'double_chance', selection: 'Home or Draw'});
+  const cards3p = estimateTeamMarketProbability(forecast, {market: 'cards_total', selection: '3+'});
+
+  assert.ok(over05.probability > 0.90);
+  assert.ok(under55.probability > 0.90);
+  assert.ok(homeToScore.probability > 0.80);
+  assert.equal(Number(dc1x.probability.toFixed(2)), 0.79);
+  assert.ok(cards3p.probability > 0.75);
+});
