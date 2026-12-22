@@ -65,9 +65,10 @@ test('probability bands keep their lower edge and score the bookmaker on the sam
     entry({modelProbability: 0.65, result: 'push'}),
   ];
   const out = report(entries);
-  assert.deepEqual(out.bands.map(band => [band.low, band.count, band.observed]), [[0.6, 2, 0.5], [0.9, 1, 1]],
-    'a pick without a margin free price is in neither series');
-  assert.equal(report(entries, {band: '0.7'}).selections.total, 0, 'the list matches the band it was opened from');
+  assert.deepEqual(out.bands.map(band => [band.low, band.count, band.observed, band.priced, band.bookmakerObserved]),
+    [[0.6, 2, 0.5, 2, 0.5], [0.7, 1, 1, 0, null], [0.9, 1, 1, 1, 1]],
+    'the model is judged on every settled pick and the bookmaker on the ones it priced');
+  assert.equal(report(entries, {band: '0.7'}).selections.total, 1, 'the list matches the band it was opened from');
   assert.equal(out.scores.count, 3, 'the pick without a margin free price is scored for neither side');
   assert.ok(Math.abs(out.scores.model.brier - (0.16 + 0.4761 + 0) / 3) < 1e-4);
   assert.ok(Math.abs(out.scores.bookmaker.brier - (0.25 + 0.3025 + 0.04) / 3) < 1e-4);
@@ -104,9 +105,13 @@ test('the list is capped and the error of the projection uses graded picks only'
 
 test('closing movement counts only a later price captured before tip-off', () => {
   const pick = {capturedAt: '2026-12-10T17:00:00.000Z', scheduledAt: '2026-12-11T00:00:00.000Z', side: 'over', line: 10.5,
-    marketProbability: 0.5};
+    marketProbability: 0.5, product: 'sgm'};
   const row = (capturedAt, line = 10.5, overOdds = 1.9, underOdds = 1.9) =>
-    ({capturedAt, importedAt: capturedAt, line, overOdds, underOdds});
+    ({capturedAt, importedAt: capturedAt, line, overOdds, underOdds, product: 'sgm'});
+  const better = row('2026-12-10T20:00:00.000Z', 10.5, 1.5, 2.6);
+  assert.equal(movement(pick, [{...better, product: 'standalone'}]), null, 'price types never mix');
+  assert.equal(movement({...pick, product: 'unspecified'}, [{...better, product: 'unspecified'}]), null,
+    'an unlabelled price cannot be matched to its type');
   assert.equal(movement(pick, [{...row('2026-12-10T20:00:00.000Z', 10.5, 1.5, 2.6), importedAt: '2026-12-11T03:00:00.000Z'}]), null,
     'a price imported after tip-off is not used, whatever capture time it claims');
   assert.equal(movement(pick, [row('2026-12-10T17:00:00.000Z')]), null);
@@ -146,9 +151,9 @@ test('the endpoint reads frozen selections from the real schema', t => {
     VALUES ('prediction', 'run', 'game', 'player', '2026-12-10T18:00:00.000Z', '2026-12-10T18:00:00.000Z', ?, '{}', '{}', '{}', ?)`)
     .run(JSON.stringify(snapshot), JSON.stringify({points: 15}));
   db.prepare(`INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line, over_odds, under_odds,
-      payload_json, imported_at)
-    VALUES ('later', 'stake', '2026-12-10T22:00:00.000Z', 'game', 'player', 'player', 'points', 10.5, 1.5, 2.6, '{}',
-      '2026-12-10T22:00:00.000Z')`).run();
+      source_url, payload_json, imported_at)
+    VALUES ('later', 'stake', '2026-12-10T22:00:00.000Z', 'game', 'player', 'player', 'points', 10.5, 1.5, 2.6,
+      'https://example.test/game/sgm', '{}', '2026-12-10T22:00:00.000Z')`).run();
 
   const [loaded] = loadPerformance(db, '2026/27').entries;
   assert.deepEqual([loaded.day, loaded.player, loaded.game, loaded.modelVersion, loaded.product, loaded.expected, loaded.actual, loaded.closing],

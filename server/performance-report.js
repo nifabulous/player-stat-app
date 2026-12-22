@@ -7,10 +7,12 @@ const nba = require('./prediction-core');
 const {normalizeTwoWayOdds} = require('./market-math');
 const {paperReport} = require('./nba-paper-report');
 const {assessEvidence, basketballEvidence, clusteredMean} = require('./pick-evidence');
+const {classifyProduct} = require('./agents/three-pm-eval');
 
 const LAGOS_OFFSET = 3600000; // Africa/Lagos is UTC+1 all year.
 const PRICES = ['not-standalone', 'sgm', 'unspecified', 'standalone'];
 const SELECTION_LIMIT = 100;
+const ID_BATCH = 200; // Keeps each query well inside the parameter limit and bounds the rows held at once.
 const DECIDED = new Set(['win', 'loss']);
 const GRADED = new Set(['win', 'loss', 'push']);
 
@@ -21,12 +23,14 @@ const bandOf = probability => Math.min(9, Math.floor(probability * 10 + 1e-9));
 const returnOf = entry => (entry.result === 'win' ? entry.odds - 1 : entry.result === 'loss' ? -1 : 0);
 
 // How the price moved for the picked side between the entry capture and the last later capture before tip-off.
-// A price imported after tip-off is ignored, because a backdated capture time could rewrite the result.
+// A price imported after tip-off is ignored, because a backdated capture time could rewrite the result. Only a
+// price of the same known type is compared, so an unlabelled selection has no movement.
 function movement(entry, rows) {
+  if (entry.product === 'unspecified') return null;
   const taken = Date.parse(entry.capturedAt);
   const tip = Date.parse(entry.scheduledAt);
-  const later = (rows || []).filter(row => Date.parse(row.capturedAt) > taken && Date.parse(row.capturedAt) < tip
-    && Date.parse(row.importedAt) < tip);
+  const later = (rows || []).filter(row => row.product === entry.product && Date.parse(row.capturedAt) > taken
+    && Date.parse(row.capturedAt) < tip && Date.parse(row.importedAt) < tip);
   if (!later.length) return null;
   const last = Math.max(...later.map(row => Date.parse(row.capturedAt)));
   const closing = later.filter(row => Date.parse(row.capturedAt) === last)
@@ -46,19 +50,29 @@ function movement(entry, rows) {
   return change > 1e-9 ? 'toward' : change < -1e-9 ? 'away' : 'unchanged';
 }
 
-// Runs one query for just the ids the selections name.
-function rowsFor(db, ids, sql) {
+function batches(ids) {
   const wanted = [...new Set(ids.filter(Boolean))];
-  return wanted.length ? db.prepare(sql(wanted.map(() => '?').join(','))).all(...wanted) : [];
+  return Array.from({length: Math.ceil(wanted.length / ID_BATCH)}, (_, index) => wanted.slice(index * ID_BATCH, (index + 1) * ID_BATCH));
 }
 
-function capturedRows(db, entries) {
-  const rows = rowsFor(db, entries.map(entry => entry.gameId), marks => `SELECT game_id AS gameId, player_id AS playerId,
-      market, provider, captured_at AS capturedAt, imported_at AS importedAt, line, over_odds AS overOdds,
-      under_odds AS underOdds
-    FROM market_lines WHERE game_id IN (${marks})
-      AND player_id IS NOT NULL AND over_odds IS NOT NULL AND under_odds IS NOT NULL AND line IS NOT NULL`);
-  return Map.groupBy(rows, row => JSON.stringify([row.gameId, row.playerId, row.market, row.provider]));
+// Runs a query for just the ids the selections name.
+const rowsFor = (db, ids, sql) => batches(ids).flatMap(batch => db.prepare(sql(batch.map(() => '?').join(','))).all(...batch));
+const captureKey = row => JSON.stringify([row.gameId, row.playerId, row.market, row.provider]);
+
+// One batch of games at a time, so the captured prices of a whole season are never held together.
+function closingMovements(db, entries) {
+  const byGame = Map.groupBy(entries, entry => entry.gameId);
+  const moved = new Map();
+  for (const batch of batches([...byGame.keys()])) {
+    const rows = rowsFor(db, batch, marks => `SELECT game_id AS gameId, player_id AS playerId, market, provider,
+        captured_at AS capturedAt, imported_at AS importedAt, line, over_odds AS overOdds, under_odds AS underOdds,
+        source_url AS sourceUrl, json_extract(payload_json, '$.product') AS payloadProduct
+      FROM market_lines WHERE game_id IN (${marks})
+        AND player_id IS NOT NULL AND over_odds IS NOT NULL AND under_odds IS NOT NULL AND line IS NOT NULL`);
+    const captures = Map.groupBy(rows.map(row => ({...row, product: classifyProduct(row.payloadProduct, row.sourceUrl)})), captureKey);
+    for (const entry of batch.flatMap(id => byGame.get(id))) moved.set(entry, movement(entry, captures.get(captureKey(entry))));
+  }
+  return moved;
 }
 
 function loadPerformance(db, season) {
@@ -72,7 +86,7 @@ function loadPerformance(db, season) {
   const games = new Map(rowsFor(db, entries.map(entry => entry.gameId), marks => `SELECT g.id, a.name AS away, h.name AS home
     FROM games g JOIN canonical_teams h ON h.id = g.home_team_id JOIN canonical_teams a ON a.id = g.away_team_id
     WHERE g.id IN (${marks})`).map(row => [row.id, `${row.away} at ${row.home}`]));
-  const captures = capturedRows(db, entries);
+  const moved = closingMovements(db, entries);
   const evidence = assessEvidence(basketballEvidence(db, season)).filter(row => row.cohort === 'recommended')
     .map(row => ({market: row.market.replace('basketball:', ''), price: row.product, status: row.status,
       settled: row.settled, days: row.dates}));
@@ -85,7 +99,7 @@ function loadPerformance(db, season) {
       modelVersion: versions.get(entry.predictionId) ?? null,
       player: players.get(entry.playerId) ?? null,
       game: games.get(entry.gameId) ?? null,
-      closing: movement(entry, captures.get(JSON.stringify([entry.gameId, entry.playerId, entry.market, entry.provider]))),
+      closing: moved.get(entry) ?? null,
     })),
   };
 }
@@ -125,21 +139,27 @@ function daily(entries) {
   });
 }
 
-// Model and bookmaker are compared on exactly the same settled selections, so both need a margin free price.
-const comparable = entries => entries.filter(entry => DECIDED.has(entry.result) && entry.marketProbability !== null);
+const decidedOnly = entries => entries.filter(entry => DECIDED.has(entry.result));
+const hasPrice = entry => entry.marketProbability !== null;
+const winRate = entries => (entries.length ? round(entries.filter(entry => entry.result === 'win').length / entries.length) : null);
 
+// The model is judged on every settled pick in the band. The bookmaker can only be judged where a margin free price
+// exists, so it carries its own count and its own hit rate.
 function probabilityBands(entries) {
-  return [...Map.groupBy(comparable(entries), entry => bandOf(entry.modelProbability))].sort(([a], [b]) => a - b)
+  return [...Map.groupBy(decidedOnly(entries), entry => bandOf(entry.modelProbability))].sort(([a], [b]) => a - b)
     .map(([band, list]) => {
-      const {wins, profit, roi} = summarize(list);
+      const {profit, roi} = summarize(list);
+      const priced = list.filter(hasPrice);
       return {low: band / 10, high: (band + 1) / 10, count: list.length,
-        predicted: round(mean(list.map(entry => entry.modelProbability))), observed: round(wins / list.length),
-        bookmaker: round(mean(list.map(entry => entry.marketProbability))), profit, roi};
+        predicted: round(mean(list.map(entry => entry.modelProbability))), observed: winRate(list),
+        priced: priced.length, bookmaker: round(mean(priced.map(entry => entry.marketProbability))),
+        bookmakerObserved: winRate(priced), profit, roi};
     });
 }
 
+// Model and bookmaker are scored on exactly the same settled selections.
 function scores(entries) {
-  const priced = comparable(entries);
+  const priced = decidedOnly(entries).filter(hasPrice);
   const score = key => ({
     brier: round(mean(priced.map(entry => (entry[key] - Number(entry.result === 'win')) ** 2))),
     logLoss: round(mean(priced.map(entry => {
@@ -211,8 +231,7 @@ function buildReport({entries, evidence, evidenceVersion}, filters, season) {
   // The drill-down keys narrow only the list of selections, never the totals above it.
   const band = filters.band === undefined ? null : bandOf(Number(filters.band));
   const picked = kept.filter(entry => (!filters.day || entry.day === filters.day)
-      && (band === null || (DECIDED.has(entry.result) && entry.marketProbability !== null
-        && bandOf(entry.modelProbability) === band)))
+      && (band === null || (DECIDED.has(entry.result) && bandOf(entry.modelProbability) === band)))
     .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt) || String(a.player).localeCompare(String(b.player))
       || a.market.localeCompare(b.market));
   return {
