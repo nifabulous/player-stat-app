@@ -84,6 +84,8 @@ test('enforces asOf cutoff and rejects invalid tracking logs', () => {
   assert.equal(result.rejectedInvalid, 2);
   assert.throws(() => projectFromOpportunities({market: 'assists', projectedMinutes: 30, asOf: 'bad'}), /valid ISO timestamp/);
   assert.throws(() => projectFromOpportunities({market: 'unknown', projectedMinutes: 30, asOf: '2026-12-20T00:00:00.000Z'}), /Unsupported opportunity market/);
+  assert.throws(() => projectFromOpportunities({market: 'constructor', projectedMinutes: 30, asOf: '2026-12-20T00:00:00.000Z'}), /Unsupported opportunity market/);
+  assert.throws(() => projectFromOpportunities({market: 'toString', projectedMinutes: 30, asOf: '2026-12-20T00:00:00.000Z'}), /Unsupported opportunity market/);
 });
 
 test('summarizes readiness across all supported markets', () => {

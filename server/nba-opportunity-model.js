@@ -59,7 +59,7 @@ function projectFromOpportunities({
   asOf = null,
 } = {}) {
   const normalizedMarket = String(market || '').trim().toLowerCase();
-  const config = MARKET_CONFIG[normalizedMarket];
+  const config = Object.hasOwn(MARKET_CONFIG, normalizedMarket) ? MARKET_CONFIG[normalizedMarket] : null;
   if (!config) {
     throw new Error(`Unsupported opportunity market: ${market}`);
   }
