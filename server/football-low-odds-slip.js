@@ -290,7 +290,12 @@ function buildLowOddsFootballSlip(candidates = [], {
       continue;
     }
     const isIntegerLine = numLine !== null && Number.isInteger(numLine);
-    const effectivePush = pushProb !== null ? pushProb : (isIntegerLine ? null : 0);
+    const canPush = isIntegerLine && market !== 'handicap_3way';
+    if (!canPush && pushProb !== null && pushProb > 0) {
+      reject('invalid-push-probability');
+      continue;
+    }
+    const effectivePush = pushProb !== null ? pushProb : (canPush ? null : 0);
     if (effectivePush === null || effectivePush < 0 || effectivePush >= 1) {
       reject('missing-push-probability');
       continue;

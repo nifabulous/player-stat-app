@@ -107,6 +107,8 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
     makeLeg(4, {line: 2.25, selection: 'Over 2.25'}), // unsupported Asian quarter line
     makeLeg(5, {market: 'handicap_3way', line: null, selection: 'Home (0:1)'}), // missing 3-way line
     makeLeg(6, {forecastId: null}), // missing provenance
+    makeLeg(9, {market: 'btts', line: null, selection: 'Yes', odds: 1.30, modelProbability: 0.70, pushProbability: 0.20}), // impossible push on btts
+    makeLeg(10, {line: 1.5, selection: 'Over 1.5', odds: 1.30, modelProbability: 0.70, pushProbability: 0.20}), // impossible push on half-point line
   ], {
     provider: 'sportybet',
     asOf: '2026-12-22T21:00:00.000Z',
@@ -122,6 +124,7 @@ test('enforces forecast cutoff, provenance, quarter-line and handicap_3way line 
   assert.equal(slip.rejectedByReason['missing-line'], 2);
   assert.equal(slip.rejectedByReason['unsupported-quarter-line'], 1);
   assert.equal(slip.rejectedByReason['missing-forecast-provenance'], 1);
+  assert.equal(slip.rejectedByReason['invalid-push-probability'], 2);
 
   assert.throws(() => buildLowOddsFootballSlip([], {
     asOf: '2026-12-22T21:00:00.000Z',
