@@ -26,3 +26,9 @@ test('range labels stay readable for empty, partial, and complete selections', (
   assert.equal(formatRangeLabel('2026-11-01', ''), 'From 1 Nov 2026');
   assert.equal(formatRangeLabel('2026-11-01', '2026-11-26'), '1 Nov 2026 to 26 Nov 2026');
 });
+
+// A change handler rebuilds an open menu, so picking an option must close and refocus before announcing it.
+test('picking an option keeps focus on the dropdown button', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'controls.js'), 'utf8');
+  assert.match(source, /closeSelect\(state\);\s*state\.trigger\.focus\(\);\s*state\.select\.dispatchEvent/);
+});

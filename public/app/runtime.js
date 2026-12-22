@@ -84,7 +84,7 @@ function renderAll({syncUrl = true} = {}){
   window.PSLShell?.sync();
   syncViewUrl();
   document.querySelectorAll('[data-sport]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sport === state.sport)));
-  for (const v of ['players','teams','leaders','player','compare','history','match','predictions','health','insights','today']) $('#view-' + v).hidden = state.view !== v;
+  for (const v of ['players','teams','leaders','player','compare','history','match','predictions','health','insights','today','performance']) $('#view-' + v).hidden = state.view !== v;
   $('#adv').checked = state.adv;
   renderDatasetPicker();
   const predictionTitle = $('#predictionTitle');
@@ -123,10 +123,12 @@ function renderAll({syncUrl = true} = {}){
   }
   if (state.view === 'health') renderDataHealth();
   if (state.view === 'today' && typeof renderToday === 'function') renderToday();
+  if (state.view === 'performance' && typeof renderPerformance === 'function') renderPerformance();
   if (state.view === 'insights' && typeof renderAiInsights === 'function') renderAiInsights();
   MOTION?.animateCharts(document.querySelector('#view-' + state.view));
   if (state.view === 'health' && !state.health.loading && !state.health.data && !state.health.error) void loadDataHealth();
   if (state.view === 'today' && typeof loadToday === 'function') void loadToday();
+  if (state.view === 'performance' && typeof loadPerformanceView === 'function') void loadPerformanceView();
   if (state.view === 'insights' && state.sport === 'basketball' && typeof loadAiInsights === 'function') {
     const targetSeason = typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27';
     const staleSeason = state.aiInsights.season !== targetSeason;

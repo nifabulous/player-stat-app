@@ -1,6 +1,6 @@
 'use strict';
 
-const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights', 'today']);
+const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights', 'today', 'performance']);
 const SPORTS = new Set(['football', 'basketball']);
 const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'minutes', 'points', 'rebounds', 'assists', 'threes', 'pra', 'confidence']);
 // Shared classic-script scope: keep this name distinct from index.html's PREDICTION_SECTIONS.
@@ -9,6 +9,10 @@ const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predi
 const TODAY_WINDOW_IDS = new Set(['yesterday', 'tonight', 'tomorrow', 'custom']);
 const SPECIALIST_SECTION_IDS = new Set(['overview', 'projections', 'changes', 'market', 'performance', 'model']);
 const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
+// Performance filters. Each is written as `r` plus its name, so none collides with another view's keys.
+const PERF_PATTERNS = {from: /^\d{4}-\d{2}-\d{2}$/, to: /^\d{4}-\d{2}-\d{2}$/, day: /^\d{4}-\d{2}-\d{2}$/, market: /^[A-Za-z0-9]{1,40}$/,
+  side: /^(over|under)$/, provider: /^[A-Za-z0-9-]{1,40}$/, model: /^\d{1,4}$/, price: /^(not-standalone|sgm|unspecified|standalone)$/, band: /^0(\.[0-9])?$/};
+const PERF_DATE_KEYS = new Set(['from', 'to', 'day']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);
 const PREDICTION_STREAK_MODES = new Set(['perfect', 'strong', 'all']);
@@ -19,7 +23,7 @@ const MANAGED_KEYS = [
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
-  'twin', 'tdate', 'ssec', 'drawer', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
+  'twin', 'tdate', 'ssec', 'drawer', 'rfrom', 'rto', 'rday', 'rmarket', 'rside', 'rprovider', 'rmodel', 'rprice', 'rband', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
 
 // A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
@@ -148,6 +152,12 @@ function parseViewState(search = '') {
   if (PREDICTION_SECTION_IDS.has(section)) result.predictionSection = section;
   const range = params.get('rng');
   if (PREDICTION_RANGE_IDS.has(range)) result.predictionRangeBasis = range;
+  const perfFilters = {};
+  for (const [name, pattern] of Object.entries(PERF_PATTERNS)) {
+    const value = params.get(`r${name}`) || '';
+    if (pattern.test(value) && (!PERF_DATE_KEYS.has(name) || validCalendarDate(value))) perfFilters[name] = value;
+  }
+  if (Object.keys(perfFilters).length) result.perfFilters = perfFilters;
   const drawerPlayer = safeId(params.get('drawer'));
   if (drawerPlayer) result.drawerPlayer = drawerPlayer;
   const todayWindow = params.get('twin');
@@ -272,6 +282,12 @@ function serializeViewState(state = {}, search = '') {
   // The 50% range is the default, so it stays out of the URL.
   if (state.view === 'predictions' && PREDICTION_RANGE_IDS.has(state.predictionRangeBasis) && state.predictionRangeBasis !== 'band50') {
     setIfPresent(params, 'rng', state.predictionRangeBasis);
+  }
+  if (state.view === 'performance') {
+    for (const [name, pattern] of Object.entries(PERF_PATTERNS)) {
+      const value = String(state.perfFilters?.[name] ?? '');
+      if (pattern.test(value)) setIfPresent(params, `r${name}`, value);
+    }
   }
   // The player drawer is a panel over any view, so its id is written whatever the view.
   if (safeId(state.drawerPlayer)) setIfPresent(params, 'drawer', safeId(state.drawerPlayer));
