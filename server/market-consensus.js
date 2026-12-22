@@ -1,0 +1,137 @@
+'use strict';
+
+// Multi-bookmaker consensus engine (shadow-mode reference pricing).
+// Removes each reference bookmaker's margin independently, computes the median
+// fair probability while excluding the bookmaker being evaluated, measures
+// cross-book disagreement, and compares both the target price and our model
+// probability against that independent consensus.
+
+const DEFAULT_MIN_REFERENCE_BOOKS = 3;
+
+function finite(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function round(value, digits = 4) {
+  const numeric = finite(value);
+  if (numeric === null) return null;
+  const factor = 10 ** digits;
+  return Math.round(numeric * factor) / factor;
+}
+
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function stdDev(values) {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+  const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length;
+  return Math.sqrt(variance);
+}
+
+function removeTwoWayMargin(overOdds, underOdds) {
+  const o = finite(overOdds);
+  const u = finite(underOdds);
+  if (!(o > 1 && u > 1)) return null;
+  const invO = 1 / o;
+  const invU = 1 / u;
+  const sum = invO + invU;
+  return {
+    overProbability: invO / sum,
+    underProbability: invU / sum,
+    overroundPct: (sum - 1) * 100,
+  };
+}
+
+function normalizeProvider(name) {
+  return String(name || '').trim().toLowerCase();
+}
+
+function computeMarketConsensus({
+  quotes = [],
+  side = 'over',
+  targetProvider = null,
+  targetOdds = null,
+  modelProbability = null,
+  minReferenceBooks = DEFAULT_MIN_REFERENCE_BOOKS,
+} = {}) {
+  const normalizedSide = side === 'under' ? 'under' : 'over';
+  const exclude = normalizeProvider(targetProvider);
+  const byProvider = new Map();
+
+  for (const quote of Array.isArray(quotes) ? quotes : []) {
+    const provider = normalizeProvider(quote?.provider);
+    if (!provider) continue;
+    if (exclude && provider === exclude) continue;
+    if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
+    const fair = removeTwoWayMargin(quote?.overOdds, quote?.underOdds);
+    if (!fair) continue;
+    const fairProbability = normalizedSide === 'over' ? fair.overProbability : fair.underProbability;
+    const existing = byProvider.get(provider);
+    const ts = quote?.capturedAt ? Date.parse(quote.capturedAt) : -Infinity;
+    const existingTs = existing?.capturedAt ? Date.parse(existing.capturedAt) : -Infinity;
+    // Keep the newest valid quote per reference bookmaker.
+    if (!existing || ts >= existingTs) {
+      byProvider.set(provider, {
+        provider,
+        overOdds: finite(quote.overOdds),
+        underOdds: finite(quote.underOdds),
+        fairProbability: round(fairProbability, 4),
+        rawFairProbability: fairProbability,
+        overroundPct: round(fair.overroundPct, 2),
+        capturedAt: quote?.capturedAt || null,
+      });
+    }
+  }
+
+  const references = [...byProvider.values()].sort((a, b) => a.provider.localeCompare(b.provider));
+  const probs = references.map(r => r.rawFairProbability);
+  const rawConsensus = median(probs);
+  const consensusProbability = round(rawConsensus, 4);
+  const minProbability = probs.length ? round(Math.min(...probs), 4) : null;
+  const maxProbability = probs.length ? round(Math.max(...probs), 4) : null;
+  const disagreementSpread = probs.length >= 2 ? round(Math.max(...probs) - Math.min(...probs), 4) : 0;
+  const disagreementStdDev = round(stdDev(probs), 4);
+  const meetsMinBooks = references.length >= minReferenceBooks;
+
+  const targetPrice = finite(targetOdds);
+  const breakEvenProbability = targetPrice > 1 ? round(1 / targetPrice, 4) : null;
+  const consensusEv = targetPrice > 1 && rawConsensus !== null
+    ? round(rawConsensus * targetPrice - 1, 4)
+    : null;
+  const modelProb = finite(modelProbability);
+  const modelVsConsensus = modelProb !== null && rawConsensus !== null
+    ? round(modelProb - rawConsensus, 4)
+    : null;
+
+  return {
+    shadowOnly: true,
+    side: normalizedSide,
+    excludedProvider: exclude || null,
+    referenceCount: references.length,
+    minReferenceBooks,
+    meetsMinBooks,
+    consensusProbability,
+    minProbability,
+    maxProbability,
+    disagreementSpread,
+    disagreementStdDev,
+    breakEvenProbability,
+    consensusEv,
+    modelVsConsensus,
+    references: references.map(({rawFairProbability, ...rest}) => rest),
+  };
+}
+
+module.exports = {
+  DEFAULT_MIN_REFERENCE_BOOKS,
+  computeMarketConsensus,
+  removeTwoWayMargin,
+};

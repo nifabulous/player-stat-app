@@ -1,0 +1,57 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {computeMarketConsensus, removeTwoWayMargin} = require('../server/market-consensus');
+
+test('computes independent median fair probability using the Zach LaVine reference example', () => {
+  const result = computeMarketConsensus({
+    side: 'over',
+    targetProvider: 'stake',
+    targetOdds: 1.82,
+    modelProbability: 0.56,
+    quotes: [
+      {provider: 'fanduel', overOdds: 1.893, underOdds: 1.847, capturedAt: '2026-12-21T20:00:00.000Z'},
+      {provider: 'draftkings', overOdds: 1.833, underOdds: 1.943, capturedAt: '2026-12-21T20:00:00.000Z'},
+      {provider: 'pinnacle', overOdds: 1.885, underOdds: 1.855, capturedAt: '2026-12-21T20:00:00.000Z'},
+      // Target bookmaker must be excluded from its own reference consensus.
+      {provider: 'stake', overOdds: 1.82, underOdds: 1.95, capturedAt: '2026-12-21T20:05:00.000Z'},
+    ],
+  });
+
+  assert.equal(result.shadowOnly, true);
+  assert.equal(result.referenceCount, 3);
+  assert.equal(result.meetsMinBooks, true);
+  assert.equal(result.excludedProvider, 'stake');
+  // FanDuel 49.39%, Pinnacle 49.60%, DraftKings 51.46% -> median 49.60%.
+  assert.ok(Math.abs(result.consensusProbability - 0.4960) <= 0.0005, `got ${result.consensusProbability}`);
+  assert.ok(result.consensusEv < 0, '1.82 requires 54.95% > 49.60% consensus');
+  assert.ok(Math.abs(result.breakEvenProbability - 0.5495) <= 0.0002);
+  assert.ok(result.disagreementSpread > 0.02);
+  assert.ok(result.modelVsConsensus > 0.06);
+});
+
+test('excludes stale, suspended, and unobserved reference quotes and keeps newest per provider', () => {
+  const result = computeMarketConsensus({
+    side: 'under',
+    targetProvider: 'sportybet',
+    quotes: [
+      {provider: 'fanduel', overOdds: 1.50, underOdds: 2.50, capturedAt: '2026-12-21T18:00:00.000Z'},
+      {provider: 'fanduel', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-21T20:00:00.000Z'},
+      {provider: 'draftkings', overOdds: 1.90, underOdds: 1.90, stale: true},
+      {provider: 'pinnacle', overOdds: 1.90, underOdds: 1.90, suspended: true},
+      {provider: 'circa', overOdds: 1.90, underOdds: 1.90, observed: false},
+    ],
+  });
+
+  assert.equal(result.referenceCount, 1);
+  assert.equal(result.meetsMinBooks, false);
+  assert.equal(result.consensusProbability, 0.5);
+  assert.equal(result.references[0].overOdds, 1.9);
+});
+
+test('removeTwoWayMargin returns null for invalid odds', () => {
+  assert.equal(removeTwoWayMargin(1.0, 1.9), null);
+  assert.equal(removeTwoWayMargin(null, 1.9), null);
+  assert.equal(removeTwoWayMargin(1.9, -2), null);
+});
