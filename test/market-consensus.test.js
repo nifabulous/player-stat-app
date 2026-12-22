@@ -63,6 +63,8 @@ test('enforces asOf cutoff and rejects missing or malformed capture timestamps',
     asOf: '2026-12-21T20:00:00.000Z',
     quotes: [
       {provider: 'fanduel', overOdds: 1.40, underOdds: 2.80, capturedAt: 'not-a-timestamp'},
+      {provider: 'fanduel', overOdds: 1.30, underOdds: 3.10, capturedAt: '2026-02-30T19:00:00.000Z'},
+      {provider: 'fanduel', overOdds: 1.25, underOdds: 3.60, capturedAt: '2026-12-21T19:30:00'},
       {provider: 'fanduel', overOdds: 1.90, underOdds: 1.90, capturedAt: '2026-12-21T19:00:00.000Z'},
       {provider: 'fanduel', overOdds: 1.20, underOdds: 4.50, capturedAt: '2026-12-21T21:00:00.000Z'},
       {provider: 'pinnacle', overOdds: 1.90, underOdds: 1.90},
@@ -73,4 +75,5 @@ test('enforces asOf cutoff and rejects missing or malformed capture timestamps',
   assert.equal(result.consensusProbability, 0.5);
   assert.equal(result.references[0].capturedAt, '2026-12-21T19:00:00.000Z');
   assert.throws(() => computeMarketConsensus({asOf: 'invalid', quotes: []}), /valid ISO timestamp/);
+  assert.throws(() => computeMarketConsensus({asOf: '2026-02-30T19:00:00.000Z', quotes: []}), /valid ISO timestamp/);
 });

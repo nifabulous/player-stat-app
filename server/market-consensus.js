@@ -50,6 +50,29 @@ function removeTwoWayMargin(overOdds, underOdds) {
   };
 }
 
+const STRICT_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function parseStrictIsoUtcMs(value) {
+  if (typeof value !== 'string') return NaN;
+  const trimmed = value.trim();
+  const match = STRICT_ISO_RE.exec(trimmed);
+  if (!match) return NaN;
+  const [, y, m, d, hh, mm, ss] = match;
+  const year = Number(y);
+  const month = Number(m);
+  const day = Number(d);
+  const hour = Number(hh);
+  const minute = Number(mm);
+  const second = Number(ss);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return NaN;
+  const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    return NaN;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
 function normalizeProvider(name) {
   return String(name || '').trim().toLowerCase();
 }
@@ -67,7 +90,7 @@ function computeMarketConsensus({
   const exclude = normalizeProvider(targetProvider);
   let cutoffMs = null;
   if (asOf !== null && asOf !== undefined) {
-    cutoffMs = typeof asOf === 'string' && asOf.trim() ? Date.parse(asOf) : NaN;
+    cutoffMs = parseStrictIsoUtcMs(asOf);
     if (!Number.isFinite(cutoffMs)) throw new Error('asOf must be a valid ISO timestamp');
   }
   const byProvider = new Map();
@@ -77,9 +100,7 @@ function computeMarketConsensus({
     if (!provider) continue;
     if (exclude && provider === exclude) continue;
     if (quote?.stale === true || quote?.suspended === true || quote?.observed === false) continue;
-    const ts = typeof quote?.capturedAt === 'string' && quote.capturedAt.trim()
-      ? Date.parse(quote.capturedAt)
-      : NaN;
+    const ts = parseStrictIsoUtcMs(quote?.capturedAt);
     if (!Number.isFinite(ts)) continue;
     if (cutoffMs !== null && ts > cutoffMs) continue;
     const fair = removeTwoWayMargin(quote?.overOdds, quote?.underOdds);
