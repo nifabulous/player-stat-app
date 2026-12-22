@@ -87,13 +87,20 @@ function buildMinutesDistribution({
   const lowMinutes = clamp(adjExpected - Math.min(12, empiricalLowGap + blowoutLowPenalty + foulLowPenalty), 0, adjExpected);
   const highMinutes = clamp(adjExpected + Math.min(10, empiricalHighGap), adjExpected, REGULATION_MINUTES);
 
+  const lowGap = adjExpected - lowMinutes;
+  const highGap = highMinutes - adjExpected;
+  const totalGap = lowGap + highGap;
+  // Choose low/high weights so the mixture mean always equals adjExpected.
+  const lowWeight = totalGap > 0 ? 0.5 * (highGap / totalGap) : DEFAULT_WEIGHTS.low;
+  const highWeight = totalGap > 0 ? 0.5 * (lowGap / totalGap) : DEFAULT_WEIGHTS.high;
+
   return {
     expectedMinutes: round(adjExpected, 2),
     spreadStdDev: round(histStd, 2),
     scenarios: [
-      {label: 'low', minutes: round(lowMinutes, 2), weight: DEFAULT_WEIGHTS.low},
+      {label: 'low', minutes: round(lowMinutes, 2), weight: round(lowWeight, 4)},
       {label: 'expected', minutes: round(adjExpected, 2), weight: DEFAULT_WEIGHTS.expected},
-      {label: 'high', minutes: round(highMinutes, 2), weight: DEFAULT_WEIGHTS.high},
+      {label: 'high', minutes: round(highMinutes, 2), weight: round(highWeight, 4)},
     ],
     adjustments: {
       backToBackDelta: round(backToBackDelta, 2),

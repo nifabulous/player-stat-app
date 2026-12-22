@@ -18,6 +18,8 @@ test('builds ordered low/expected/high minutes scenarios with risk penalties', (
   assert.equal(dist.scenarios.length, 3);
   const [low, mid, high] = dist.scenarios;
   assert.ok(low.minutes < mid.minutes && mid.minutes < high.minutes, 'scenarios must be strictly ordered');
+  const weightedMean = dist.scenarios.reduce((sum, s) => sum + s.minutes * s.weight, 0);
+  assert.ok(Math.abs(weightedMean - dist.expectedMinutes) < 0.05, `mixture mean ${weightedMean} must preserve expectedMinutes ${dist.expectedMinutes}`);
   assert.ok(dist.adjustments.blowoutLowPenalty > 0);
   assert.ok(dist.adjustments.foulLowPenalty > 0);
 
