@@ -92,6 +92,8 @@ function isObservedAtOrBefore(value, cutoffMs) {
   return Number.isFinite(ms) && ms <= cutoffMs;
 }
 
+// `asOf` is required (ISO-8601 UTC timestamp); omitting it throws so historical
+// benchmark evaluations can never silently read unbounded or post-cutoff rows.
 function buildBenchmarkForecasts({
   history = [],
   line,
@@ -101,7 +103,7 @@ function buildBenchmarkForecasts({
   underOdds = null,
   marketCapturedAt = null,
   phi = 0.12,
-  asOf = null,
+  asOf,
 } = {}) {
   const target = finite(line);
   if (target === null) throw new Error('line must be a finite number');
