@@ -36,6 +36,20 @@ const TEAM_ALIASES = new Map([
   ['union gilloise', 'royale union sg'], ['union sg', 'royale union sg'],
   ['lillestroem sk', 'lillestrom'], ['lillestroem', 'lillestrom'],
   ['heart of midlothian fc', 'hearts'], ['heart of midlothian', 'hearts'],
+  ['olympiacos', 'olympiacos piraeus'],
+  ['inverness caledonian thistle fc', 'inverness'], ['inverness caledonian thistle', 'inverness'],
+  ['greenock morton fc', 'morton'], ['greenock morton', 'morton'],
+  ['al ahli saudi fc', 'al ahli sc'], ['al ahli saudi', 'al ahli sc'],
+  ['wydad temara', 'widad temara'],
+  ['maghreb as de fes', 'maghreb fez'],
+  ['moghreb athletic de tetouan', 'moghreb tetouan'],
+  ['niki volou 1924 pae', 'niki volos'],
+  ['pae ps kalamata', 'kalamata'],
+  ['tractor tabriz', 'tractor'],
+  ['fatih karagumruk istanbul', 'karagumruk'],
+  ['caykur rizespor', 'rizespor'],
+  ['rs berkane', 'berkane'],
+  ['aris thessaloniki', 'aris'],
 ]);
 const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club', 'nk', 'gnk', 'fk', 'sk', 'pfc', 'cs', 'rsc', 'nec', 'de']);
 
@@ -176,12 +190,33 @@ function canonicalMatches(db, {competition, season}) {
 }
 
 const SHORT_LEAGUE_OVERRIDES = new Map([
-  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league'])],
   ['premiership', new Set(['scottish-premiership'])],
-  ['super league', new Set(['swiss-super-league', 'chinese-super-league'])],
-  ['bundesliga', new Set(['bundesliga', 'austrian-bundesliga'])],
-  ['serie a', new Set(['serie-a', 'brazilian-serie-a'])],
+  ['turkiye kupasi', new Set(['turkish-cup'])],
+  ['greece cup', new Set(['greek-cup'])],
+  ['botola pro d1', new Set(['morocco-botola-pro'])],
+  ['arabian gulf league', new Set(['uae-pro-league'])],
 ]);
+
+const COUNTRY_QUALIFIED_OVERRIDES = new Map([
+  ['saudi arabia|super cup', new Set(['saudi-super-cup'])],
+  ['saudi arabia|division 1', new Set(['saudi-division-1'])],
+  ['egypt|premier league', new Set(['egypt-premier-league'])],
+  ['england|premier league', new Set(['premier-league'])],
+  ['scotland|championship', new Set(['scottish-championship'])],
+  ['england|championship', new Set(['efl-championship'])],
+  ['iran|pro league', new Set(['iran-persian-gulf-pro-league'])],
+  ['belgium|pro league', new Set(['belgian-pro-league'])],
+  ['saudi arabia|pro league', new Set(['saudi-pro-league'])],
+  ['greece|super league', new Set(['greek-super-league'])],
+  ['switzerland|super league', new Set(['swiss-super-league'])],
+  ['china|super league', new Set(['chinese-super-league'])],
+  ['germany|bundesliga', new Set(['bundesliga'])],
+  ['austria|bundesliga', new Set(['austrian-bundesliga'])],
+  ['italy|serie a', new Set(['serie-a'])],
+  ['brazil|serie a', new Set(['brazilian-serie-a'])],
+]);
+
+const ALWAYS_REQUIRE_COUNTRY = new Set(['super cup', 'division 1', 'premier league', 'championship', 'pro league', 'super league', 'bundesliga', 'serie a']);
 
 function safeCompetitionId(name) {
   try {
@@ -191,7 +226,7 @@ function safeCompetitionId(name) {
   }
 }
 
-function tournamentCompatible(tournamentName, targetCompetition = null) {
+function tournamentCompatible(tournamentName, targetCompetition = null, categoryName = null) {
   const targetText = String(targetCompetition || '').trim();
   const targetId = targetText ? safeCompetitionId(targetText) : null;
   if (targetText && !targetId) return false;
@@ -199,14 +234,24 @@ function tournamentCompatible(tournamentName, targetCompetition = null) {
   if (!label) return true;
   if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves|amateur/i.test(label)) return false;
   if (!targetId) return true;
-  const shared = SHORT_LEAGUE_OVERRIDES.get(normalizedName(label));
+  const normLabel = normalizedName(label);
+  const normCat = normalizedName(categoryName);
+  if (ALWAYS_REQUIRE_COUNTRY.has(normLabel)) {
+    const qualified = normCat ? COUNTRY_QUALIFIED_OVERRIDES.get(`${normCat}|${normLabel}`) : null;
+    return Boolean(qualified && qualified.has(targetId));
+  }
+  if (normCat) {
+    const qualified = COUNTRY_QUALIFIED_OVERRIDES.get(`${normCat}|${normLabel}`);
+    if (qualified) return qualified.has(targetId);
+  }
+  const shared = SHORT_LEAGUE_OVERRIDES.get(normLabel);
   if (shared) return shared.has(targetId);
   const labelId = safeCompetitionId(label);
   return labelId ? labelId === targetId : false;
 }
 
 function matchCanonical(match, games, {competition = null} = {}) {
-  if (!tournamentCompatible(match?.tournamentName, competition)) return null;
+  if (!tournamentCompatible(match?.tournamentName, competition, match?.categoryName)) return null;
   const startsAt = matchStart(match);
   const {home, away} = competitorPair(match);
   if (!startsAt || !home.name || !away.name) return null;

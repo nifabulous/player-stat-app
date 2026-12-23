@@ -155,3 +155,46 @@ test('SportyBet matching resolves European club transliterations and shorthand a
     assert.equal(matched?.matchId, `m-${dbHome}`, `${feedHome} vs ${feedAway}`);
   }
 });
+
+test('country-qualified overrides match Saudi Super Cup but reject non-Saudi Super Cup', () => {
+  const {matchCanonical} = require('../server/providers/stake-football');
+  const games = [{
+    matchId: 'm-saudi',
+    matchDate: '2026-12-23',
+    kickoffTime: '2026-12-23T16:00:00.000Z',
+    homeName: 'Al Ahli SC',
+    awayName: 'Al Nassr',
+  }];
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T16:00:00.000Z',
+    tournamentName: 'Super Cup',
+    categoryName: 'Saudi Arabia',
+    homeTeam: 'Al Ahli Saudi FC',
+    awayTeam: 'Al Nassr Club',
+  }, games, {competition: 'Saudi Super Cup'})?.matchId, 'm-saudi');
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T16:00:00.000Z',
+    tournamentName: 'Super Cup',
+    categoryName: 'Spain',
+    homeTeam: 'Al Ahli Saudi FC',
+    awayTeam: 'Al Nassr Club',
+  }, games, {competition: 'Saudi Super Cup'}), null);
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T16:00:00.000Z',
+    tournamentName: 'Super Cup',
+    homeTeam: 'Al Ahli Saudi FC',
+    awayTeam: 'Al Nassr Club',
+  }, games, {competition: 'Saudi Super Cup'}), null);
+
+  // Premier League requires country category (Egypt must not match England Premier League fallback)
+  const eplGames = [{matchId: 'm-epl', matchDate: '2026-12-23', kickoffTime: '2026-12-23T15:00:00.000Z', homeName: 'Al Masry', awayName: 'El Gouna'}];
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T15:00:00.000Z', tournamentName: 'Premier League', categoryName: 'Egypt', homeTeam: 'Al-Masry', awayTeam: 'El Gouna FC',
+  }, eplGames, {competition: 'Premier League'}), null);
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T15:00:00.000Z', tournamentName: 'Premier League', homeTeam: 'Al-Masry', awayTeam: 'El Gouna FC',
+  }, eplGames, {competition: 'Premier League'}), null);
+  assert.equal(matchCanonical({
+    startsAt: '2026-12-23T15:00:00.000Z', tournamentName: 'Premier League', categoryName: 'Egypt', homeTeam: 'Al-Masry', awayTeam: 'El Gouna FC',
+  }, eplGames, {competition: 'Egyptian Premier League'})?.matchId, 'm-epl');
+});
