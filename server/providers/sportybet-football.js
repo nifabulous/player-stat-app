@@ -202,6 +202,7 @@ function normalizeSportyBetEvents(events, {totalLine = 2.5} = {}) {
     homeTeam: event.homeTeamName,
     awayTeam: event.awayTeamName,
     tournamentName: event.tournamentName || null,
+    categoryName: event.categoryName || null,
     markets: (Array.isArray(event.markets) ? event.markets : [])
       .filter(market => String(market?.id) === '1' || (String(market?.id) === '18' && marketLine(market) !== null && Math.abs(marketLine(market) - line) < 0.001))
       .map(market => ({

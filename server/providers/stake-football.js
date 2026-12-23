@@ -201,8 +201,11 @@ const SHORT_LEAGUE_OVERRIDES = new Map([
   ['greece cup', new Set(['greek-cup'])],
   ['botola pro d1', new Set(['morocco-botola-pro'])],
   ['arabian gulf league', new Set(['uae-pro-league'])],
-  ['super cup', new Set(['saudi-super-cup'])],
-  ['division 1', new Set(['saudi-division-1'])],
+]);
+
+const COUNTRY_QUALIFIED_OVERRIDES = new Map([
+  ['saudi arabia|super cup', new Set(['saudi-super-cup'])],
+  ['saudi arabia|division 1', new Set(['saudi-division-1'])],
 ]);
 
 function safeCompetitionId(name) {
@@ -213,7 +216,7 @@ function safeCompetitionId(name) {
   }
 }
 
-function tournamentCompatible(tournamentName, targetCompetition = null) {
+function tournamentCompatible(tournamentName, targetCompetition = null, categoryName = null) {
   const targetText = String(targetCompetition || '').trim();
   const targetId = targetText ? safeCompetitionId(targetText) : null;
   if (targetText && !targetId) return false;
@@ -221,14 +224,20 @@ function tournamentCompatible(tournamentName, targetCompetition = null) {
   if (!label) return true;
   if (/\bsrl\b|simulated|youth|u1[789]|u2[013]|women|feminino|femenino|reserves|amateur/i.test(label)) return false;
   if (!targetId) return true;
-  const shared = SHORT_LEAGUE_OVERRIDES.get(normalizedName(label));
+  const normLabel = normalizedName(label);
+  const normCat = normalizedName(categoryName);
+  if (normCat) {
+    const qualified = COUNTRY_QUALIFIED_OVERRIDES.get(`${normCat}|${normLabel}`);
+    if (qualified) return qualified.has(targetId);
+  }
+  const shared = SHORT_LEAGUE_OVERRIDES.get(normLabel);
   if (shared) return shared.has(targetId);
   const labelId = safeCompetitionId(label);
   return labelId ? labelId === targetId : false;
 }
 
 function matchCanonical(match, games, {competition = null} = {}) {
-  if (!tournamentCompatible(match?.tournamentName, competition)) return null;
+  if (!tournamentCompatible(match?.tournamentName, competition, match?.categoryName)) return null;
   const startsAt = matchStart(match);
   const {home, away} = competitorPair(match);
   if (!startsAt || !home.name || !away.name) return null;
