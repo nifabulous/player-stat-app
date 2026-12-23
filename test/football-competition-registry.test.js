@@ -60,16 +60,16 @@ test('the new Flashscore configs are opt-in unless they have had a reviewed live
   assert.deepEqual([...flashscore.DEFAULT_COMPETITION_KEYS], defaults);
   assert.deepEqual(refresh.DEFAULT_COMPETITIONS, defaults);
   assert.deepEqual(importer.DEFAULT_COMPETITIONS, defaults);
-  assert.equal(flashscore.OPT_IN_COMPETITIONS.length, 25);
+  assert.equal(flashscore.OPT_IN_COMPETITIONS.length, 38);
   for (const config of flashscore.OPT_IN_COMPETITIONS) {
     assert.ok(flashscore.COMPETITIONS[config.key], config.key);
     assert.ok(!PREVIOUS_DEFAULTS.includes(config.key), config.key);
   }
   for (const key of scheduled) assert.ok(flashscore.OPT_IN_COMPETITIONS.some(config => config.key === key), key);
-  assert.equal(new Set(Object.keys(flashscore.COMPETITIONS)).size, PREVIOUS_DEFAULTS.length + 25);
+  assert.equal(new Set(Object.keys(flashscore.COMPETITIONS)).size, PREVIOUS_DEFAULTS.length + 38);
   // The rest stay selectable by name only.
   const unscheduled = flashscore.OPT_IN_COMPETITIONS.filter(config => !scheduled.includes(config.key));
-  assert.equal(unscheduled.length, 25 - scheduled.length);
+  assert.equal(unscheduled.length, 38 - scheduled.length);
   assert.doesNotThrow(() => refresh.parseArgs(['--competition', unscheduled[0].key]));
 });
 
@@ -96,5 +96,5 @@ test('competitions registered from the targets are not established, so name-base
   assert.equal(ESTABLISHED_COMPETITION_IDS.has('premier-league'), true);
   assert.equal(ESTABLISHED_COMPETITION_IDS.has('fa-cup'), false);
   assert.equal(ESTABLISHED_COMPETITION_IDS.has('efl-championship'), false);
-  assert.equal(Object.keys(COMPETITIONS).length, 49);
+  assert.equal(Object.keys(COMPETITIONS).length, 62);
 });

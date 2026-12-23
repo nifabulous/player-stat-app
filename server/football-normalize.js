@@ -42,6 +42,20 @@ const BASE_COMPETITIONS = {
   'uefa-euro': {name: 'UEFA Euro', country: null, kind: 'international', format: 'calendar', aliases: []},
   'copa-america': {name: 'Copa America', country: null, kind: 'international', format: 'calendar', aliases: []},
   'africa-cup-of-nations': {name: 'African Cup of Nations', country: null, kind: 'international', format: 'calendar', aliases: ['Africa Cup of Nations', 'AFCON']},
+  // Expanded daily slate and English U21 competitions (Flashscore verified 2026-12-23).
+  'egypt-premier-league': {name: 'Egyptian Premier League', country: 'Egypt', kind: 'league', format: 'split', aliases: ['Egypt Premier League']},
+  'morocco-botola-pro': {name: 'Botola Pro', country: 'Morocco', kind: 'league', format: 'split', aliases: ['Morocco Botola Pro']},
+  'saudi-division-1': {name: 'Saudi Division 1', country: 'Saudi Arabia', kind: 'league', format: 'split', aliases: ['Division 1 Saudi Arabia']},
+  'saudi-super-cup': {name: 'Saudi Super Cup', country: 'Saudi Arabia', kind: 'cup', format: 'split', aliases: []},
+  'turkish-cup': {name: 'Turkish Cup', country: 'Turkey', kind: 'cup', format: 'split', aliases: ['Ziraat Turkish Cup']},
+  'greek-cup': {name: 'Greek Cup', country: 'Greece', kind: 'cup', format: 'split', aliases: []},
+  'liga-portugal-2': {name: 'Liga Portugal 2', country: 'Portugal', kind: 'league', format: 'split', aliases: ['Portugal Liga 2']},
+  'scottish-championship': {name: 'Scottish Championship', country: 'Scotland', kind: 'league', format: 'split', aliases: []},
+  'uae-pro-league': {name: 'UAE Pro League', country: 'United Arab Emirates', kind: 'league', format: 'split', aliases: ['UAE League']},
+  'iran-persian-gulf-pro-league': {name: 'Persian Gulf Pro League', country: 'Iran', kind: 'league', format: 'split', aliases: ['Iran Pro League']},
+  'english-premier-league-2': {name: 'Premier League 2', country: 'England', kind: 'league', format: 'split', aliases: ['PL2', 'English U21 Premier League 2']},
+  'english-pdl-u21': {name: 'Professional Development League', country: 'England', kind: 'league', format: 'split', aliases: ['PDL U21', 'English PDL U21']},
+  'english-premier-league-cup': {name: 'Premier League Cup', country: 'England', kind: 'cup', format: 'split', aliases: ['PL Cup U21']},
 };
 
 // The P1 targets are the single list of what football should support. A target already covered by the literal above

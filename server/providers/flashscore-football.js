@@ -98,7 +98,21 @@ const OPT_IN_COMPETITIONS = Object.freeze([
   {key: 'uefa-euro', label: 'UEFA Euro', season: '2028', path: '/football/europe/euro/results/', countryId: 6, tournamentId: 'KQMVOQ0g'},
   {key: 'fifa-world-cup', label: 'FIFA World Cup', season: '2026', path: '/football/world/world-cup/results/', countryId: 8, tournamentId: 'lvUBR5F8'},
   {key: 'africa-cup-of-nations', label: 'African Cup of Nations', season: '2027', path: '/football/africa/africa-cup-of-nations/results/', countryId: 1, tournamentId: '8bP2bXmH'},
-  {key: 'copa-america', label: 'Copa America', season: '2024', path: '/football/south-america/copa-america/results/', countryId: 3, tournamentId: '02x8YFgF'}
+  {key: 'copa-america', label: 'Copa America', season: '2024', path: '/football/south-america/copa-america/results/', countryId: 3, tournamentId: '02x8YFgF'},
+  // Expanded daily slate and English U21 competitions (Flashscore IDs verified 2026-12-23).
+  {key: 'egypt-premier-league', label: 'Egyptian Premier League', season: '2026/27', path: '/football/egypt/premier-league/results/', countryId: 69, tournamentId: 'xbpjAGxq'},
+  {key: 'morocco-botola-pro', label: 'Botola Pro', season: '2026/27', path: '/football/morocco/botola-pro/results/', countryId: 134, tournamentId: 'SWk4muv7'},
+  {key: 'saudi-division-1', label: 'Saudi Division 1', season: '2026/27', path: '/football/saudi-arabia/division-1/results/', countryId: 165, tournamentId: '8fhFSggG'},
+  {key: 'saudi-super-cup', label: 'Saudi Super Cup', season: '2026/27', path: '/football/saudi-arabia/super-cup/results/', countryId: 165, tournamentId: 'bgKO4YYS'},
+  {key: 'turkish-cup', label: 'Turkish Cup', season: '2026/27', path: '/football/turkey/turkish-cup/results/', countryId: 191, tournamentId: 'WbT430Fg'},
+  {key: 'greek-cup', label: 'Greek Cup', season: '2026/27', path: '/football/greece/greek-cup/results/', countryId: 83, tournamentId: 'lxsVKym6'},
+  {key: 'liga-portugal-2', label: 'Liga Portugal 2', season: '2026/27', path: '/football/portugal/liga-portugal-2/results/', countryId: 155, tournamentId: 'hSUajdSS'},
+  {key: 'scottish-championship', label: 'Scottish Championship', season: '2026/27', path: '/football/scotland/championship/results/', countryId: 199, tournamentId: '6uz2cJBL'},
+  {key: 'uae-pro-league', label: 'UAE Pro League', season: '2026/27', path: '/football/united-arab-emirates/uae-league/results/', countryId: 196, tournamentId: 'E7jH2KUa'},
+  {key: 'iran-persian-gulf-pro-league', label: 'Persian Gulf Pro League', season: '2026/27', path: '/football/iran/persian-gulf-pro-league/results/', countryId: 94, tournamentId: '2HzmcynI'},
+  {key: 'english-premier-league-2', label: 'Premier League 2', season: '2026/27', path: '/football/england/premier-league-2/results/', countryId: 198, tournamentId: 'CfcJv4MD'},
+  {key: 'english-pdl-u21', label: 'Professional Development League', season: '2026/27', path: '/football/england/professional-development-league/results/', countryId: 198, tournamentId: '8WehgikI'},
+  {key: 'english-premier-league-cup', label: 'Premier League Cup', season: '2026/27', path: '/football/england/premier-league-cup/results/', countryId: 198, tournamentId: 'rDtEtaDn'},
 ]);
 
 // Opt-in competitions that have had a reviewed import into the live database, so the scheduled refresh keeps them
