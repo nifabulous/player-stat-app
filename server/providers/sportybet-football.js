@@ -118,7 +118,7 @@ function flattenEvents(body) {
   return tournaments.flatMap(tournament => (Array.isArray(tournament?.events) ? tournament.events : []).map(event => ({
     ...event,
     tournamentName: tournament.name || null,
-    categoryName: tournament.category?.name || null,
+    categoryName: tournament.category?.name || event.sport?.category?.name || null,
     tournamentId: tournament.id || null,
   })));
 }
