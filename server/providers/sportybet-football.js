@@ -105,7 +105,10 @@ async function fetchPage({fetchImpl = globalThis.fetch, url, headers, db = null,
   if (!response?.ok) throw new Error(`SportyBet football feed returned HTTP ${response?.status || 'error'}`);
   let body;
   try { body = await response.json(); } catch { throw new Error('SportyBet football feed did not return JSON'); }
-  if (Number(body?.bizCode) !== 10000) throw new Error(`SportyBet football feed returned bizCode ${body?.bizCode ?? 'unknown'}`);
+  if (Number(body?.bizCode) !== 10000) {
+    const detail = body?.message ? ` (${String(body.message).trim()})` : '';
+    throw new Error(`SportyBet football feed returned bizCode ${body?.bizCode ?? 'unknown'}${detail}`);
+  }
   cachePage(db, url, now, body);
   return {body, fromCache: false};
 }

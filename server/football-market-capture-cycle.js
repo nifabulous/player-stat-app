@@ -15,7 +15,7 @@ const {loadDotEnv} = require('./env');
 const {claimPregameCycle, completePregameCycle} = require('./pregame-cycle');
 
 const DEFAULT_TOLERANCE_MINUTES = 10;
-const MAX_FOOTBALL_COMPETITIONS = 32;
+const MAX_FOOTBALL_COMPETITIONS = 64;
 
 function competitionFileSlug(value) {
   return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
