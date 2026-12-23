@@ -36,6 +36,20 @@ const TEAM_ALIASES = new Map([
   ['union gilloise', 'royale union sg'], ['union sg', 'royale union sg'],
   ['lillestroem sk', 'lillestrom'], ['lillestroem', 'lillestrom'],
   ['heart of midlothian fc', 'hearts'], ['heart of midlothian', 'hearts'],
+  ['olympiacos', 'olympiacos piraeus'],
+  ['inverness caledonian thistle fc', 'inverness'], ['inverness caledonian thistle', 'inverness'],
+  ['greenock morton fc', 'morton'], ['greenock morton', 'morton'],
+  ['al ahli saudi fc', 'al ahli sc'], ['al ahli saudi', 'al ahli sc'],
+  ['wydad temara', 'widad temara'],
+  ['maghreb as de fes', 'maghreb fez'],
+  ['moghreb athletic de tetouan', 'moghreb tetouan'],
+  ['niki volou 1924 pae', 'niki volos'],
+  ['pae ps kalamata', 'kalamata'],
+  ['tractor tabriz', 'tractor'],
+  ['fatih karagumruk istanbul', 'karagumruk'],
+  ['caykur rizespor', 'rizespor'],
+  ['rs berkane', 'berkane'],
+  ['aris thessaloniki', 'aris'],
 ]);
 const GENERIC_TEAM_TOKENS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'city', 'united', 'utd', 'town', 'forest', 'club', 'nk', 'gnk', 'fk', 'sk', 'pfc', 'cs', 'rsc', 'nec', 'de']);
 
@@ -176,11 +190,19 @@ function canonicalMatches(db, {competition, season}) {
 }
 
 const SHORT_LEAGUE_OVERRIDES = new Map([
-  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league'])],
+  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league', 'iran-persian-gulf-pro-league'])],
   ['premiership', new Set(['scottish-premiership'])],
-  ['super league', new Set(['swiss-super-league', 'chinese-super-league'])],
+  ['super league', new Set(['swiss-super-league', 'chinese-super-league', 'greek-super-league'])],
   ['bundesliga', new Set(['bundesliga', 'austrian-bundesliga'])],
   ['serie a', new Set(['serie-a', 'brazilian-serie-a'])],
+  ['premier league', new Set(['premier-league', 'egypt-premier-league'])],
+  ['championship', new Set(['efl-championship', 'scottish-championship'])],
+  ['turkiye kupasi', new Set(['turkish-cup'])],
+  ['greece cup', new Set(['greek-cup'])],
+  ['botola pro d1', new Set(['morocco-botola-pro'])],
+  ['arabian gulf league', new Set(['uae-pro-league'])],
+  ['super cup', new Set(['saudi-super-cup'])],
+  ['division 1', new Set(['saudi-division-1'])],
 ]);
 
 function safeCompetitionId(name) {
