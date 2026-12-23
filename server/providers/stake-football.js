@@ -212,6 +212,8 @@ const COUNTRY_QUALIFIED_OVERRIDES = new Map([
   ['greece|super league', new Set(['greek-super-league'])],
 ]);
 
+const ALWAYS_REQUIRE_COUNTRY = new Set(['super cup', 'division 1', 'premier league', 'championship']);
+
 function safeCompetitionId(name) {
   try {
     return lookupCompetitionId(name);
@@ -230,6 +232,10 @@ function tournamentCompatible(tournamentName, targetCompetition = null, category
   if (!targetId) return true;
   const normLabel = normalizedName(label);
   const normCat = normalizedName(categoryName);
+  if (ALWAYS_REQUIRE_COUNTRY.has(normLabel)) {
+    const qualified = normCat ? COUNTRY_QUALIFIED_OVERRIDES.get(`${normCat}|${normLabel}`) : null;
+    return Boolean(qualified && qualified.has(targetId));
+  }
   if (normCat) {
     const qualified = COUNTRY_QUALIFIED_OVERRIDES.get(`${normCat}|${normLabel}`);
     if (qualified) return qualified.has(targetId);

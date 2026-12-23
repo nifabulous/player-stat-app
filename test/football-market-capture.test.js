@@ -194,7 +194,7 @@ test('defaults to every canonical competition with scheduled fixtures when no li
 test('imports a live SportyBet football page without requiring a saved capture file', async () => {
   const db = openDb(':memory:');
   fixture(db, '2026-12-05T12:00:00.000Z');
-  const payload = {bizCode: 10000, data: {totalNum: 1, tournaments: [{name: 'Premier League', events: [{
+  const payload = {bizCode: 10000, data: {totalNum: 1, tournaments: [{name: 'Premier League', category: {name: 'England'}, events: [{
     eventId: 'sr:match:1', estimateStartTime: Date.parse('2026-12-05T12:00:00.000Z'), homeTeamName: 'Capture Home', awayTeamName: 'Capture Away',
     markets: [
       {id: '1', outcomes: [{id: '1', desc: 'Home', odds: '2.1'}, {id: '2', desc: 'Draw', odds: '3.4'}, {id: '3', desc: 'Away', odds: '3.2'}]},
