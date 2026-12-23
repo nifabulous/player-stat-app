@@ -190,9 +190,7 @@ function canonicalMatches(db, {competition, season}) {
 }
 
 const SHORT_LEAGUE_OVERRIDES = new Map([
-  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league'])],
   ['premiership', new Set(['scottish-premiership'])],
-  ['super league', new Set(['swiss-super-league', 'chinese-super-league'])],
   ['bundesliga', new Set(['bundesliga', 'austrian-bundesliga'])],
   ['serie a', new Set(['serie-a', 'brazilian-serie-a'])],
   ['turkiye kupasi', new Set(['turkish-cup'])],
@@ -209,10 +207,14 @@ const COUNTRY_QUALIFIED_OVERRIDES = new Map([
   ['scotland|championship', new Set(['scottish-championship'])],
   ['england|championship', new Set(['efl-championship'])],
   ['iran|pro league', new Set(['iran-persian-gulf-pro-league'])],
+  ['belgium|pro league', new Set(['belgian-pro-league'])],
+  ['saudi arabia|pro league', new Set(['saudi-pro-league'])],
   ['greece|super league', new Set(['greek-super-league'])],
+  ['switzerland|super league', new Set(['swiss-super-league'])],
+  ['china|super league', new Set(['chinese-super-league'])],
 ]);
 
-const ALWAYS_REQUIRE_COUNTRY = new Set(['super cup', 'division 1', 'premier league', 'championship']);
+const ALWAYS_REQUIRE_COUNTRY = new Set(['super cup', 'division 1', 'premier league', 'championship', 'pro league', 'super league']);
 
 function safeCompetitionId(name) {
   try {
