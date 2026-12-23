@@ -190,13 +190,11 @@ function canonicalMatches(db, {competition, season}) {
 }
 
 const SHORT_LEAGUE_OVERRIDES = new Map([
-  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league', 'iran-persian-gulf-pro-league'])],
+  ['pro league', new Set(['belgian-pro-league', 'saudi-pro-league'])],
   ['premiership', new Set(['scottish-premiership'])],
-  ['super league', new Set(['swiss-super-league', 'chinese-super-league', 'greek-super-league'])],
+  ['super league', new Set(['swiss-super-league', 'chinese-super-league'])],
   ['bundesliga', new Set(['bundesliga', 'austrian-bundesliga'])],
   ['serie a', new Set(['serie-a', 'brazilian-serie-a'])],
-  ['premier league', new Set(['premier-league', 'egypt-premier-league'])],
-  ['championship', new Set(['efl-championship', 'scottish-championship'])],
   ['turkiye kupasi', new Set(['turkish-cup'])],
   ['greece cup', new Set(['greek-cup'])],
   ['botola pro d1', new Set(['morocco-botola-pro'])],
@@ -206,6 +204,12 @@ const SHORT_LEAGUE_OVERRIDES = new Map([
 const COUNTRY_QUALIFIED_OVERRIDES = new Map([
   ['saudi arabia|super cup', new Set(['saudi-super-cup'])],
   ['saudi arabia|division 1', new Set(['saudi-division-1'])],
+  ['egypt|premier league', new Set(['egypt-premier-league'])],
+  ['england|premier league', new Set(['premier-league'])],
+  ['scotland|championship', new Set(['scottish-championship'])],
+  ['england|championship', new Set(['efl-championship'])],
+  ['iran|pro league', new Set(['iran-persian-gulf-pro-league'])],
+  ['greece|super league', new Set(['greek-super-league'])],
 ]);
 
 function safeCompetitionId(name) {
