@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {labelCards, toggleMarkets, MAX_COLUMNS} = require('../public/phone-tables');
 
 // The smallest table the helper reads: attributes, rows of cells, and class matching.
@@ -109,6 +110,22 @@ test('the forecasts table asks for its own layout and offers the other markets',
   const panels = fs.readFileSync(path.join(__dirname, '..', 'public', 'app', 'prediction-panels.js'), 'utf8');
   assert.match(panels, /class="grid-table prediction-table" data-cards-layout="forecast"/);
   assert.match(panels, /data-forecast-more aria-expanded="false">All markets</);
+});
+
+test('a page change looks only at new tables, and the full pass looks at all of them', () => {
+  const tables = [];
+  const window = {document: {addEventListener: () => {}, querySelectorAll: () => tables}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'phone-tables.js'), 'utf8'), {window, WeakSet});
+  const rows = [[cell('a')]];
+  tables.push(table({headers: ['A'], rows}));
+  window.PSLPhoneTables.apply({onlyNew: true});
+  assert.equal(rows[0][0].getAttribute('data-label'), 'A');
+  const added = cell('b');
+  tables[0].body.rows.push(node({cells: [added]}));
+  window.PSLPhoneTables.apply({onlyNew: true});
+  assert.equal(added.getAttribute('data-label'), null, 'a known table is not walked again on a page change');
+  window.PSLPhoneTables.apply();
+  assert.equal(added.getAttribute('data-label'), 'A');
 });
 
 test('the helper and its styles are served, loaded and run with the other page semantics', () => {

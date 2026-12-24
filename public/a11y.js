@@ -88,7 +88,7 @@
   function schedule() { if (timer === null) timer = root.setTimeout(apply, 120); }
 
   // Cards are laid out at once, before the next paint, so a redrawn table never flashes at its desktop width.
-  new root.MutationObserver(() => { root.PSLPhoneTables?.apply(); schedule(); }).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
+  new root.MutationObserver(() => { root.PSLPhoneTables?.apply({onlyNew: true}); schedule(); }).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
   root.addEventListener('resize', schedule);
   schedule();
   return {...pure, apply};

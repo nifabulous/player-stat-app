@@ -86,10 +86,16 @@
     if (cell && row.scrollWidth > row.clientWidth) row.scrollLeft = cell.offsetLeft - row.offsetLeft - 4;
   }
 
+  // Every page change asks for new tables only, which costs one query. A table whose rows changed in place is caught
+  // by the full pass that follows.
   const seen = new WeakSet();
-  return {...pure, apply: () => doc.querySelectorAll('.tableWrap table').forEach(table => {
-    if (!labelCards(table) || seen.has(table)) return;
-    seen.add(table);
-    showSorted(table);
-  })};
+  function apply({onlyNew = false} = {}) {
+    for (const table of doc.querySelectorAll('.tableWrap table')) {
+      if (onlyNew && seen.has(table)) continue;
+      const first = !seen.has(table);
+      seen.add(table);
+      if (labelCards(table) && first) showSorted(table);
+    }
+  }
+  return {...pure, apply};
 });
