@@ -96,4 +96,4 @@ function closingLineValue({recommendation, closing} = {}) {
   return {available: true, lineValue: round(lineValue), priceValue: round(priceValue), favorable: lineValue > 0 || (lineValue === 0 && priceValue < 0)};
 }
 
-module.exports = {closingLineValue, marketLineHistory};
+module.exports = {closingLineValue, marketLineHistory, pricedRow};

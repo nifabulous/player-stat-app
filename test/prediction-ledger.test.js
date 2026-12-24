@@ -303,6 +303,15 @@ test('a price imported after tip-off never becomes the closing price', () => {
   db.close();
 });
 
+test('the closing price never comes from another market segment captured at the same time', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2), {...twoWay(21.5, 1.9, 1.9), selection: 'segment'}]);
+  const pick = {...selection(), ...PRE_TIP, id: 'pick', line: 21.5};
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: -1, priceValue: -0.1, favorable: false});
+  db.close();
+});
+
 test('closing-line value handles as many selections as the ledger route returns', () => {
   const db = openDb(':memory:');
   seedPrediction(db);
