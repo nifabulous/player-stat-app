@@ -26,6 +26,7 @@ function specSavePrefs(agentKey){
 }
 
 const specRequest = agentKey => (agentKey === 'pf' ? state.aiPf : state.aiThreePm) || {};
+const specRows = (agentKey, result) => PSLSpecialistModel.normalizeRows(agentKey, result, new Set((typeof PSLWatchlist === 'object' ? PSLWatchlist.list() : []).map(entry => entry.id)));
 const specSeason = () => (typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27');
 
 function specActiveSection(agentKey){
@@ -105,7 +106,7 @@ function specProjectionsBody(agentKey, rows, ui){
 
 function specProjections(agentKey, report, result){
   const ui = specUi(agentKey);
-  const rows = PSLSpecialistModel.normalizeRows(agentKey, result);
+  const rows = specRows(agentKey, result);
   if (!rows.length) return `<section class="card"><div class="empty-state"><strong>${report?.hasRun ? 'No players in the latest run' : 'No run yet'}</strong>${report?.hasRun ? 'The latest run found no upcoming players.' : `Run the ${esc(SPEC_NAMES[agentKey])} from Overview to project every upcoming NBA player.`}</div></section>`;
   const {view, html} = specProjectionsBody(agentKey, rows, ui);
   return `<section class="spec-projections">${specToolbar(agentKey, report, rows, ui)}<p class="count" data-spec-count>${view.length === rows.length ? `${rows.length} players` : `${view.length} of ${rows.length} players`}</p><div data-spec-table>${html}</div></section>`;
@@ -114,7 +115,7 @@ function specProjections(agentKey, report, result){
 function specRefreshTable(agentKey){
   const host = document.querySelector(`.spec-workspace[data-spec-agent="${agentKey}"]`);
   const ui = specUi(agentKey);
-  const rows = PSLSpecialistModel.normalizeRows(agentKey, specRequest(agentKey).data?.result || {});
+  const rows = specRows(agentKey, specRequest(agentKey).data?.result || {});
   if (!host || !rows.length) return;
   const {view, html} = specProjectionsBody(agentKey, rows, ui);
   host.querySelector('[data-spec-table]').innerHTML = html;
@@ -335,6 +336,16 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
     if (!agentKey) return;
     specUi(agentKey).query = field.value;
     specRefreshTable(agentKey);
+  });
+  // Following a player changes the Watchlist filter's count, and its rows when that filter is on.
+  document.addEventListener('psl-watchlist', event => {
+    const agentKey = event.detail.reason === 'list' && document.querySelector('.spec-workspace')?.dataset.specAgent;
+    const chip = agentKey && document.querySelector('[data-spec-filter="watch"]');
+    if (!chip) return;
+    chip.querySelector('.spec-count').textContent = specRows(agentKey, specRequest(agentKey).data?.result || {}).filter(row => row.flags.watch).length;
+    if (specUi(agentKey).filter !== 'watch') return;
+    specRefreshTable(agentKey);
+    if (document.activeElement === document.body) chip.focus({preventScroll: true});
   });
   document.addEventListener('toggle', event => {
     const details = event.target;

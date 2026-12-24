@@ -8,7 +8,7 @@ const {parseViewState} = require('../public/view-state');
 const NBA = Nav.capabilities({sport: 'basketball', competition: null, matchAvailable: true, pfRegistered: true});
 const FOOTBALL = Nav.capabilities({sport: 'football', matchAvailable: true});
 
-const VIEWS = ['players', 'player', 'teams', 'leaders', 'compare', 'history', 'match', 'health', 'today'];
+const VIEWS = ['players', 'player', 'teams', 'leaders', 'compare', 'history', 'match', 'health', 'today', 'watchlist'];
 const PREDICTION_SECTIONS = ['today', 'forecasts', 'accuracy', 'health', 'streaks'];
 const INSIGHTS_SECTIONS = ['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst'];
 
@@ -48,7 +48,7 @@ test('the two Predictions entry points become one destination with Agent Decisio
 test('navigation is grouped into Workspace, Intelligence and Administration', () => {
   const model = Nav.navModel(NBA);
   assert.deepEqual(model.map(group => group.label), ['Workspace', 'Intelligence', 'Administration']);
-  assert.deepEqual(ids(model), ['today', 'matches', 'players', 'teams', 'predictions', 'specialists', 'performance', 'research', 'system']);
+  assert.deepEqual(ids(model), ['today', 'watchlist', 'matches', 'players', 'teams', 'predictions', 'specialists', 'performance', 'research', 'system']);
 });
 
 test('football reaches its views and never sees basketball-only destinations', () => {
@@ -68,6 +68,7 @@ test('specialists are NBA only: EuroLeague and WNBA hide them, the live default 
   for (const competition of ['basketball:euroleague', 'basketball:wnba']) {
     const model = Nav.navModel(caps(competition));
     assert.ok(!ids(model).includes('specialists'), competition);
+    assert.ok(!ids(model).includes('watchlist'), 'the watchlist follows NBA runs and injury reports');
     assert.ok(ids(model).includes('research'), 'agent sections keep today\'s reach');
     assert.equal(Nav.resolve({view: 'insights', insightsSection: 'three-pm', sport: 'basketball'}, caps(competition)).available, false);
   }
@@ -96,7 +97,7 @@ test('no destination is ever empty and targetFor falls back to the first open se
 test('the phone bar fills four slots from the available destinations and keeps Specialists first in More', () => {
   const basketball = Nav.phoneBar(Nav.navModel(NBA));
   assert.deepEqual(basketball.bar, ['today', 'matches', 'players', 'predictions']);
-  assert.deepEqual(basketball.more, ['specialists', 'teams', 'performance', 'research', 'system']);
+  assert.deepEqual(basketball.more, ['specialists', 'watchlist', 'teams', 'performance', 'research', 'system']);
   const football = Nav.phoneBar(Nav.navModel(FOOTBALL));
   assert.deepEqual(football.bar, ['matches', 'players', 'predictions', 'teams']);
   assert.deepEqual(football.more, ['system']);

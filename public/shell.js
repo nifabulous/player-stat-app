@@ -12,6 +12,7 @@
 
   const ICONS = {
     today: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    watchlist: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.3-4.1 5.9-.8z"/>',
     matches: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 6v12M3 12h18"/>',
     players: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
     teams: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
@@ -42,15 +43,18 @@
 
   const locationOf = () => ({view: state.view, predictionSection: state.predictionSection, insightsSection: state.insightsSection, sport: state.sport});
 
+  const unreadChanges = () => root.PSLWatchlist?.unread().length || 0;
+
   /* ---- Rendering ---- */
 
   function navItem(item, activeId) {
     const current = item.id === activeId ? ' aria-current="page"' : '';
     // The number of players picked for comparison stays visible from every destination.
     const picked = item.id === 'players' ? state.compare.length : 0;
-    const name = picked ? `${item.label}, ${picked} selected to compare` : item.label;
-    const badge = picked ? `<span class="nav-badge" aria-hidden="true">${picked}</span>` : '';
-    return `<button type="button" class="nav-item" data-shell-dest="${item.id}" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>${icon(item.id)}<span class="nav-label">${escapeHtml(item.label)}</span>${badge}</button>`;
+    const unread = item.id === 'watchlist' ? unreadChanges() : 0;
+    const name = picked ? `${item.label}, ${picked} selected to compare` : unread ? `${item.label}, ${unread} new` : item.label;
+    const badge = picked ? `<span class="nav-badge" aria-hidden="true">${picked}</span>` : unread ? `<span class="nav-badge nav-badge--new" aria-hidden="true">${unread}</span>` : '';
+    return `<button type="button" class="nav-item"${unread ? ' data-new' : ''} data-shell-dest="${item.id}" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>${icon(item.id)}<span class="nav-label">${escapeHtml(item.label)}</span>${badge}</button>`;
   }
 
   function renderSidebar(model, activeId) {
@@ -66,7 +70,8 @@
       const item = byKey(id);
       return `<button type="button" data-shell-dest="${id}"${id === activeId ? ' aria-current="page"' : ''}>${icon(id)}<span>${escapeHtml(item.label)}</span></button>`;
     };
-    const moreActive = more.includes(activeId) ? ' aria-current="page"' : '';
+    const unread = more.includes('watchlist') ? unreadChanges() : 0;
+    const moreActive = `${more.includes(activeId) ? ' aria-current="page"' : ''}${unread ? ` data-new aria-label="More, ${unread} new in Watchlist"` : ''}`;
     byId('phoneBar').innerHTML = bar.map(slot).join('')
       + `<button type="button" data-shell-more aria-haspopup="true" aria-expanded="false" aria-controls="moreSheet"${moreActive}>${icon('more')}<span>More</span></button>`;
     byId('moreSheet').innerHTML = more.map(id => navItem(byKey(id), activeId)).join('');
@@ -108,7 +113,8 @@
       active = Nav.resolve(locationOf(), caps);
     } else if (state.view !== 'players') showNotice('');
     const model = Nav.navModel(caps);
-    const signature = JSON.stringify([model, active.destination, active.section, state.compare.length]);
+    void root.PSLWatchlist?.refresh();
+    const signature = JSON.stringify([model, active.destination, active.section, state.compare.length, unreadChanges()]);
     if (signature === lastSignature) return;
     lastSignature = signature;
     renderSidebar(model, active.destination);
@@ -240,6 +246,9 @@
     if (compactQuery.matches && byId('app').dataset.sidebar === 'expanded') setSidebar('collapsed');
   });
 
+  // The unread count changes without a page render. Before the first render there is no menu to update.
+  doc.addEventListener('psl-watchlist', () => { if (lastSignature) sync(); });
+
   compactQuery.addEventListener('change', () => setSidebar(compactQuery.matches ? 'collapsed' : savedSidebar()));
   setSidebar(compactQuery.matches ? 'collapsed' : savedSidebar());
 
@@ -260,5 +269,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy, canOpenPlayer, openPlayer, dismissPlayer};
+  root.PSLShell = {sync, go, setBusy, notice: showNotice, canOpenPlayer, openPlayer, dismissPlayer};
 })(window);

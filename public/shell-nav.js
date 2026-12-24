@@ -23,6 +23,9 @@
       section('overview', 'Overview', {view: 'today'}, ['basketball']),
       section('slate', 'Slate', {view: 'predictions', predictionSection: 'today'}, ['basketball']),
     ]),
+    destination('watchlist', 'workspace', 'Watchlist', 'Players you follow and what changed for them.', [
+      section('watchlist', 'Watchlist', {view: 'watchlist'}, ['nba']),
+    ]),
     destination('matches', 'workspace', 'Matches', 'Fixtures, results and match analysis.', [
       section('match-center', 'Match Center', {view: 'match'}, ['matchAvailable']),
     ]),

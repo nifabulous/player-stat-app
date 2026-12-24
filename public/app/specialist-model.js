@@ -36,11 +36,11 @@
   const AGENTS = Object.freeze({
     'three-pm': Object.freeze({
       key: 'three-pm', label: '3PM', thresholds: Object.freeze([1, 2, 3, 4]), defaultThreshold: 2, expectedLabel: 'Exp 3PM', volumeLabel: 'Proj 3PA', hidden: ['time', 'rate', 'all-thresholds', 'last5', 'l5rate'],
-      filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'Top shooters'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}, {id: 'hot', label: 'Hot streaks'}]),
+      filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'Top shooters'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}, {id: 'hot', label: 'Hot streaks'}, {id: 'watch', label: 'Watchlist'}]),
     }),
     pf: Object.freeze({
       key: 'pf', label: 'Personal Fouls', thresholds: Object.freeze([1, 2, 3, 4, 5, 6]), defaultThreshold: 4, expectedLabel: 'Exp PF', volumeLabel: 'PF per 36', hidden: ['time', 'all-thresholds', 'last5'],
-      filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'High foul signals'}, {id: 'low', label: 'Low foul signals'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}]),
+      filters: Object.freeze([{id: 'all', label: 'All players'}, {id: 'top', label: 'High foul signals'}, {id: 'low', label: 'Low foul signals'}, {id: 'concern', label: 'Injury concerns'}, {id: 'excluded', label: 'Excluded'}, {id: 'watch', label: 'Watchlist'}]),
     }),
   });
 
@@ -91,7 +91,8 @@
     return out;
   }
 
-  function normalizeRows(agentKey, result = {}) {
+  // `watched` holds the ids of the players the user follows.
+  function normalizeRows(agentKey, result = {}, watched = new Set()) {
     const agent = AGENTS[agentKey];
     if (!agent) throw new Error(`unknown specialist: ${agentKey}`);
     const top = keySet(agentKey === 'pf' ? result.highFoulCandidates : result.overCandidates);
@@ -121,7 +122,7 @@
         l5: {attempts: number(item.l5Tpa), made: number(item.l5Tpm), rate: number(item.l5Tpp)},
         beneficiaryOf: Array.isArray(item.beneficiaryOf) ? item.beneficiaryOf : [],
         diagnostics: {games: number(item.games), conditionalMinutes: number(item.conditionalMinutes), recentAppearanceRate: number(item.recentAppearanceRate), participationProb: number(item.participationProb), rotationRole: item.rotationRole || null, opponentFactor: number(item.opponentFactor)},
-        flags: {top: top.has(key), hot: hot.has(key), low: low.has(key), excluded: isOut || excluded.has(key), concern: Boolean(status) && status !== 'available' && !isOut},
+        flags: {top: top.has(key), hot: hot.has(key), low: low.has(key), excluded: isOut || excluded.has(key), concern: Boolean(status) && status !== 'available' && !isOut, watch: watched.has(item.playerId)},
       };
     });
   }

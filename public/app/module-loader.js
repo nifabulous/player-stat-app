@@ -11,9 +11,10 @@
     prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']),
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
     match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
-    today: Object.freeze(['/app/today-model.js', '/app/today.js']),
+    today: Object.freeze(['/app/specialist-model.js', '/app/watchlist-view.js', '/app/today-model.js', '/app/today.js']),
+    watchlist: Object.freeze(['/app/specialist-model.js', '/app/watchlist-view.js']),
     performance: Object.freeze(['/app/performance-charts.js', '/app/performance.js']),
-    drawer: Object.freeze(['/app/specialist-model.js', '/app/player-drawer-model.js', '/app/player-drawer.js']),
+    drawer: Object.freeze(['/app/specialist-model.js', '/app/watchlist-view.js', '/app/player-drawer-model.js', '/app/player-drawer.js']),
     insights: Object.freeze(['/app/ai-insights.js', '/app/ai-postgame.js', '/app/ai-strategy.js', '/app/ai-three-pm.js', '/app/specialist-model.js', '/app/specialist-table.js', '/app/specialist-workspace.js', '/app/ai-analyst.js']),
     // On-demand basketball expansion components (served via APP_MODULES; loaded via loadAppModule('basketball')).
     basketball: Object.freeze(['/app/basketball/workload-card.js', '/app/basketball/competition-profile.js', '/app/basketball/rotation-predictions.js', '/app/basketball/index.js']),
@@ -26,6 +27,7 @@
     match: 'match',
     insights: 'insights',
     today: 'today',
+    watchlist: 'watchlist',
     performance: 'performance',
     basketball: 'basketball',
   });
