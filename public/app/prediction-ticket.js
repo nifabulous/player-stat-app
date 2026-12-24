@@ -79,34 +79,6 @@ function footballTicketPlanLegs(){
   });
 }
 
-function footballPropTicketLegs(){
-  const rows = state.footballPlayerProps?.data?.recommendations || [];
-  return rows.map((prop, index) => ({
-    id: `fbp:${prop.matchId}:${prop.playerId}:${prop.market}:${prop.threshold}:${index}`,
-    sport: 'football',
-    gameId: prop.matchId,
-    playerId: prop.playerId,
-    playerName: prop.playerName,
-    market: prop.market,
-    side: prop.side || 'over',
-    selection: `${prop.threshold}+`,
-    line: prop.threshold,
-    odds: prop.odds,
-    modelProbability: prop.modelProbability,
-    edge: prop.edge,
-    expectedValue: prop.expectedValue,
-    stale: false,
-    provider: prop.bookmaker || 'sportybet',
-    homeTeam: prop.homeTeamName,
-    awayTeam: prop.awayTeamName,
-    fixture: `${prop.homeTeamName || 'Home'} v ${prop.awayTeamName || 'Away'}`,
-    marketLabel: `${prop.playerName} ${marketDisplayLabel(prop.market)}`,
-    selectionLabel: `${prop.threshold}+`,
-    capturedAt: prop.capturedAt || null,
-    group: 'football',
-  }));
-}
-
 function predictionTicketPlanLegs(){
   const rows = state.predictions.data?.predictions || [];
   const nbaLegs = rows.flatMap(prediction => (prediction.featureSnapshot?.recommendedMarkets || []).map((leg, index) => {
@@ -139,7 +111,7 @@ function predictionTicketPlanLegs(){
       group: 'basketball',
     };
   }));
-  return [...footballTicketPlanLegs(), ...footballPropTicketLegs(), ...nbaLegs]
+  return [...footballTicketPlanLegs(), ...nbaLegs]
     .sort((a, b) => Number(b.edge || 0) - Number(a.edge || 0))
     .slice(0, 100);
 }

@@ -490,13 +490,6 @@ function evaluateMatchPlayerProps(db, match, {market = null, cutoffAt = new Date
     const impliedProbability = round(1 / odds, 4);
     const edge = round(modelProbability - impliedProbability, 4);
     const expectedValue = round(modelProbability * odds - 1, 4);
-    const recommendable = ctx.history.length >= 4
-      && !isGoalkeeperHistory(ctx.history)
-      && ctx.mins.expectedMinutes >= 45
-      && ctx.mins.playProbability >= 0.85
-      && modelProbability >= 0.18
-      && odds <= 10
-      && (confirmedLineup.confirmed ? ctx.mins.lineupRole === 'starter' : true);
 
     props.push({
       matchId: match.id,
@@ -526,19 +519,19 @@ function evaluateMatchPlayerProps(db, match, {market = null, cutoffAt = new Date
       impliedProbability,
       edge,
       expectedValue,
-      recommendable,
     });
   }
   return {props, unmatchedQuotes};
 }
 
+// Returns projections for research only, never picks. A replay of earlier picks on finished matches won far less often
+// than the model said (docs/football/workstream-progress.md), so nothing here may be offered as a bet.
 function listFootballPlayerProps(db, {
   matchId = null,
   competition = null,
   season = null,
   market = null,
   minEdge = -1,
-  recommendationMinEdge = 0.03,
   limit = 100,
   cutoffAt = new Date().toISOString(),
 } = {}) {
@@ -575,11 +568,6 @@ function listFootballPlayerProps(db, {
   const filtered = allProps
     .filter(p => p.edge >= minEdge)
     .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge);
-  const recommendations = allProps
-    .filter(p => p.recommendable && p.edge >= recommendationMinEdge && p.expectedValue > 0)
-    .sort((a, b) => b.expectedValue - a.expectedValue || b.edge - a.edge)
-    .slice(0, limit);
-
   return {
     generatedAt: new Date().toISOString(),
     cutoffAt,
@@ -587,7 +575,6 @@ function listFootballPlayerProps(db, {
     matchedProps: allProps.length,
     unmatchedQuotes,
     props: filtered.slice(0, limit),
-    recommendations,
   };
 }
 

@@ -61,11 +61,10 @@ test('the football view does not request basketball data and shows forecasts bef
   await loading;
   assert.deepEqual(state.footballPredictions, {data: {predictions: []}, loading: false, error: null});
   assert.equal(state.footballEvaluation.loading, true);
-  pending.get('player-props')({error: 'no props'});
   pending.get('predictions/evaluation')({markets: {}});
   pending.get('market-evaluation')({families: {}, modelSelected: {}});
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(state.footballPlayerProps.error, 'no props');
+  assert.equal(pending.has('player-props'), false, 'no player prop picks are requested');
   assert.deepEqual(state.footballEvaluation, {data: {prediction: {markets: {}}, marketFamilies: {}, modelSelected: {}}, loading: false, error: null});
   assert.equal(state.footballPredictions.error, null, 'a failed part does not hide the forecasts');
 });
