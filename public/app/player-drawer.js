@@ -73,6 +73,7 @@ function drawerLoad(playerId){
   void drawerSection('games', token, () => drawerJson(`/api/players/${encodeURIComponent(playerId)}/games?season=${encodeURIComponent(season)}&limit=40`));
   void drawerSection('history', token, () => drawerJson(`/api/predictions/history?${q}&playerId=${encodeURIComponent(playerId)}&limit=100`));
   void drawerSection('injuries', token, () => drawerShared(`inj:${season}`, '/api/injuries?sport=basketball'));
+  void drawerSection('changes', token, () => drawerJson(`/api/agents/player-changes?${new URLSearchParams({season, players: playerId})}`));
   void drawerSection('pf', token, () => drawerShared(`pf:${season}`, `/api/agents/pf?${q}`));
   void drawerSection('three', token, () => drawerShared(`three:${season}`, `/api/agents/three-pm?${q}`)).then(report => {
     const row = report && drawerUpcoming(report, playerId);
@@ -124,6 +125,7 @@ function drawerHeader(){
   const badge = M.availabilityBadge(drawerStatus().status);
   const pic = typeof playerPic === 'function' ? playerPic(DRAWER.playerId, player.name, player.position, 'md') : '';
   return `<header class="drawer-head">${pic}<div class="drawer-who"><h2 id="drawerTitle" tabindex="-1">${esc(player.name)}</h2><p>${esc([player.team, player.position].filter(Boolean).join(', ') || 'n/a')}</p>${badge ? `<span class="badge badge--${badge.tone}">${esc(badge.label)}</span>` : ''}</div>`
+    + `${window.PSLWatchlist?.inScope() ? PSLWatchlist.button(DRAWER.playerId, player.name, {text: true}) : ''}`
     + '<button type="button" class="btn btn-sm" data-drawer-close aria-label="Close player panel">Close</button></header>';
 }
 
@@ -300,8 +302,8 @@ function drawerRender(){
   if (!host || !DRAWER.open) return;
   const scroll = host.querySelector('.drawer-body')?.scrollTop || 0;
   const focused = document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
-  const refocus = focused?.dataset.drawerWindow ? `[data-drawer-window="${focused.dataset.drawerWindow}"]` : focused?.hasAttribute('data-drawer-thresholds') ? '[data-drawer-thresholds]' : focused?.hasAttribute('data-drawer-close') ? '[data-drawer-close]' : focused?.id === 'drawerTitle' ? '#drawerTitle' : null;
-  host.innerHTML = `${drawerHeader()}<div class="drawer-body">${drawerNextGame()}${drawerProjectionBlock()}${drawerReasonsBlock()}${drawerAvailabilityBlock()}${drawerFormBlock()}${drawerContextBlock()}${drawerFoulsBlock()}${drawerMarketBlock()}${drawerAccuracyBlock()}</div>`;
+  const refocus = focused?.dataset.drawerWindow ? `[data-drawer-window="${focused.dataset.drawerWindow}"]` : focused?.hasAttribute('data-drawer-thresholds') ? '[data-drawer-thresholds]' : focused?.hasAttribute('data-drawer-close') ? '[data-drawer-close]' : focused?.id === 'drawerTitle' ? '#drawerTitle' : focused?.dataset.watch ? '[data-watch]' : null;
+  host.innerHTML = `${drawerHeader()}<div class="drawer-body">${drawerNextGame()}${drawerProjectionBlock()}${drawerReasonsBlock()}${drawerAvailabilityBlock()}${drawerBlock('What changed', drawerGuard(['changes'], () => watchDrawerHistory(DRAWER.sections.changes.data)))}${drawerFormBlock()}${drawerContextBlock()}${drawerFoulsBlock()}${drawerMarketBlock()}${drawerAccuracyBlock()}</div>`;
   host.querySelector('.drawer-body').scrollTop = scroll;
   if (refocus) host.querySelector(refocus)?.focus({preventScroll: true});
 }

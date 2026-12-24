@@ -160,7 +160,7 @@ function renderToday(){
   if (!host) return;
   const win = todayCurrentWindow();
   const src = todaySources(win);
-  host.innerHTML = todayWindowBar(win) + todaySummary(win, src) + todayFixtures(win, src) + todayResults();
+  host.innerHTML = todayWindowBar(win) + todaySummary(win, src) + watchTodayBlock() + todayFixtures(win, src) + todayResults();
 }
 
 /* ---- Countdown: refreshed every 30 seconds while Today is open ---- */

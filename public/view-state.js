@@ -1,6 +1,6 @@
 'use strict';
 
-const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights', 'today', 'performance']);
+const VIEWS = new Set(['players', 'teams', 'leaders', 'player', 'compare', 'history', 'match', 'predictions', 'health', 'insights', 'today', 'performance', 'watchlist']);
 const SPORTS = new Set(['football', 'basketball']);
 const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'minutes', 'points', 'rebounds', 'assists', 'threes', 'pra', 'confidence']);
 // Shared classic-script scope: keep this name distinct from index.html's PREDICTION_SECTIONS.

@@ -105,9 +105,9 @@ test('Personal Fouls rows carry the last five games of fouls', () => {
 test('filters count and select rows per specialist', () => {
   const rows = Model.normalizeRows('three-pm', threePmResult());
   const counts = Model.filterCounts('three-pm', rows);
-  assert.deepEqual(counts, {all: 4, top: 1, concern: 1, excluded: 1, hot: 1});
-  assert.deepEqual(Model.filtersFor('three-pm').map(filter => filter.id), ['all', 'top', 'concern', 'excluded', 'hot']);
-  assert.deepEqual(Model.filtersFor('pf').map(filter => filter.id), ['all', 'top', 'low', 'concern', 'excluded']);
+  assert.deepEqual(counts, {all: 4, top: 1, concern: 1, excluded: 1, hot: 1, watch: 0});
+  assert.deepEqual(Model.filtersFor('three-pm').map(filter => filter.id), ['all', 'top', 'concern', 'excluded', 'hot', 'watch']);
+  assert.deepEqual(Model.filtersFor('pf').map(filter => filter.id), ['all', 'top', 'low', 'concern', 'excluded', 'watch']);
   assert.deepEqual(Model.applyView(rows, {filter: 'concern'}).map(row => row.playerId), ['p1']);
   assert.deepEqual(Model.applyView(rows, {filter: 'excluded'}).map(row => row.playerId), ['p4']);
   assert.equal(Model.applyView(rows, {filter: 'unknown'}).length, 4);

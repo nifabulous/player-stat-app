@@ -1,0 +1,53 @@
+/* Watchlist page, follow buttons and unread marks. Colours come from the tokens in theme.css. */
+.watch-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;min-width:32px;min-height:32px;padding:0;border:0;border-radius:var(--radius-control);background:none;color:var(--text-2);cursor:pointer}
+.watch-btn.btn{padding:0 12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text)}
+.watch-btn:hover{color:var(--text)}
+.watch-btn[aria-pressed="true"]{color:var(--primary-text)}
+.watch-btn[aria-pressed="true"] svg{fill:currentColor}
+.watch-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+/* In the specialist table the star sits beside the details arrow, in one column. */
+.spec-player .watch-btn{margin-left:auto}
+.spec-player .watch-btn+.spec-more{margin-left:0}
+.nav-badge--new{min-width:20px;padding:1px 6px;border-radius:10px;background:var(--primary);color:var(--text-on-hue);text-align:center}
+.phone-bar [data-new],.app[data-sidebar="collapsed"] .sidebar .nav-item[data-new]{position:relative}
+.phone-bar [data-new]::after,.app[data-sidebar="collapsed"] .sidebar .nav-item[data-new]::after{content:"";position:absolute;top:8px;left:calc(50% + 10px);width:8px;height:8px;border-radius:50%;background:var(--primary)}
+
+.watch-find{display:grid;gap:6px;max-width:460px}
+.watch-find label{color:var(--text-2);font-size:13px;font-weight:600}
+.watch-found{display:grid;margin:4px 0 0;padding:4px 12px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card)}
+.watch-found li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-weight:600}
+.watch-found li:first-child{border-top:0}
+.watch-found small{display:block;color:var(--text-2);font-weight:500}
+.watch-heading{margin:0 0 12px;font-size:17px;font-weight:700}
+.watch-heading:focus{outline:none}
+
+.watch-changes{margin:0 0 12px;padding:0;list-style:none}
+.watch-changes li{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.watch-changes li:first-child{border-top:0}
+.watch-changes time{color:var(--text-2);font-size:13px}
+.watch-changes small{display:block;margin-top:2px;color:var(--text-2);font-size:13px}
+.watch-changes .spec-name{margin-right:6px}
+.watch-changes .badge{margin-right:6px}
+
+.watch-who{display:flex;align-items:center;gap:8px;min-width:200px}
+.watch-none{color:var(--text-2)}
+
+@media (max-width:639px){
+  .watch-btn{min-width:40px;min-height:40px}
+  .watch-changes li{grid-template-columns:1fr;gap:2px}
+}
+
+/* When the column is too narrow for the table, each row becomes a card with its column names, so nothing scrolls sideways. */
+[data-watch-body]{container-type:inline-size}
+@container (max-width:920px){
+  .watch-table{overflow:visible;max-height:none;border:0;background:none}
+  .watch-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .watch-table .spec-table,.watch-table tbody{display:block}
+  .watch-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px;margin-bottom:12px;padding:4px 14px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card)}
+  .watch-table td{display:block;padding:8px 0;border:0;text-align:left;white-space:normal}
+  .watch-table td:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}
+  .watch-table td:not(:first-child)::before{content:attr(data-label);display:block;color:var(--text-2);font-size:12px;font-weight:600}
+}
+@container (max-width:560px){
+  .watch-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
