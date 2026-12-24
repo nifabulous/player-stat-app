@@ -8,7 +8,7 @@
   // become an arbitrary script URL.
   const MODULES = Object.freeze({
     history: Object.freeze(['/app/history.js']),
-    prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']),
+    prediction: Object.freeze(['/app/history.js', '/app/prediction-core.js', '/app/performance-charts.js', '/app/prediction-ledger.js', '/app/prediction-panels.js', '/app/football-predictions.js', '/app/edges-panel.js']),
     profile: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js']),
     match: Object.freeze(['/app/prediction-core.js', '/app/history.js', '/app/profile.js', '/app/basketball-lineup.js', '/app/match.js']),
     today: Object.freeze(['/app/specialist-model.js', '/app/watchlist-view.js', '/app/today-model.js', '/app/today.js']),

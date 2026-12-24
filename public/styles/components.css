@@ -553,6 +553,21 @@ input[type="checkbox"]:active,input[type="radio"]:active,input[type="range"]:act
   .prediction-history-table .history-matchup{min-width:165px}
 }
 
+/* Selection ledger: the text columns wrap, and on a phone each row stacks so its result shows without sideways scrolling. */
+.ledger-table{min-width:0}
+.ledger-table td.l{white-space:normal}
+.ledger-table td small{display:block;margin-top:2px;color:var(--text-2);font-size:12px;line-height:1.35}
+.ledger-when{white-space:nowrap}
+@media (max-width:640px){
+  .ledger-table,.ledger-table tbody{display:block}
+  .ledger-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .ledger-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 6px;padding:12px;border-bottom:1px solid var(--line)}
+  .ledger-table tbody tr:last-child{border-bottom:0}
+  .ledger-table td{border:0;padding:0;text-align:left}
+  .ledger-table td.l{grid-column:1/-1}
+  .ledger-table td[data-label]::before{content:attr(data-label);display:block;color:var(--text-2);font-size:12px;font-weight:600}
+}
+
 /* A From/To date pair wraps as one unit. */
 .date-range{display:inline-flex;flex-wrap:wrap;gap:12px 16px;align-items:center;max-width:100%}
 
