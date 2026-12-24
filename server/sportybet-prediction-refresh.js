@@ -116,14 +116,16 @@ function alreadyRefreshedInDb(db, season, cycleKey) {
 
 function lastRefresh(db, season, gameId, window = null) {
   return db.prepare(`SELECT MAX(generated_at) AS at FROM prediction_runs
-    WHERE sport = 'basketball' AND season = ? AND cycle_key LIKE ? AND instr(cycle_key, ?) > 0`)
+    WHERE sport = 'basketball' AND season = ? AND status = 'succeeded' AND cycle_key LIKE ? AND instr(cycle_key, ?) > 0`)
     .get(season, `sportybet-refresh:${season}:${window || '%'}:%`, gameId).at;
 }
 
-// Why a game is left alone for now, or null when it is due. `currentGames` holds the games rebuilt since their last
-// price change. A restart empties it, so a change that was held back is never forgotten.
+const currentKey = (gameId, window) => `${gameId}|${window}`;
+
+// Why a game is left alone for now, or null when it is due. `currentGames` holds each game and capture window rebuilt
+// since the last price change. A restart empties it, so a change that was held back is never forgotten.
 function holdReason(db, season, gameId, window, nowMs, currentGames) {
-  if (currentGames.has(gameId)) return 'no-price-change';
+  if (currentGames.has(currentKey(gameId, window))) return 'no-price-change';
   const last = Date.parse(lastRefresh(db, season, gameId, window));
   return nowMs - last < REFRESH_WAIT_MS ? 'refreshed-recently' : null;
 }
@@ -145,7 +147,8 @@ function runSportyBetPredictionRefresh({
 
   const label = seasonLabel(season);
   for (const entry of flattenCaptures(sportyBetResult)) {
-    if (entry.changed !== 0 && entry.gameId) currentGames.delete(String(entry.gameId));
+    if (entry.changed === 0 || !entry.gameId) continue;
+    for (const key of currentGames) if (key.startsWith(`${entry.gameId}|`)) currentGames.delete(key);
   }
   const {groups, skipped} = collectEligibleSportyBetRefreshTargets(db, sportyBetResult, {now});
   if (!groups.length) {
@@ -154,7 +157,6 @@ function runSportyBetPredictionRefresh({
 
   const refreshed = [];
   const failures = [];
-  // Marked current only after every group, so one capture window does not hide the next.
   for (const group of groups) {
     const effectiveNow = refreshNow || now;
     const keyFor = gameIds => `sportybet-refresh:${label}:${group.captureWindow}:${group.snapshotAt}:${gameIds.join(',')}`;
@@ -204,7 +206,9 @@ function runSportyBetPredictionRefresh({
     }
   }
 
-  for (const gameId of refreshed.flatMap(item => item.gameIds)) currentGames.add(gameId);
+  for (const item of refreshed) {
+    for (const gameId of item.gameIds) currentGames.add(currentKey(gameId, item.captureWindow));
+  }
 
   const status = failures.length ? 'completed-with-warnings'
     : refreshed.length ? 'succeeded'

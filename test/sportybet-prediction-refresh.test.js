@@ -233,7 +233,7 @@ test('the real prediction cycle counts as a finished refresh', () => {
     sportyBetResult: captureOf(5, '2026-12-21T12:00:00.000Z'), now: '2026-12-21T12:00:01.000Z'});
   assert.equal(result.status, 'succeeded', JSON.stringify(result.failures));
   assert.deepEqual(result.refreshed[0].gameIds, ['g-nba-ok']);
-  assert.deepEqual([...currentGames], ['g-nba-ok']);
+  assert.deepEqual([...currentGames], ['g-nba-ok|bootstrap']);
   assert.equal(db.prepare("SELECT season FROM prediction_runs WHERE sport = 'basketball'").get().season, '2026/27');
   db.close();
 });
@@ -261,5 +261,32 @@ test('two capture windows for one game in one pass each rebuild it', () => {
   runSportyBetPredictionRefresh({db, season: '2026/27', currentGames: new Set(), refreshPredictions: recordingRefresh(db, calls), now: at,
     sportyBetResult: {status: 'succeeded', now: at, captures: ['t24', 't1'].map(window => ({gameId: 'g-nba-ok', rows: 10, changed: 4, captureWindow: window}))}});
   assert.equal(calls.length, 2);
+  db.close();
+});
+
+test('a later capture window is rebuilt although another window already was', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  const currentGames = new Set();
+  const refreshPredictions = recordingRefresh(db, calls);
+  for (const [changed, at, window] of [[5, '2026-12-21T01:00:00.000Z', 't24'], [0, '2026-12-21T23:00:00.000Z', 't1']]) {
+    runSportyBetPredictionRefresh({db, season: '2026/27', currentGames, refreshPredictions, now: at,
+      sportyBetResult: captureOf(changed, at, window)});
+  }
+  assert.equal(calls.length, 2);
+  db.close();
+});
+
+test('a failed run does not start the six hour wait', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  db.exec(`INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json, cycle_key)
+    VALUES ('bad', 'basketball', 'NBA', '2026/27', 'm', '1', 2, '2026-12-21T11:00:00.000Z', '2026-12-21T11:00:00.000Z', 'failed', '{}',
+    'sportybet-refresh:2026/27:bootstrap:2026-12-21T11:00:00.000Z:g-nba-ok')`);
+  runSportyBetPredictionRefresh({db, season: '2026/27', currentGames: new Set(), refreshPredictions: recordingRefresh(db, calls),
+    now: '2026-12-21T12:00:00.000Z', sportyBetResult: captureOf(5, '2026-12-21T12:00:00.000Z')});
+  assert.equal(calls.length, 1);
   db.close();
 });
