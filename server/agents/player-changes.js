@@ -128,7 +128,14 @@ function injurySpans(db, season, nowMs) {
   let complete = true;
   const players = new Map();
   const teams = new Map();
-  const snapshots = new Set();
+  const snapshots = []; // Instants, oldest first.
+  // A report lists every injured player, so a player missing from the next snapshot is no longer listed. The import
+  // writes a cleared row for most of them, and the snapshots themselves show the rest.
+  const endUnlisted = (spans, upTo) => {
+    const span = spans.at(-1);
+    if (!span || span.status === null || span.seen >= upTo) return;
+    spans.push({status: null, cleared: true, comment: null, source: span.source, from: snapshots[span.seen + 1], seen: upTo});
+  };
   // A cleared row sorts before a real status from the same snapshot, so that the real status wins.
   const rows = db.prepare(`SELECT canonical_player_id AS playerId, canonical_team_id AS teamId, observed_at AS observedAt, reported_status AS status, short_comment AS comment, provider AS source,
       CASE WHEN reported_status = 'unknown' THEN json_extract(payload_json, '$.cleared') END AS cleared
@@ -138,35 +145,37 @@ function injurySpans(db, season, nowMs) {
     const at = Date.parse(row.observedAt);
     if (!Number.isFinite(at)) continue;
     if (at > nowMs) { complete = false; continue; }
-    snapshots.add(at);
+    if (snapshots.at(-1) !== at) snapshots.push(at);
+    const index = snapshots.length - 1;
     if (!row.playerId) continue;
     if (row.teamId && !row.cleared) teams.set(row.playerId, {teamId: row.teamId, at});
     if (!players.has(row.playerId)) players.set(row.playerId, []);
     const spans = players.get(row.playerId);
     if (spans.at(-1)?.cleared && spans.at(-1).from === at) spans.pop();
+    endUnlisted(spans, index - 1);
     const span = spans.at(-1);
     const status = row.cleared ? null : row.status;
-    if (span && span.status === status) Object.assign(span, {to: at, comment: row.comment});
-    else spans.push({status, cleared: Boolean(row.cleared), comment: row.comment, source: row.source, from: at, to: at});
+    if (span && span.status === status) Object.assign(span, {seen: index, comment: row.comment});
+    else spans.push({status, cleared: Boolean(row.cleared), comment: row.comment, source: row.source, from: at, seen: index});
   }
-  const value = {season, newestId, players, teams, snapshots: [...snapshots].sort((a, b) => a - b)};
+  for (const spans of players.values()) endUnlisted(spans, snapshots.length - 1);
+  const value = {season, newestId, players, teams, snapshots};
   if (complete) injuryCache.set(db, value);
   return value;
 }
 
 function availabilityOf({players, snapshots}, playerId) {
-  const latest = snapshots.at(-1);
   const spans = players.get(playerId) || [];
   const iso = ms => new Date(ms).toISOString();
   const changes = spans.flatMap((span, i) => {
     const from = i ? spans[i - 1].status : null;
     // Nothing is stored before the first snapshot of the season, so a player listed in it did not change then.
     if (!i && (span.from === snapshots[0] || span.status === null)) return [];
+    if (from === 'available' && span.status === null) return []; // Available before, and still not injured.
     return [{id: `injury:${span.from}:${playerId}`, at: iso(span.from), kind: 'availability', from, to: span.status, comment: span.cleared ? null : span.comment}];
   });
   const current = spans.at(-1);
-  const listed = current && current.status !== null && current.to >= latest;
-  return {changes, current: listed ? {status: current.status, comment: current.comment, source: current.source, observedAt: iso(latest)} : null};
+  return {changes, current: current?.status ? {status: current.status, comment: current.comment, source: current.source, observedAt: iso(snapshots.at(-1))} : null};
 }
 
 /* ---- Players ---- */

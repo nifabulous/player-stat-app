@@ -169,8 +169,28 @@ test('availability changes come from injury snapshots, not from specialist runs'
   ]);
   assert.deepEqual(only(result).availability, {status: 'out', comment: 'Ruled out.', source: 'espn-injuries', observedAt: '2026-12-24T09:00:00.000Z'});
   assert.equal(only(result, 'b').availability, null, 'a player missing from the latest snapshot has no current report');
-  assert.deepEqual(only(result, 'b').changes, [], 'the first snapshot of the season has nothing before it');
+  assert.deepEqual(only(result, 'b').changes.map(change => [change.at, change.from, change.to]), [['2026-12-23T07:00:00.000Z', 'out', null]], 'being listed in the first snapshot is not a change, dropping out of the next one is');
   assert.equal(result.injuriesCheckedAt, '2026-12-24T09:00:00.000Z');
+});
+
+test('a player who drops out of a report and returns has both changes', () => {
+  const db = fixture();
+  for (const [at, listed] of [['2026-12-19', false], ['2026-12-20', true], ['2026-12-21', false], ['2026-12-22', false], ['2026-12-23', true], ['2026-12-24', true]]) {
+    addInjury(db, 'b', `${at}T07:00:00.000Z`, 'out');
+    if (listed) addInjury(db, 'a', `${at}T07:00:00.000Z`, 'out');
+  }
+  const player = only(read(db));
+  assert.deepEqual(player.changes.map(change => [change.at.slice(0, 10), change.from, change.to]), [['2026-12-23', null, 'out'], ['2026-12-21', 'out', null], ['2026-12-20', null, 'out']]);
+  assert.equal(player.availability.status, 'out');
+});
+
+test('leaving the report after being listed as available is not a change', () => {
+  const db = fixture();
+  addInjury(db, 'b', '2026-12-20T07:00:00.000Z', 'out');
+  addInjury(db, 'a', '2026-12-21T07:00:00.000Z', 'out');
+  addInjury(db, 'a', '2026-12-22T07:00:00.000Z', 'available');
+  addInjury(db, 'b', '2026-12-23T07:00:00.000Z', 'out');
+  assert.deepEqual(only(read(db)).changes.map(change => [change.from, change.to]), [['out', 'available'], [null, 'out']]);
 });
 
 test('a cleared injury reads as no longer listed', () => {
@@ -203,7 +223,7 @@ test('nothing after the cutoff shows, before or after the stored spans were buil
   addInjury(db, 'b', '2026-12-24T09:00:00.000Z', 'out');
   addInjury(db, 'a', '2026-12-24T13:00:00.000Z', 'out', {comment: 'Later comment.'});
   const atCutoff = () => { const player = only(read(db)); return [player.availability, player.changes.map(change => change.comment), player.team]; };
-  const expected = [null, ['Early comment.'], 'Golden State Warriors'];
+  const expected = [null, [null, 'Early comment.'], 'Golden State Warriors']; // Missing from the last snapshot before the cutoff, so no longer listed.
   assert.deepEqual(atCutoff(), expected);
   const later = only(read(db, ['a'], {now: '2026-12-24T15:00:00.000Z'}));
   assert.deepEqual([later.availability.comment, later.team], ['Later comment.', 'Milwaukee Bucks']);
