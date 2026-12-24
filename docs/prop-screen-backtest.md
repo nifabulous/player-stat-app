@@ -19,7 +19,7 @@ To read a database outside the checkout, set `PSL_DB` or pass `--db <path>`.
 | `--side` | `over` | `over` or `under`. |
 | `--per-game` | `2` | The most players to pick in one game. |
 | `--lead-minutes` | `30` | The decision time, in minutes before tip-off. |
-| `--max-age-hours` | `36` | The oldest price to accept at the decision time. |
+| `--max-age-hours` | `36` | The oldest price to accept, counted back from the decision time, not from `--lines-as-of`. |
 | `--from`, `--to` | none | Limit games by tip-off time. |
 | `--lines-as-of` | none | Ignore prices captured after this time. |
 | `--run` | none | Use one prediction run instead of the latest one at the decision time. |
@@ -29,9 +29,15 @@ To read a database outside the checkout, set `PSL_DB` or pass `--db <path>`.
 
 ## How the screen scores a line
 
-The screen reads points, rebounds, assists, and their combined markets. A player qualifies when the forecast shows
-them available, expects at least 25 minutes, holds 10 recent games, and estimates within 25% of their recent average.
-Unders skip players whose usage rises because a teammate is absent.
+The screen reads points, rebounds, assists, and their combined markets. A player qualifies when all of these hold:
+
+- The forecast status is available, probable, or unknown, and the play probability is at least 0.9. Unknown means no
+  injury report lists the player, which is the usual case, so it does not confirm that they play.
+- The forecast expects at least 25 minutes.
+- The forecast holds 10 recent games and estimates within 25% of their average.
+
+Unders also skip players whose usage rises because a teammate is absent. The screen picks before it grades, so a pick
+without a recorded box score counts as unsettled and not as a win or a loss.
 
 The score is `0.4 * market + 0.3 * history + 0.3 * model`:
 

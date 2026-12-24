@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
+const {normalCdf} = require('../server/prediction-core');
 const {runPropBacktest, scoreSide, pickPerGame, summarize} = require('../server/prop-screen');
 const {parseArgs} = require('../server/run-prop-backtest');
 
@@ -153,6 +154,29 @@ test('picks distinct players per game, strict tier first, and grades wins, losse
   assert.equal(result.summary.picks.roi, 0.267);
   assert.equal(runPropBacktest(db, {side: 'over', perGame: 1}).picks.length, 1);
   db.close();
+});
+
+test('a missing box score does not change who gets picked', () => {
+  const db = slate();
+  const before = runPropBacktest(db, {side: 'over', perGame: 1}).picks[0];
+  db.prepare("UPDATE player_predictions SET actual_json = NULL WHERE player_id = 'hot'").run();
+  const result = runPropBacktest(db, {side: 'over', perGame: 1});
+  assert.equal(result.picks[0].playerId, before.playerId);
+  assert.equal(result.picks[0].status, 'unsettled');
+  assert.equal(result.summary.picks.unsettled, 1);
+  assert.equal(result.summary.picks.settled, 0);
+  db.close();
+});
+
+test('splits an off-centre forecast into win, loss and push around a whole-number line', () => {
+  // Counts are whole, so Over 20 means 21 or more and Under 20 means 19 or fewer of a continuity-corrected normal.
+  const over = 1 - normalCdf((20.5 - 24) / 5);
+  const under = normalCdf((19.5 - 24) / 5);
+  const base = {line: 20, marketProbability: 0.5, minutes: 34, estimate: 24, deviation: 5, hits: 6};
+  const scored = scoreSide({...base, side: 'over'});
+  assert.ok(Math.abs(scored.modelProbability - over / (over + under)) < 0.001);
+  assert.ok(Math.abs(scored.pushProbability - (1 - over - under)) < 0.001);
+  assert.ok(Math.abs(scored.modelProbability + scoreSide({...base, side: 'under'}).modelProbability - 1) < 0.001);
 });
 
 test('skips Unders when a teammate absence raises usage', () => {

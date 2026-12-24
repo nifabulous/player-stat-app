@@ -79,7 +79,7 @@ function forecastsAt(db, {gameId, season, decision, runId}) {
 
 function candidateFor(line, forecast, side) {
   const {feature, minutes, production, actual} = forecast;
-  if (!actual || !HEALTHY.has(feature.availability?.effectiveStatus)) return null;
+  if (!HEALTHY.has(feature.availability?.effectiveStatus)) return null;
   if ((feature.playProbability ?? 1) < 0.9) return null;
   if (side === 'under' && (feature.teammateAbsence?.usageFactor ?? 1) > 1.03) return null;
   const expectedMinutes = finite(minutes.estimate);
@@ -98,8 +98,9 @@ function candidateFor(line, forecast, side) {
   const decided = recent.filter(value => value !== line.line).length;
   const scored = scoreSide({side, line: line.line, marketProbability, estimate, deviation, hits, decided,
     minutes: expectedMinutes});
-  const grade = gradeSelection({market: line.market, line: line.line, side, odds}, actual);
-  if (!grade) return null;
+  // Picks are chosen before anyone knows whether a result was recorded, so a missing box score stays a candidate.
+  const grade = gradeSelection({market: line.market, line: line.line, side, odds}, actual)
+    || {status: 'unsettled', actualValue: null, profit: 0};
   return {playerId: line.playerId, name: line.name, market: line.market, line: line.line, side, odds,
     capturedAt: line.capturedAt, estimate, average, minutes: expectedMinutes, hits, marketProbability, ...scored,
     expectedValue: (1 - scored.pushProbability) * (scored.probability * odds - 1), ...grade};
@@ -139,6 +140,7 @@ function summarize(items) {
   return {settled: settled.length, wins,
     pushes: items.filter(item => item.status === 'push').length,
     voids: items.filter(item => item.status === 'void').length,
+    unsettled: items.filter(item => item.status === 'unsettled').length,
     hitRate: settled.length ? round(wins / settled.length, 3) : null,
     expectedWins: round(settled.reduce((sum, item) => sum + item.probability, 0), 1),
     roi: settled.length ? round(profit / settled.length, 3) : null,

@@ -47,10 +47,11 @@ function formatReport(result, {showPicks = false} = {}) {
   if (showPicks) {
     for (const pick of result.picks) {
       out.push(`${pick.scheduledAt.slice(0, 10)} ${pick.tier} ${pick.name} ${pick.market} ${pick.side} ${pick.line} @${pick.odds}`
-        + ` actual=${pick.actualValue ?? 'DNP'} ${pick.status}`);
+        + ` actual=${pick.actualValue ?? 'n/a'} ${pick.status}`);
     }
   }
-  out.push('', line('picks', summary.picks), `expected wins from own probability: ${summary.picks.expectedWins}`);
+  out.push('', line('picks', summary.picks), `expected wins from own probability: ${summary.picks.expectedWins}`,
+    `pushes: ${summary.picks.pushes}, voids: ${summary.picks.voids}, without a box score: ${summary.picks.unsettled}`);
   for (const [tier, item] of Object.entries(summary.tiers)) out.push(line(`picks tier ${tier}`, item));
   out.push('', line('every screened line', summary.everyLine), line('strict tier A pool', summary.strictPool));
   for (const [title, key] of [['prior hits of last 10', 'byHits'], ['model minus market', 'byModelGap'], ['market probability', 'byMarketProbability']]) {
