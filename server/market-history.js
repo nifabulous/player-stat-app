@@ -59,6 +59,10 @@ function marketLineHistory(db, {
   const opening = snapshotRow(allRows, 0);
   const latest = snapshotRow(allRows);
   const closing = snapshotRow(preTip);
+  // Prices of two different lines say nothing about how a price moved, so follow the opening line into the closing capture.
+  const openingLineAtClose = opening ? pricedRow(preTip, -1, opening.line) : null;
+  const oddsMovement = side => (openingLineAtClose?.line === opening?.line && finite(opening?.[side]) !== null
+    ? round(openingLineAtClose[side] - opening[side]) : null);
   const windows = Object.fromEntries(['t24', 't1', 'closing']
     .map(name => [name, snapshotRow(preTip.filter(row => row.captureWindow === name))]));
   return {
@@ -69,8 +73,8 @@ function marketLineHistory(db, {
     closingForLine: line === null ? null : pricedRow(preTip, -1, line),
     windows,
     lineMovement: opening && closing && opening.line !== null && closing.line !== null ? round(closing.line - opening.line) : null,
-    overOddsMovement: opening && closing && opening.overOdds !== null && closing.overOdds !== null ? round(closing.overOdds - opening.overOdds) : null,
-    underOddsMovement: opening && closing && opening.underOdds !== null && closing.underOdds !== null ? round(closing.underOdds - opening.underOdds) : null,
+    overOddsMovement: oddsMovement('overOdds'),
+    underOddsMovement: oddsMovement('underOdds'),
     rows,
   };
 }

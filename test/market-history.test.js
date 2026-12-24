@@ -147,7 +147,6 @@ test('each snapshot is the main line of its capture, not an arbitrary alternate 
   const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points'});
   assert.deepEqual([history.opening.line, history.closing.line, history.latest.line], [20.5, 21.5, 23.5]);
   assert.equal(history.lineMovement, 1);
-  assert.equal(history.overOddsMovement, 0);
   assert.equal(history.closingForLine, null, 'no pick was given');
   db.close();
 });
@@ -185,6 +184,21 @@ test('a price imported after tip-off is history, but never the closing price', (
   ]});
   const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 18.5});
   assert.deepEqual([history.latest.line, history.closing.line, history.closingForLine.line, history.windows.closing], [18.5, 20.5, 20.5, null]);
+  db.close();
+});
+
+test('odds movement compares one line, and is unavailable when the closing capture dropped it', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const read = () => {
+    const {lineMovement, overOddsMovement, underOddsMovement} = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points'});
+    return {lineMovement, overOddsMovement, underOddsMovement};
+  };
+  ladderCapture(db, '2026-12-02T08:00:00.000Z', 20.5);
+  ladderCapture(db, '2026-12-02T09:00:00.000Z', 22.5);
+  assert.deepEqual(read(), {lineMovement: 2, overOddsMovement: -0.43, underOddsMovement: 0.74}, '20.5 is still offered, as an alternate');
+  ladderCapture(db, '2026-12-02T10:00:00.000Z', 21.5);
+  assert.deepEqual(read(), {lineMovement: 1, overOddsMovement: null, underOddsMovement: null}, '20.5 is gone');
   db.close();
 });
 

@@ -90,7 +90,8 @@ Every imported line remains an immutable `market_lines` row. Use
 `GET /api/markets/history?gameId=<id>&playerId=<id>&market=points` to compare opening, latest, and pre-tip closing
 lines and prices. For an over, a higher closing line is favorable, because the entry needs fewer points than
 the market asks for at the close. For an under, a lower closing line is favorable.
-Price movement is reported separately so a line move and an odds move cannot be conflated.
+Price movement is reported separately so a line move and an odds move cannot be conflated. It follows the opening line,
+and is `null` if the closing capture no longer offers that line.
 
 One capture holds many alternate lines. `opening`, `latest`, `closing`, and each entry in `windows` show the main line of
 their capture, which is the line priced closest to even. One-sided ladder prices are skipped, because they carry a
