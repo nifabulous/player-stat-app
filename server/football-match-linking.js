@@ -170,6 +170,17 @@ function updateSourceTeamRows(db, {matchId, source, sourceTeamId, entityTeamId})
     .run(entityTeamId, matchId, source, String(sourceTeamId));
 }
 
+// A source can move a fixture to another season of the same competition, for example when its season page rolled over
+// while the old label was still configured. The match follows once no source still files it under the old season.
+function followSourceSeason(db, matchId, seasonId) {
+  db.prepare(`UPDATE football_matches SET season_id = ?
+    WHERE id = ? AND season_id <> ?
+      AND (SELECT competition_id FROM football_seasons WHERE id = football_matches.season_id)
+        = (SELECT competition_id FROM football_seasons WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM football_source_matches x WHERE x.match_id = football_matches.id AND x.season_id <> ?)`)
+    .run(seasonId, matchId, seasonId, seasonId, seasonId);
+}
+
 function attachSourceMatch(db, {source, sourceMatchId, resultObservedAt = null}) {
   const stableId = stableSourceMatchId(source, sourceMatchId);
   const row = db.prepare(`SELECT match_id AS matchId, previous_match_id AS previousMatchId, season_id AS seasonId,
@@ -178,6 +189,7 @@ function attachSourceMatch(db, {source, sourceMatchId, resultObservedAt = null})
     FROM football_source_matches WHERE source = ? AND source_match_id = ?`).get(source, stableId);
   if (!row) throw new Error(`no staged ${source} match ${sourceMatchId}`);
   if (row.matchId) {
+    followSourceSeason(db, row.matchId, row.seasonId);
     recomputeMatch(db, row.matchId, {resultObservedAt});
     return {matchId: row.matchId, held: false};
   }
@@ -218,6 +230,7 @@ function attachSourceMatch(db, {source, sourceMatchId, resultObservedAt = null})
   updateSourceTeamRows(db, {matchId, source, sourceTeamId: row.awaySource, entityTeamId: away});
   db.prepare('UPDATE football_source_matches SET match_id = ?, previous_match_id = NULL WHERE source = ? AND source_match_id = ?')
     .run(matchId, source, stableId);
+  followSourceSeason(db, matchId, row.seasonId);
   recomputeMatch(db, matchId, {resultObservedAt});
   return {matchId, held: false};
 }

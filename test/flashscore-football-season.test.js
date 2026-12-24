@@ -1,0 +1,100 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {openDb} = require('../server/db');
+const {importSourceSeason} = require('../server/football-import');
+const {canonicalFlashscoreInput, readFlashscoreOverdueSeasons} = require('../server/football-source-adapters');
+const {fetchFlashscoreFootballCompetition} = require('../server/providers/flashscore-football');
+const {parseFlashscorePageSeason, pageShowsSeason} = require('../server/providers/flashscore-football-season');
+const {main: refreshMain} = require('../server/refresh-flashscore-football');
+
+const AT = Date.parse('2027-04-04T13:00:00Z') / 1000;
+
+// A results page whose heading says `heading` and whose fixtures list one scheduled match.
+function page(heading, matchId = 'm1') {
+  const tick = '`';
+  const fixture = `¬~AA÷${matchId}¬AD÷${AT}¬AB÷1¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away`;
+  return `<div class="heading__info">${heading}</div><script>cjs.initialFeeds['results'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 188}; `
+    + `cjs.initialFeeds['fixtures'] = {data: ${tick}${fixture}${tick}, allEventsCount: 1, seasonId: 188};</script>`;
+}
+
+function fakeFetch(pages, calls = []) {
+  return async url => {
+    calls.push(String(url));
+    const hit = Object.entries(pages).find(([part]) => String(url).includes(part));
+    return {ok: true, status: 200, text: async () => (hit ? hit[1] : '')};
+  };
+}
+
+test('reads the season from the page heading in both formats', () => {
+  assert.equal(parseFlashscorePageSeason(page('2027')), '2027');
+  assert.equal(parseFlashscorePageSeason(page('2026/2027')), '2026/27');
+  assert.equal(parseFlashscorePageSeason('<html></html>'), null);
+  assert.ok(pageShowsSeason('2026/27', '2026'), 'J1 League is configured by its start year');
+  assert.ok(pageShowsSeason('2026/27', '2026/2027'));
+  assert.ok(!pageShowsSeason('2027', '2026'));
+});
+
+test('a rolled over season page is filed under the season it shows, not the configured one', async () => {
+  let asked;
+  const data = await fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', fetchImpl: fakeFetch({'/allsvenskan/results/': page('2027')}),
+    existingMatches: season => { asked = season; return []; }, includePlayerStats: false,
+  });
+  assert.equal(data.season, '2027');
+  assert.equal(asked, '2027');
+});
+
+test('asking for a season the default page no longer shows reads that season from its own page', async () => {
+  const calls = [];
+  const data = await fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', season: '2026', includePlayerStats: false,
+    fetchImpl: fakeFetch({'/allsvenskan/results/': page('2027'), '/allsvenskan-2026/results/': page('2026')}, calls),
+  });
+  assert.equal(data.season, '2026');
+  assert.ok(calls.some(url => url.includes('/allsvenskan-2026/results/')));
+  await assert.rejects(() => fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', season: '2025', fetchImpl: fakeFetch({results: page('2027')}), includePlayerStats: false,
+  }), /season 2025 shows 2027/);
+});
+
+test('re-importing a misfiled fixture moves the match to its season, and finds what was left overdue', async () => {
+  const db = openDb(':memory:');
+  const fetchFor = async heading => canonicalFlashscoreInput(await fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', fetchImpl: fakeFetch({results: page(heading)}), includePlayerStats: false,
+  }));
+  const seasonOfMatches = () => db.prepare(`SELECT s.label, COUNT(*) AS n FROM football_matches m
+    JOIN football_seasons s ON s.id = m.season_id GROUP BY s.label`).all().map(row => ({...row}));
+
+  importSourceSeason(db, await fetchFor('2026'));
+  assert.deepEqual(seasonOfMatches(), [{label: '2026', n: 1}]);
+  // Its date passed while filed under the old season, so that season still needs reading.
+  const overdue = today => readFlashscoreOverdueSeasons(db, {competition: 'Allsvenskan', currentSeason: '2027', today});
+  assert.deepEqual(overdue('2027-04-10T00:00:00Z'), ['2026']);
+  assert.deepEqual(overdue('2027-04-04T20:00:00Z'), []);
+  assert.deepEqual(overdue('2027-09-01T00:00:00Z'), []);
+
+  importSourceSeason(db, await fetchFor('2027'));
+  assert.deepEqual(seasonOfMatches(), [{label: '2027', n: 1}]);
+  assert.deepEqual(overdue('2027-04-10T00:00:00Z'), []);
+  db.close();
+});
+
+test('the daily refresh asks for the current season, then finishes overdue ones without stopping on a failure', async () => {
+  const asked = [];
+  const logs = [];
+  const run = await refreshMain(['--competition', 'mls'], {}, line => logs.push(line), {
+    openDatabase: () => ({close() {}, prepare: () => ({get: () => undefined})}),
+    overdueSeasons: (db, options) => { assert.equal(options.currentSeason, '2027'); return ['2026', '2025']; },
+    fetchCompetition: async options => {
+      asked.push(options.season ?? null);
+      if (options.season === '2025') throw new Error('gone');
+      return {season: options.season || '2027'};
+    },
+    importDataset: (db, input) => ({seasonLabel: input.season}),
+  });
+  assert.deepEqual(asked, [null, '2026', '2025']);
+  assert.deepEqual(run.results.map(result => result.seasonLabel), ['2027', '2026']);
+  assert.ok(logs.some(line => line.includes('overdue-failed')));
+});
