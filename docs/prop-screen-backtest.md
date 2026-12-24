@@ -54,6 +54,7 @@ the score at least 0.02 above `market` and `model` no lower than `market`. Tier 
 
 ## Read the results with care
 
+- ROI is flat stake. A push returns the stake, so it counts in ROI but not in the hit rate. Voids count in neither.
 - The screen has no demonstrated edge. Compare its picks with the `every screened line` row, not with 50%.
 - Picks from one game move together, so the printed 95% intervals are too narrow.
 - Results depend on the forecasts that existed at the decision time. A model code change can alter them without a

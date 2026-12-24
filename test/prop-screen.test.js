@@ -207,6 +207,9 @@ test('summary excludes pushes and voids from hit rate and reports an interval', 
   assert.equal(summary.hitRate, 0.5);
   assert.equal(summary.expectedWins, 1.2);
   assert.ok(summary.interval[0] < 0.5 && summary.interval[1] > 0.5);
+  assert.equal(summary.roi, -0.033);
+  assert.equal(summarize([{status: 'push', profit: 0, probability: 0.6}]).roi, 0);
+  assert.equal(summarize([{status: 'void', profit: 0, probability: 0.6}]).roi, null);
   assert.deepEqual(pickPerGame([], {perGame: 2}), []);
 });
 

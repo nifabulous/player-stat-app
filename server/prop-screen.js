@@ -137,13 +137,15 @@ function summarize(items) {
   const settled = items.filter(item => item.status === 'won' || item.status === 'lost');
   const wins = settled.filter(item => item.status === 'won').length;
   const profit = settled.reduce((sum, item) => sum + item.profit, 0);
-  return {settled: settled.length, wins,
-    pushes: items.filter(item => item.status === 'push').length,
+  // A push returns the stake: it counts as money staked, but it is neither a win nor a loss.
+  const pushes = items.filter(item => item.status === 'push').length;
+  const staked = settled.length + pushes;
+  return {settled: settled.length, wins, pushes,
     voids: items.filter(item => item.status === 'void').length,
     unsettled: items.filter(item => item.status === 'unsettled').length,
     hitRate: settled.length ? round(wins / settled.length, 3) : null,
     expectedWins: round(settled.reduce((sum, item) => sum + item.probability, 0), 1),
-    roi: settled.length ? round(profit / settled.length, 3) : null,
+    roi: staked ? round(profit / staked, 3) : null,
     interval: interval(wins, settled.length)};
 }
 
