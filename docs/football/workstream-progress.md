@@ -681,7 +681,8 @@ split seasons in summer 2027. The MLS final of 19 December also stayed `schedule
 on.
 
 - **Season:** the provider reads it from the page heading. Naming a season that the default page no longer shows reads
-  that season's own page, and fails if neither page shows it.
+  that season's own page, and fails if neither page shows it. A current season fetch also fails when the page does not
+  state a season. In the daily refresh, one competition's failure does not stop the others, and the run ends in error.
 - **Stored matches:** a re-import moves a match to its new season once no source still files it under the old one.
 - **Late results:** the daily refresh also reads any other season that still holds a fixture dated in the last 60 days
   and not yet finished.

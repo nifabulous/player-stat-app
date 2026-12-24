@@ -459,7 +459,9 @@ async function fetchFlashscoreFootballCompetition({
     shown = parseFlashscorePageSeason(pageHtml);
   }
   if (wanted && !pageShowsSeason(shown, wanted)) throw new Error(`Flashscore page for ${configured.key} season ${wanted} shows ${shown || 'no season'}`);
-  const requestedSeason = wanted || shown || configured.season;
+  // No fallback to the configured season: it goes stale at rollover, and a guess would file matches under the wrong year.
+  if (!wanted && !shown) throw new Error(`Flashscore page for ${configured.key} does not say which season it shows`);
+  const requestedSeason = wanted || shown;
   const initial = parseFlashscoreResultsPage(pageHtml);
   const pageConfig = parseFlashscoreTournamentPage(pageHtml);
   const config = {...configured, ...pageConfig, season: requestedSeason, seasonId: initial.seasonId};

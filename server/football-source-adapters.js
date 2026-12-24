@@ -108,7 +108,7 @@ function readFlashscoreOverdueSeasons(db, {competition, currentSeason, today, wi
   return db.prepare(`SELECT DISTINCT s.label FROM football_source_matches sm JOIN football_seasons s ON s.id = sm.season_id
     WHERE sm.source = 'flashscore' AND s.competition_id = ? AND s.label <> ? AND sm.status = 'scheduled'
       AND sm.match_date < ? AND sm.match_date >= ? ORDER BY s.label`)
-    .all(competitionKey, current, day(1), day(windowDays)).map(row => row.label);
+    .all(competitionKey, current, day(0), day(windowDays)).map(row => row.label);
 }
 
 module.exports = {canonicalStats, canonicalFlashscoreInput, readFlashscoreExistingMatches, readFlashscoreOverdueSeasons};

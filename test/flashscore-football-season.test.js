@@ -86,6 +86,7 @@ test('re-importing a misfiled fixture moves the match to its season, and finds w
   const overdue = today => readFlashscoreOverdueSeasons(db, {competition: 'Allsvenskan', currentSeason: '2027', today});
   assert.deepEqual(overdue('2027-04-10T00:00:00Z'), ['2026']);
   assert.deepEqual(overdue('2027-04-04T20:00:00Z'), []);
+  assert.deepEqual(overdue('2027-04-05T06:00:00Z'), ['2026'], "yesterday's fixture is already overdue");
   assert.deepEqual(overdue('2027-09-01T00:00:00Z'), []);
 
   importSourceSeason(db, await fetchFor('2027'));
@@ -94,10 +95,41 @@ test('re-importing a misfiled fixture moves the match to its season, and finds w
   db.close();
 });
 
+test('a current season fetch fails when the page does not say which season it is', async () => {
+  await assert.rejects(() => fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', fetchImpl: fakeFetch({results: page('')}), includePlayerStats: false,
+  }), /does not say which season/);
+});
+
+test('one competition failing does not stop the others, and the run still ends in error', async () => {
+  const asked = [];
+  await assert.rejects(() => refreshMain(['--competition', 'mls,allsvenskan'], {}, () => {}, {
+    openDatabase: () => ({close() {}, prepare: () => ({get: () => undefined})}),
+    overdueSeasons: () => [],
+    fetchCompetition: async options => {
+      asked.push(options.competition);
+      if (options.competition === 'mls') throw new Error('page changed');
+      return {season: '2027'};
+    },
+    importDataset: () => ({}),
+  }), /mls: page changed/);
+  assert.deepEqual(asked, ['mls', 'allsvenskan']);
+});
+
+test('a refusal from the provider stops the whole refresh', async () => {
+  const asked = [];
+  await assert.rejects(() => refreshMain(['--competition', 'mls,allsvenskan'], {}, () => {}, {
+    openDatabase: () => ({close() {}, prepare: () => ({get: () => undefined})}),
+    fetchCompetition: async options => { asked.push(options.competition); throw Object.assign(new Error('rate limited'), {status: 429}); },
+  }), /rate limited/);
+  assert.deepEqual(asked, ['mls']);
+});
+
 test('the daily refresh asks for the current season, then finishes overdue ones without stopping on a failure', async () => {
   const asked = [];
   const logs = [];
-  const run = await refreshMain(['--competition', 'mls'], {}, line => logs.push(line), {
+  const results = [];
+  await assert.rejects(() => refreshMain(['--competition', 'mls'], {}, line => logs.push(line), {
     openDatabase: () => ({close() {}, prepare: () => ({get: () => undefined})}),
     overdueSeasons: (db, options) => { assert.equal(options.currentSeason, '2027'); return ['2026', '2025']; },
     fetchCompetition: async options => {
@@ -105,9 +137,9 @@ test('the daily refresh asks for the current season, then finishes overdue ones 
       if (options.season === '2025') throw new Error('gone');
       return {season: options.season || '2027'};
     },
-    importDataset: (db, input) => ({seasonLabel: input.season}),
-  });
+    importDataset: (db, input) => { results.push(input.season); return {}; },
+  }), /mls 2025: gone/);
   assert.deepEqual(asked, [null, '2026', '2025']);
-  assert.deepEqual(run.results.map(result => result.seasonLabel), ['2027', '2026']);
+  assert.deepEqual(results, ['2027', '2026']);
   assert.ok(logs.some(line => line.includes('overdue-failed')));
 });

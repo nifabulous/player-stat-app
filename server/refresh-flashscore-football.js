@@ -75,6 +75,13 @@ async function main(argv = process.argv.slice(2), env = process.env, log = conso
   const db = openDatabase(database);
   const refreshed = [];
   const refreshAfter = subtractDays(now(), options.refreshDays);
+  const failed = [];
+  // One competition's broken page must not leave the rest stale. A refusal from the provider stops everything.
+  const note = (competition, season, error) => {
+    if (error?.status === 403 || error?.status === 429) throw error;
+    failed.push(`${competition}${season ? ` ${season}` : ''}: ${error.message}`);
+    log(JSON.stringify({competition, stage: season ? 'overdue-failed' : 'failed', ...(season ? {season} : {}), error: error.message}));
+  };
   try {
     for (const competition of options.competitions) {
       const config = COMPETITIONS[competition];
@@ -98,20 +105,25 @@ async function main(argv = process.argv.slice(2), env = process.env, log = conso
         log(JSON.stringify({database, ...refreshed.at(-1)}));
         return input.season;
       };
-      const currentSeason = await refresh(null);
+      let currentSeason;
+      try {
+        currentSeason = await refresh(null);
+      } catch (error) {
+        note(competition, null, error);
+        continue;
+      }
       for (const season of readOverdue(db, {competition: config.label, currentSeason, today: now()})) {
         try {
           await refresh(season);
         } catch (error) {
-          // Catching up an old season must not stop the current one being refreshed elsewhere.
-          if (error?.status === 403 || error?.status === 429) throw error;
-          log(JSON.stringify({competition, stage: 'overdue-failed', season, error: error.message}));
+          note(competition, season, error);
         }
       }
     }
   } finally {
     db.close();
   }
+  if (failed.length) throw new Error(failed.join('; '));
   return {database, refreshAfter, results: refreshed};
 }
 
