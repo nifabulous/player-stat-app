@@ -615,6 +615,25 @@ The app no longer shows player prop picks: the Predictions card, the ticket buil
 gone, and `listFootballPlayerProps` returns projections only. Restore picks only after a model change passes the same
 replay. The replay has no confirmed lineups, and SportyBet's settlement rules are not verified.
 
+## Penalty shootout goals in Flashscore scores (2026-12-24)
+
+Flashscore's score for a match decided on penalties credits the shootout winner with one extra goal. The provider stored
+that score, so a 1-1 draw read as 2-1. The review of the cup first imports found it: ESPN reported draws where the copy
+held one-goal wins.
+
+- **Fix:** the parser removes the extra goal when the feed reports an after-penalties status and a shootout result.
+  Extra-time goals stay, as before. Player goal lines never included shootout kicks.
+- **Affected rows:** a scan of 40,283 finished Flashscore matches across 147 competition seasons found 94 inflated
+  scores. ESPN agreed with 84 corrected scores, contradicted none, and did not list the other 10.
+- **Repair:** `scripts/repair-football-shootout-scores.js` applies the reviewed list in
+  `data/football-shootout-score-corrections.json`. It is a dry run unless you pass `--apply`.
+
+```bash
+node scripts/repair-football-shootout-scores.js --db data/app.db
+```
+
+The settlement cycle rewrites any stored prediction outcome whose match score changed.
+
 ## Changed files
 
 - `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,

@@ -17,6 +17,29 @@ const {parseArgs} = require('../server/import-flashscore-football');
 const {parseArgs: parseRefreshArgs} = require('../server/refresh-flashscore-football');
 const {parseArgs: parseBackfillArgs, historicalSeasons, main: backfillMain} = require('../server/backfill-flashscore-football');
 
+test('parseFlashscoreFeed removes the shootout goal from a match decided on penalties', () => {
+  const row = (id, fields) => `~AA÷${id}¬AD÷1785592800¬AB÷3¬PX÷h${id}¬AE÷Home¬PY÷a${id}¬AF÷Away¬${fields}¬`;
+  const scores = parseFlashscoreFeed([
+    'SA÷1¬',
+    // Home wins the shootout: the feed says 2-1, the match finished 1-1.
+    row('homepens', 'AC÷11¬AG÷2¬AH÷1¬AT÷1¬AU÷1¬RPA÷4¬RPB÷3'),
+    // Away wins the shootout.
+    row('awaypens', 'AC÷11¬AG÷2¬AH÷3¬AT÷2¬AU÷2¬RPA÷1¬RPB÷2'),
+    // Second leg that ended 1-0 and went to penalties on aggregate: the shootout winner's extra goal shows as 1-1.
+    row('twolegs', 'AC÷11¬AG÷1¬AH÷1¬AT÷1¬AU÷0¬RPA÷4¬RPB÷5'),
+    // Extra-time goals were scored and stay.
+    row('extratime', 'AC÷10¬AG÷4¬AH÷5¬AT÷3¬AU÷3'),
+    row('normal', 'AC÷3¬AG÷2¬AH÷1'),
+  ].join('')).map(event => [event.id, event.score.home, event.score.away]);
+  assert.deepEqual(scores, [
+    ['homepens', 1, 1],
+    ['awaypens', 2, 2],
+    ['twolegs', 1, 0],
+    ['extratime', 4, 5],
+    ['normal', 2, 1],
+  ]);
+});
+
 test('the import migrates by default and skips pending migrations only when asked', () => {
   assert.equal(parseArgs(['--competition', 'premier-league']).migrate, true);
   assert.equal(parseArgs(['--competition', 'premier-league', '--no-migrate']).migrate, false);
