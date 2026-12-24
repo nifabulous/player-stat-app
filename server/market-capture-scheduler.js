@@ -120,6 +120,10 @@ function createMarketCaptureScheduler({
           basketballResults = {status: 'failed', error: error.message};
           logger.warn?.(`Basketball results refresh failed: ${error.message}`);
         }
+        for (const item of basketballResults?.results || []) {
+          if (item.status === 'failed') logger.warn?.(`Basketball results refresh failed for ${item.league}: ${item.error}`);
+          for (const bad of item.gameErrors || []) logger.warn?.(`Basketball results skipped ${bad.providerGameId} (${item.league}): ${bad.error}`);
+        }
       }
       const football = marketCaptureEnabled && typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
