@@ -43,6 +43,15 @@ test('a region that never scrolled is left alone, and one without a heading stil
   assert.equal(unnamed.getAttribute('aria-label'), 'Data table');
 });
 
+test('a region the page already named keeps that name, before and after it scrolls', () => {
+  const strip = element('section', {attributes: {'aria-label': 'Season highlights'}, scrollWidth: 400});
+  scrollRegions([strip]);
+  assert.deepEqual([strip.getAttribute('tabindex'), strip.getAttribute('aria-label'), strip.getAttribute('role')], ['0', 'Season highlights', null]);
+  strip.scrollWidth = 100;
+  scrollRegions([strip]);
+  assert.deepEqual([strip.hasAttribute('tabindex'), strip.getAttribute('aria-label')], [false, 'Season highlights']);
+});
+
 test('headings never skip a level, and a fixed level is removed once it is not needed', () => {
   const [title, card, sub, deeper] = ['h1', 'h3', 'h4', 'h2'].map(tag => element(tag));
   levelHeadings([title, card, sub, deeper]);

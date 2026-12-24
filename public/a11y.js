@@ -16,18 +16,24 @@
   }
 
   // A region that scrolls must be reachable from the keyboard. The attributes are removed again when it no longer scrolls.
+  // A name the page already gave a region is kept; data-a11y-scroll lists what was added here.
   function scrollRegions(regions) {
     for (const region of regions) {
       const scrolls = region.scrollWidth > region.clientWidth + 1 || region.scrollHeight > region.clientHeight + 1;
       if (!scrolls) {
         if (!region.hasAttribute('data-a11y-scroll')) continue;
-        for (const name of ['data-a11y-scroll', 'tabindex', 'role', 'aria-label']) region.removeAttribute(name);
+        for (const name of region.getAttribute('data-a11y-scroll').split(' ')) region.removeAttribute(name);
+        region.removeAttribute('data-a11y-scroll');
       } else if (!region.hasAttribute('tabindex')) {
-        const heading = region.closest('section,.card,.drawer-block')?.querySelector(HEADINGS)?.textContent.trim().replace(/\s+/g, ' ');
-        region.setAttribute('data-a11y-scroll', '');
+        const added = ['tabindex'];
         region.setAttribute('tabindex', '0');
-        region.setAttribute('role', 'region');
-        region.setAttribute('aria-label', `${heading || 'Data'} table`);
+        if (!region.hasAttribute('aria-label')) {
+          const heading = region.closest('section,.card,.drawer-block')?.querySelector(HEADINGS)?.textContent.trim().replace(/\s+/g, ' ');
+          region.setAttribute('role', 'region');
+          region.setAttribute('aria-label', `${heading || 'Data'} table`);
+          added.push('role', 'aria-label');
+        }
+        region.setAttribute('data-a11y-scroll', added.join(' '));
       }
     }
   }
