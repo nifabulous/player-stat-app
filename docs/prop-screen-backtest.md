@@ -36,8 +36,11 @@ Unders skip players whose usage rises because a teammate is absent.
 The score is `0.4 * market + 0.3 * history + 0.3 * model`:
 
 - `market` is the price with the bookmaker margin removed.
-- `history` is `(hits + 5) / 20`, where `hits` counts the last 10 games that cleared the line.
+- `history` is `(hits + 5) / (decided + 10)`, where `hits` counts recent games that cleared the line and `decided`
+  counts the last 10 games that did not land on it.
 - `model` is the forecast probability of clearing the line.
+
+On a whole-number line, an exact hit is a push, so all three probabilities describe a decided bet.
 
 Tier A needs at least 28 minutes, with `model` at least 0.08 and `history` at least 0.05 above `market`. Tier B needs
 the score at least 0.02 above `market`. Tier C fills the remaining places.

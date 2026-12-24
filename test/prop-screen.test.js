@@ -84,6 +84,24 @@ test('lines-as-of ignores later captures', () => {
   db.close();
 });
 
+test('lines-as-of does not loosen the age limit, which is measured at the decision time', () => {
+  const db = slate();
+  const options = {side: 'over', linesAsOf: '2026-12-10T12:00:00.000Z', maxAgeHours: 6};
+  assert.deepEqual(runPropBacktest(db, options).candidates, []);
+  db.close();
+});
+
+test('treats an exact hit on a whole-number line as a push on both sides', () => {
+  const base = {line: 20, marketProbability: 0.5, minutes: 34, estimate: 20, deviation: 5, hits: 4, decided: 8};
+  for (const side of ['over', 'under']) {
+    const scored = scoreSide({...base, side});
+    assert.ok(Math.abs(scored.modelProbability - 0.5) < 0.001, `${side} ${scored.modelProbability}`);
+    assert.ok(Math.abs(scored.pushProbability - 0.0797) < 0.001);
+    assert.equal(scored.historyProbability, 0.5);
+  }
+  assert.equal(scoreSide({...base, side: 'over', line: 20.5}).pushProbability, 0);
+});
+
 test('scores a side and assigns the strict tier only when model and history both clear the market', () => {
   const base = {side: 'over', line: 20.5, marketProbability: 0.5, minutes: 34, deviation: 5};
   assert.equal(scoreSide({...base, estimate: 28, hits: 9}).tier, 'A');

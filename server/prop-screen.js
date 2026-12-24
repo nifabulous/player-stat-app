@@ -14,15 +14,20 @@ const HOUR_MS = 3_600_000;
 
 // Own probability = 0.4 market (no vig) + 0.3 shrunk hit rate + 0.3 model. The market gets the most weight because
 // the model has not been shown to beat it.
-function scoreSide({side, line, marketProbability, estimate, deviation, hits, minutes}) {
-  const over = probabilityAtLeast(estimate, deviation, line);
-  const modelProbability = side === 'over' ? over : 1 - over;
-  const historyProbability = (hits + 5) / 20;
+// Every probability is for a decided bet: an exact hit on a whole-number line is a push, as settlement treats it.
+// `decided` counts the recent games that did not land on the line.
+function scoreSide({side, line, marketProbability, estimate, deviation, hits, minutes, decided = 10}) {
+  const over = probabilityAtLeast(estimate, deviation, Math.floor(line) + 0.5);
+  const under = 1 - probabilityAtLeast(estimate, deviation, Math.ceil(line) - 0.5);
+  const win = side === 'over' ? over : under;
+  const pushProbability = Math.max(0, round(1 - over - under, 4));
+  const modelProbability = over + under > 0 ? win / (over + under) : 0;
+  const historyProbability = (hits + 5) / (decided + 10);
   const probability = 0.4 * marketProbability + 0.3 * historyProbability + 0.3 * modelProbability;
   const strict = minutes >= 28 && modelProbability >= marketProbability + 0.08
     && historyProbability >= marketProbability + 0.05;
   const loose = probability >= marketProbability + 0.02 && modelProbability >= marketProbability;
-  return {modelProbability, historyProbability, probability, tier: strict ? 'A' : loose ? 'B' : 'C'};
+  return {modelProbability, historyProbability, probability, pushProbability, tier: strict ? 'A' : loose ? 'B' : 'C'};
 }
 
 // The newest price per player and market at the decision time. Equal capture times mean alternative lines, where the
@@ -86,12 +91,14 @@ function candidateFor(line, forecast, side) {
   const marketProbability = side === 'over' ? fair.overProbability : fair.underProbability;
   const odds = side === 'over' ? line.overOdds : line.underOdds;
   const hits = recent.filter(value => side === 'over' ? value > line.line : value < line.line).length;
-  const scored = scoreSide({side, line: line.line, marketProbability, estimate, deviation, hits, minutes: expectedMinutes});
+  const decided = recent.filter(value => value !== line.line).length;
+  const scored = scoreSide({side, line: line.line, marketProbability, estimate, deviation, hits, decided,
+    minutes: expectedMinutes});
   const grade = gradeSelection({market: line.market, line: line.line, side, odds}, actual);
   if (!grade) return null;
   return {playerId: line.playerId, name: line.name, market: line.market, line: line.line, side, odds,
     capturedAt: line.capturedAt, estimate, average, minutes: expectedMinutes, hits, marketProbability, ...scored,
-    expectedValue: scored.probability * odds - 1, ...grade};
+    expectedValue: (1 - scored.pushProbability) * (scored.probability * odds - 1), ...grade};
 }
 
 function pickPerGame(candidates, {perGame = 2} = {}) {
@@ -155,7 +162,7 @@ function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27',
   for (const game of games) {
     const decision = game.tip - leadMinutes * 60_000;
     const linesBy = linesAsOf ? Math.min(decision, Date.parse(linesAsOf)) : decision;
-    const lines = linesAt(db, {gameId: game.id, provider, decision: linesBy, oldest: linesBy - maxAgeHours * HOUR_MS});
+    const lines = linesAt(db, {gameId: game.id, provider, decision: linesBy, oldest: decision - maxAgeHours * HOUR_MS});
     if (!lines.length) continue;
     const forecasts = forecastsAt(db, {gameId: game.id, season, decision, runId});
     for (const line of lines) {
