@@ -8,11 +8,16 @@ function round(value) {
   return Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : null;
 }
 
+// One capture is what one bookmaker offered for one market at one time. Without every filter, rows that share a capture
+// time can belong to different captures, and those are never mixed.
+const captureKey = row => JSON.stringify([row.capturedAt, row.provider, row.market, row.playerId, row.teamId, row.selection]);
+
 // The row that stands for the first (0) or last (-1) capture that has a price for both sides.
 function pricedRow(rows, at, line = null) {
   const priced = rows.filter(row => row.line !== null && normalizeTwoWayOdds(row.overOdds, row.underOdds));
-  const capturedAt = priced.at(at)?.capturedAt;
-  return closingQuote(priced.filter(row => row.capturedAt === capturedAt), line)?.row ?? null;
+  if (!priced.length) return null;
+  const key = captureKey(priced.at(at));
+  return closingQuote(priced.filter(row => captureKey(row) === key), line)?.row ?? null;
 }
 
 // Markets that never have a price for both sides, such as moneylines, show their first or last row. A pick is never
@@ -40,7 +45,8 @@ function marketLineHistory(db, {
   limit = 500,
 } = {}) {
   const allRows = listMarketLines(db, {gameId, playerId, teamId, scope, market, selection, provider, limit: null})
-    .sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt)) || String(left.id).localeCompare(String(right.id)));
+    .sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt))
+      || captureKey(left).localeCompare(captureKey(right)) || String(left.id).localeCompare(String(right.id)));
   const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 500));
   const rows = allRows.slice(-safeLimit);
   const game = gameId ? db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id = ?').get(gameId) : null;

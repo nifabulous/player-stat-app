@@ -94,7 +94,8 @@ Price movement is reported separately so a line move and an odds move cannot be 
 
 One capture holds many alternate lines. `opening`, `latest`, `closing`, and each entry in `windows` show the main line of
 their capture, which is the line priced closest to even. One-sided ladder prices are skipped, because they carry a
-larger margin than the over and under prices of the same line. To compare a pick, add `side`, `line`, and `odds`. The
+larger margin than the over and under prices of the same line. Add `provider` to follow one bookmaker, because two
+snapshots can otherwise come from different bookmakers. To compare a pick, add `side`, `line`, and `odds`. The
 response then includes `closingForLine`, which is the pick's own line if the closing capture still offers it and the main
 line if it does not. `closingLineValue` compares the pick with that row.
 

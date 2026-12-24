@@ -200,6 +200,21 @@ test('a pick has no closing row when only one side was ever priced', () => {
   db.close();
 });
 
+test('a snapshot never mixes bookmakers, markets, or players that share a capture time', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  const at = '2026-12-02T10:00:00.000Z';
+  const row = (market, line, overOdds, underOdds) => ({gameId: 'hist-game', playerId: 'hist-player', market, line, overOdds, underOdds});
+  importMarketLines(db, {provider: 'book-a', capturedAt: at, now: at, rows: [row('points', 20.5, 1.9, 1.9), row('rebounds', 7.5, 1.9, 1.9)]});
+  importMarketLines(db, {provider: 'book-b', capturedAt: at, now: at, rows: [row('points', 22.5, 1.8, 2), row('points', 20.5, 1.5, 2.5)]});
+  const both = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 20.5});
+  assert.deepEqual([both.closing.provider, both.closing.line], ['book-b', 22.5]);
+  assert.deepEqual([both.closingForLine.provider, both.closingForLine.overOdds], ['book-b', 1.5]);
+  const oneBook = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', provider: 'book-a', line: 20.5});
+  assert.deepEqual([oneBook.closing.market, oneBook.closingForLine.market], ['rebounds', 'rebounds']);
+  db.close();
+});
+
 test('a market without over and under prices still reports its last row', () => {
   const db = openDb(':memory:');
   fixture(db);
