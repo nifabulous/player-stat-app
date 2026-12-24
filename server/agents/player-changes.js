@@ -123,9 +123,10 @@ function injurySpans(db, season, nowMs) {
   if (known && known.season === season && known.newestId === newestId && (known.snapshots.at(-1) ?? 0) <= nowMs) return known;
   let complete = true;
   const players = new Map();
+  const teams = new Map();
   const snapshots = new Set();
   // A cleared row sorts before a real status from the same snapshot, so that the real status wins.
-  const rows = db.prepare(`SELECT canonical_player_id AS playerId, observed_at AS observedAt, reported_status AS status, short_comment AS comment, provider AS source,
+  const rows = db.prepare(`SELECT canonical_player_id AS playerId, canonical_team_id AS teamId, observed_at AS observedAt, reported_status AS status, short_comment AS comment, provider AS source,
       CASE WHEN reported_status = 'unknown' THEN json_extract(payload_json, '$.cleared') END AS cleared
     FROM player_injury_reports WHERE sport = 'basketball' AND league = 'NBA' AND season = ?
     ORDER BY observed_at, cleared DESC, id`);
@@ -135,6 +136,7 @@ function injurySpans(db, season, nowMs) {
     if (at > nowMs) { complete = false; continue; }
     snapshots.add(at);
     if (!row.playerId) continue;
+    if (row.teamId && !row.cleared) teams.set(row.playerId, {teamId: row.teamId, at});
     if (!players.has(row.playerId)) players.set(row.playerId, []);
     const spans = players.get(row.playerId);
     if (spans.at(-1)?.cleared && spans.at(-1).from === at) spans.pop();
@@ -143,7 +145,7 @@ function injurySpans(db, season, nowMs) {
     if (span && span.status === status) Object.assign(span, {to: at, comment: row.comment});
     else spans.push({status, cleared: Boolean(row.cleared), comment: row.comment, source: row.source, from: at, to: at});
   }
-  const value = {season, newestId, players, snapshots: [...snapshots].sort((a, b) => a - b)};
+  const value = {season, newestId, players, teams, snapshots: [...snapshots].sort((a, b) => a - b)};
   if (complete) injuryCache.set(db, value);
   return value;
 }
@@ -165,13 +167,16 @@ function availabilityOf({players, snapshots}, playerId) {
 
 /* ---- Players ---- */
 
-// The team in the player's latest game by the cutoff.
-function playerTeam(db, playerId, season, nowMs) {
-  return db.prepare(`SELECT t.id, t.name FROM player_game_lines l
+// The team in the player's latest game, the same rule the specialists use, because no roster feed is stored. A later
+// injury report names the current team, so it wins. A healthy player who was traded shows the old team until they play.
+function playerTeam(db, playerId, season, nowMs, reported) {
+  const played = db.prepare(`SELECT t.id, t.name, g.scheduled_at AS playedAt FROM player_game_lines l
     JOIN games g ON g.id = l.game_id JOIN canonical_teams t ON t.id = l.team_id
     WHERE l.player_id = ? AND g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND l.team_id IN (g.home_team_id, g.away_team_id)
       AND julianday(g.scheduled_at) <= julianday(?)
     ORDER BY g.scheduled_at DESC, g.id DESC LIMIT 1`).get(playerId, season, new Date(nowMs).toISOString()) || null;
+  if (!reported || (played && Date.parse(played.playedAt) >= reported.at)) return played;
+  return db.prepare('SELECT id, name FROM canonical_teams WHERE id = ?').get(reported.teamId) || played;
 }
 
 function nextGame(db, teamId, season, nowMs) {
@@ -199,7 +204,7 @@ function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().t
   for (const playerId of playerIds) {
     const player = findPlayer.get(playerId);
     if (!player) { missing.push(playerId); continue; }
-    const team = playerTeam(db, playerId, season, nowMs);
+    const team = playerTeam(db, playerId, season, nowMs, injuries.teams.get(playerId));
     const availability = availabilityOf(injuries, playerId);
     const forecasts = Object.fromEntries(agents.map(agent => [agent, playerForecasts(runs[agent], playerId)]));
     const changes = [...availability.changes, ...agents.flatMap(agent => projectionChanges(agent, forecasts[agent], playerId))]

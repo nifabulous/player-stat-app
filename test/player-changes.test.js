@@ -41,11 +41,11 @@ function addRun(db, id, at, projections, {agent = 'three-pm-specialist', version
     .run(id, agent, version, SEASON, JSON.stringify({gameId, horizonHours: 24}), `hash-${id}`, status, started, at, JSON.stringify({projections}));
 }
 
-function addInjury(db, playerId, observedAt, status, {cleared = false, comment = null} = {}) {
+function addInjury(db, playerId, observedAt, status, {cleared = false, comment = null, team = null} = {}) {
   const availability = {out: 'out', available: 'available', unknown: 'unknown'}[status] || 'questionable';
   db.prepare(`INSERT INTO player_injury_reports (sport, league, season, provider, provider_injury_id, provider_player_id, canonical_player_id, player_name,
-      reported_status, availability_status, short_comment, observed_at, payload_json) VALUES ('basketball', 'NBA', ?, 'espn-injuries', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(SEASON, `${playerId}${cleared ? ':clear' : ''}`, playerId, playerId, `Player ${playerId}`, status, availability, comment, observedAt, JSON.stringify(cleared ? {cleared: true} : {}));
+      reported_status, availability_status, short_comment, observed_at, payload_json, canonical_team_id) VALUES ('basketball', 'NBA', ?, 'espn-injuries', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(SEASON, `${playerId}${cleared ? ':clear' : ''}`, playerId, playerId, `Player ${playerId}`, status, availability, comment, observedAt, JSON.stringify(cleared ? {cleared: true} : {}), team);
 }
 
 const read = (db, ids = ['a'], options = {}) => getPlayerChanges(db, {playerIds: ids, season: SEASON, now: NOW, ...options});
@@ -199,6 +199,15 @@ test('the next game skips stale and postponed fixtures, and an id with no player
   assert.equal(only(result, 'b').nextGame.home, false);
   assert.equal(only(result).team, 'Golden State Warriors');
   assert.deepEqual(result.missing, ['ghost']);
+});
+
+test('a newer injury report names the team of a traded player, and an older one does not', () => {
+  const db = fixture();
+  addInjury(db, 'a', '2026-12-23T07:00:00.000Z', 'out', {team: 'mil'});
+  addInjury(db, 'b', '2026-12-15T07:00:00.000Z', 'out', {team: 'gsw'});
+  const result = read(db, ['a', 'b']);
+  assert.deepEqual([only(result).team, only(result).nextGame.opponent], ['Milwaukee Bucks', 'Golden State Warriors']);
+  assert.equal(only(result, 'b').team, 'Milwaukee Bucks');
 });
 
 test('new injury snapshots and runs are picked up on the next read', () => {
