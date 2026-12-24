@@ -70,23 +70,42 @@ function mapSelection(row) {
 // not a closing price, so a selection with no later capture has no closing-line value. A price imported after tip-off is
 // ignored, because a backdated capture time could rewrite the result. The query puts the plain player market last, which
 // is the row pricedRow() starts from when another segment was captured at the same time.
+//
+// A player market can have hundreds of captures, so the query never reads the whole history. In the lookup index the
+// capture time comes after the team, so `teams` first seeks each team named on the player's rows (NULL is one of them),
+// and `newest` then walks back from the latest capture until one qualifies. Walking in text order is safe because
+// importMarketLines() stores every capture time as a UTC ISO string.
 function selectionClvBatch(db, selections) {
   const groups = Map.groupBy(selections.filter(selection => selection.provider && selection.provider !== 'unknown'),
     selection => JSON.stringify([selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]));
   const keys = [...groups.keys()];
-  const query = db.prepare(`WITH wanted AS (
+  const query = db.prepare(`WITH RECURSIVE wanted AS (
       SELECT key AS position, json_extract(value, '$[0]') AS gameId, json_extract(value, '$[1]') AS playerId,
         json_extract(value, '$[2]') AS market, json_extract(value, '$[3]') AS provider, json_extract(value, '$[4]') AS tip
       FROM json_each(?)),
-    priced AS (
-      SELECT w.position, ml.captured_at AS capturedAt, ml.team_id AS teamId, ml.selection, ml.line,
-        ml.over_odds AS overOdds, ml.under_odds AS underOdds,
-        DENSE_RANK() OVER (PARTITION BY w.position ORDER BY julianday(ml.captured_at) DESC) AS age
-      FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id IS w.playerId AND ml.market = w.market
-      WHERE ml.provider = w.provider AND julianday(ml.captured_at) <= julianday(w.tip)
-        AND julianday(ml.imported_at) <= julianday(w.tip)
-        AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL)
-    SELECT * FROM priced WHERE age = 1 ORDER BY position, teamId DESC, selection DESC, line`);
+    teams AS (
+      SELECT DISTINCT gameId, playerId, NULL AS teamId, (SELECT MIN(ml.team_id) FROM market_lines ml
+        WHERE ml.game_id = w.gameId AND ml.player_id IS w.playerId) AS nextTeamId
+      FROM wanted w
+      UNION ALL
+      SELECT gameId, playerId, nextTeamId, (SELECT MIN(ml.team_id) FROM market_lines ml
+        WHERE ml.game_id = t.gameId AND ml.player_id IS t.playerId AND ml.team_id > t.nextTeamId)
+      FROM teams t WHERE nextTeamId IS NOT NULL),
+    newest AS (
+      SELECT w.*, t.teamId, (SELECT ml.captured_at FROM market_lines ml
+        WHERE ml.game_id = w.gameId AND ml.player_id IS w.playerId AND ml.team_id IS t.teamId AND ml.market = w.market
+          AND ml.provider = w.provider AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL
+          AND julianday(ml.captured_at) <= julianday(w.tip) AND julianday(ml.imported_at) <= julianday(w.tip)
+        ORDER BY ml.captured_at DESC LIMIT 1) AS capturedAt
+      FROM wanted w JOIN teams t ON t.gameId = w.gameId AND t.playerId IS w.playerId),
+    closing AS (SELECT *, MAX(capturedAt) OVER (PARTITION BY position) AS closedAt FROM newest)
+    SELECT c.position, ml.captured_at AS capturedAt, ml.team_id AS teamId, ml.selection, ml.line,
+      ml.over_odds AS overOdds, ml.under_odds AS underOdds
+    FROM closing c CROSS JOIN market_lines ml ON ml.game_id = c.gameId AND ml.player_id IS c.playerId
+      AND ml.team_id IS c.teamId AND ml.market = c.market AND ml.captured_at = c.closedAt
+    WHERE c.capturedAt = c.closedAt AND ml.provider = c.provider AND julianday(ml.imported_at) <= julianday(c.tip)
+      AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL
+    ORDER BY c.position, ml.team_id DESC, ml.selection DESC, ml.line`);
   const result = new Map();
   for (let start = 0; start < keys.length; start += CLV_BATCH) {
     const batch = keys.slice(start, start + CLV_BATCH);
@@ -102,14 +121,17 @@ function selectionClvBatch(db, selections) {
   return result;
 }
 
-function clvSummaryFromSelections(selections) {
-  const available = selections.map(selection => selection.clv).filter(value => value?.available);
+// `values` holds the closing-line value of every selection that `totals` counts, not only of the returned page.
+function clvSummary(values) {
+  const available = values.filter(value => value.available);
+  const average = field => (available.length
+    ? Math.round(available.reduce((sum, value) => sum + Number(value[field] || 0), 0) / available.length * 100) / 100 : null);
   return {
-    scope: 'returned-page',
+    scope: 'full-filtered-ledger',
     available: available.length,
-    favorableRate: available.length ? Math.round(available.filter(value => value.favorable).length / available.length * 100) / 100 : null,
-    averageLineValue: available.length ? Math.round(available.reduce((sum, value) => sum + (value.lineValue || 0), 0) / available.length * 100) / 100 : null,
-    averagePriceValue: available.length ? Math.round(available.reduce((sum, value) => sum + (value.priceValue || 0), 0) / available.length * 100) / 100 : null,
+    favorableRate: average('favorable'),
+    averageLineValue: average('lineValue'),
+    averagePriceValue: average('priceValue'),
   };
 }
 
@@ -180,7 +202,7 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       lr.graded_at AS gradedAt, lr.source AS resultSource, lr.notes AS resultNotes, lr.payload_json AS resultPayloadJson
     FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
     WHERE ${statusClause}
-    ORDER BY ss.scheduledAt ASC, ss.createdAt ASC, ss.id ASC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
+    ORDER BY ss.scheduledAt DESC, ss.createdAt DESC, ss.id DESC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
   const selections = rows.map(row => ({
     ...mapSelection(row),
     scheduledAt: row.scheduledAt,
@@ -191,9 +213,14 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
       payload: json(row.resultPayloadJson, {}),
     } : null,
   }));
-  const clvBySelection = selectionClvBatch(db, selections);
+  // Reads only the columns the closing-line rule needs, so the summary can cover the ledger without loading every snapshot.
+  const priced = db.prepare(`${scopedCte}
+    SELECT ss.id, ss.gameId, ss.playerId, ss.provider, ss.quoteCapturedAt, ss.market, ss.side, ss.line, ss.odds, ss.scheduledAt
+    FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
+    WHERE ${statusClause}`).all(...params);
+  const clvBySelection = selectionClvBatch(db, priced);
   selections.forEach(selection => { selection.clv = clvBySelection.get(selection.id) || {available: false, lineValue: null, priceValue: null, favorable: null}; });
-  const clv = clvSummaryFromSelections(selections);
+  const clv = clvSummary([...clvBySelection.values()]);
   const totals = {
     selections: Number(totalsRow.selections || 0), graded: Number(totalsRow.graded || 0), pending: Number(totalsRow.pending || 0),
     wins: Number(totalsRow.wins || 0), losses: Number(totalsRow.losses || 0), pushes: Number(totalsRow.pushes || 0),

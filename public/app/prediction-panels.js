@@ -612,7 +612,7 @@ async function loadPredictionEvaluation({force = false} = {}){
     let ledgerBody = {};
     let ledgerOk = false;
     try {
-      const ledgerResponse = await fetch(`/api/predictions/ledger?sport=basketball&season=${encodeURIComponent(season)}&limit=100`, {signal: state.predictionEvaluationAbortController?.signal});
+      const ledgerResponse = await fetch(`/api/predictions/ledger?sport=basketball&season=${encodeURIComponent(season)}&limit=25`, {signal: state.predictionEvaluationAbortController?.signal});
       ledgerBody = await ledgerResponse.json();
       ledgerOk = ledgerResponse.ok;
     } catch (ledgerError) {
