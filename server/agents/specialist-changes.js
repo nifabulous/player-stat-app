@@ -98,7 +98,8 @@ function diffProjections(baseRows, latestRows, agentKey) {
     if (!latest.has(key)) removed.push({kind: 'removed', ...headline(before), minutes: {from: before.minutes, to: null}, expected: {from: before.expected, to: null}, availability: {from: before.availability, to: null}});
   }
   changed.sort((a, b) => b.score - a.score || String(a.playerName).localeCompare(String(b.playerName)));
-  return {changed, added, removed};
+  // How many player games both runs project. With none, the runs cover different games and nothing can be compared.
+  return {changed, added, removed, shared: latest.size - added.length};
 }
 
 const describe = run => ({runId: run.id, agentVersion: run.agentVersion, completedAt: run.completedAt});
@@ -157,7 +158,7 @@ function getSpecialistChanges(db, {agent, sport = 'basketball', season = '2026/2
     latest: describe(latest),
     baseline: {...describe(baseline), source: requested ? 'requested' : 'previous-run'},
     requestedBaselineUsed: Boolean(requested) || !baseRunId,
-    counts: {changed: diff.changed.length, added: diff.added.length, removed: diff.removed.length, availability: diff.changed.filter(row => row.availability).length},
+    counts: {shared: diff.shared, changed: diff.changed.length, added: diff.added.length, removed: diff.removed.length, availability: diff.changed.filter(row => row.availability).length},
     changes: [...kept.changed, ...kept.added, ...kept.removed],
     truncated: omitted.changed + omitted.added + omitted.removed > 0,
     omitted,
