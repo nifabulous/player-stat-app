@@ -10,6 +10,13 @@
 })(typeof window === 'object' ? window : null, function factory(root) {
   const SCROLLERS = '.tableWrap,.prediction-table-surface,.drawer-table,.spec-table-wrap,.highlights';
   const HEADINGS = 'h1,h2,h3,h4,h5,h6';
+  // Sort and filter buttons that are redrawn by their own click. Views that redraw more handle focus themselves.
+  const REDRAWN = ['data-k', 'data-tk', 'data-grp', 'data-tgrp', 'data-pos', 'data-lstat', 'data-lbasis'];
+
+  function focusKey(element, escape) {
+    const name = REDRAWN.find(attribute => element.hasAttribute(attribute));
+    return name ? `[${name}="${escape(element.getAttribute(name))}"]` : null;
+  }
 
   function scopeHeaders(cells) {
     for (const cell of cells) if (!cell.hasAttribute('scope')) cell.setAttribute('scope', cell.closest('thead') ? 'col' : 'row');
@@ -50,15 +57,30 @@
     }
   }
 
-  const pure = {scopeHeaders, scrollRegions, levelHeadings};
+  const pure = {scopeHeaders, scrollRegions, levelHeadings, focusKey};
   if (!root) return pure;
 
   const doc = root.document;
   const shown = element => element.getClientRects().length > 0;
   let timer = null;
+  let held = null; // The control whose click may redraw it, while it has focus.
+  // Read in the capture phase, before the click redraws anything.
+  doc.addEventListener('click', event => {
+    const element = doc.activeElement;
+    const selector = element && element !== doc.body && element.contains(event.target) ? focusKey(element, value => root.CSS.escape(value)) : null;
+    held = selector ? {element, selector} : null;
+  }, true);
+  // Only when the control was removed from the page and nothing else took focus, so a deliberate move is left alone.
+  function returnFocus() {
+    if (!held || held.element.isConnected) return;
+    if (doc.activeElement === doc.body) [...doc.querySelectorAll(held.selector)].find(shown)?.focus({preventScroll: true});
+    held = null;
+  }
   function apply() {
     timer = null;
+    returnFocus();
     scopeHeaders(doc.querySelectorAll('th:not([scope])'));
+    root.PSLPhoneTables?.apply(); // Before the scroll check, which a card layout changes.
     for (const area of doc.querySelectorAll('main,.drawer')) levelHeadings([...area.querySelectorAll(HEADINGS)].filter(shown));
     scrollRegions([...doc.querySelectorAll(SCROLLERS)].filter(shown));
   }
