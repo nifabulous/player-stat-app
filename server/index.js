@@ -64,7 +64,7 @@ function publicAssetVersion() {
 }
 const PAGE_SOURCE = fs.readFileSync(PAGE, 'utf8');
 const ASSET_VERSION = publicAssetVersion();
-const LOCAL_ASSET = /(src|href)="(\/(?:controls|prediction-sort|view-state|player-views|motion|motion-adapter|interaction-scheduler|shell-nav|shell)\.js|\/app\/[A-Za-z0-9-]+\.js|\/styles\/[A-Za-z0-9-]+\.css)"/g;
+const LOCAL_ASSET = /(src|href)="(\/(?:app\/)?[A-Za-z0-9-]+\.js|\/styles\/[A-Za-z0-9-]+\.css)"/g;
 function renderPage() {
   return PAGE_SOURCE
     .replaceAll('__PSL_ASSET_VERSION__', ASSET_VERSION)

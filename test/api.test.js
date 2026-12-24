@@ -457,8 +457,9 @@ test('fingerprinted static assets receive long immutable caching', () => withSer
   const page = await (await fetch(`${base}/`)).text();
   const match = page.match(/<script src="\/app\/core\.js\?v=([^"]+)"/);
   assert.ok(match, 'page should fingerprint app assets');
-  assert.match(page, /<script src="\/shell\.js\?v=[^"]+"/, 'the shell script is fingerprinted');
-  assert.match(page, /<script src="\/shell-nav\.js\?v=[^"]+"/, 'the navigation model is fingerprinted');
+  const scripts = [...page.matchAll(/<script src="(\/[^"]+)"/g)].map(found => found[1]);
+  assert.ok(scripts.some(src => src.startsWith('/shell.js')) && scripts.some(src => src.startsWith('/watchlist.js')));
+  assert.deepEqual(scripts.filter(src => !src.includes('?v=')), [], 'every local script is fingerprinted, so a deploy never leaves a stale one');
   assert.match(page, /href="\/styles\/shell\.css\?v=[^"]+"/, 'the shell stylesheet is fingerprinted');
   const versioned = await fetch(`${base}/app/core.js?v=${encodeURIComponent(match[1])}`);
   assert.match(versioned.headers.get('cache-control'), /max-age=31536000/);
