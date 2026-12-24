@@ -240,8 +240,13 @@ test('GET /api/markets/history exposes opening, closing, and latest snapshots', 
   assert.equal(body.history.opening.line, 18.5);
   assert.equal(body.history.closing.line, 19.5);
   assert.equal(body.history.lineMovement, 1);
-  assert.equal(body.closingLineValue.available, true);
-  assert.equal(body.closingLineValue.favorable, true);
+  // The line closed at 19.5, so an over at 20.5 needs one more point than the market asked for at the close.
+  assert.deepEqual(body.closingLineValue, {available: true, lineValue: -1, priceValue: -0.07, favorable: false});
+  for (const [side, line, lineValue, favorable] of [['over', 18.5, 1, true], ['under', 20.5, 1, true], ['under', 18.5, -1, false]]) {
+    const {closingLineValue} = await (await fetch(`${base}/api/markets/history?gameId=api-game&playerId=player-home&market=points&side=${side}&line=${line}&odds=1.91`)).json();
+    assert.equal(closingLineValue.lineValue, lineValue, `${side} ${line}`);
+    assert.equal(closingLineValue.favorable, favorable, `${side} ${line}`);
+  }
   assert.equal((await fetch(`${base}/api/markets/history?gameId=bad%20id`)).status, 400);
   assert.equal((await fetch(`${base}/api/markets/history?gameId=unknown-game`)).status, 404);
 }));
