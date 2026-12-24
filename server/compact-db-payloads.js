@@ -4,20 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {openDb} = require('./db');
+const {compactPayloadObject} = require('./payload-compact');
 
 const DEFAULT_BATCH_SIZE = 2000;
-
-const STRIP_KEYS = new Set(['links', 'logos', 'headshot']);
-
-function compactPayloadObject(raw) {
-  if (Array.isArray(raw)) return raw.map(compactPayloadObject);
-  if (!raw || typeof raw !== 'object') return raw;
-  return Object.fromEntries(
-    Object.entries(raw)
-      .filter(([key]) => !STRIP_KEYS.has(key))
-      .map(([key, value]) => [key, compactPayloadObject(value)]),
-  );
-}
 
 function compactTablePayloads(db, table, {dryRun = true, batchSize = DEFAULT_BATCH_SIZE} = {}) {
   if (!['player_availability_evidence', 'player_injury_reports'].includes(table)) {

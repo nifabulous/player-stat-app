@@ -268,13 +268,16 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
       const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {}), eventId: String(eventId)});
       const rows = pairQuotes(game, quotes, now, db, playerCache);
       if (!rows.length) { skipped += 1; continue; }
+      let changed = rows.length;
       if (!options.dryRun) {
-        written += importMarketLines(db, {
+        const imported = importMarketLines(db, {
           provider: 'sportybet', capturedAt: now, captureWindow: options.captureWindow,
           rows, now,
-        }).rows;
+        });
+        written += imported.rows;
+        changed = imported.changed;
       } else written += rows.length;
-      captures.push({competition: game.league, gameId: game.gameId, eventId: String(eventId), rows: rows.length});
+      captures.push({competition: game.league, gameId: game.gameId, eventId: String(eventId), rows: rows.length, changed});
     }
   }
   const status = written > 0 ? (options.dryRun ? 'dry-run' : 'succeeded') : 'no-matches';

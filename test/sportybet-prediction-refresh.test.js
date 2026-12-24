@@ -166,3 +166,74 @@ test('partial SportyBet captures trigger refresh and non-success refresh results
   scheduler.stop();
   db.close();
 });
+
+const AFTERNOON = {id: 'g-nba-ok', window: null};
+const captureOf = (changed, at, window = AFTERNOON.window) => ({
+  status: 'succeeded', now: at, captures: [{gameId: AFTERNOON.id, rows: 100, changed, ...(window ? {captureWindow: window} : {})}],
+});
+
+// Stands in for the real cycle: it records the run that later calls look for.
+function recordingRefresh(db, calls) {
+  return (_db, args) => {
+    calls.push(args);
+    db.prepare(`INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon,
+      generated_at, cutoff_at, status, config_json, cycle_key) VALUES (?, 'basketball', 'NBA', ?, 'm', '1', 2, ?, ?, 'succeeded', '{}', ?)`)
+      .run(`run-${calls.length}`, args.season, args.now, args.now, args.cycleKey);
+    return {status: 'succeeded'};
+  };
+}
+
+test('a bare season year is read as the season label the games carry', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  runSportyBetPredictionRefresh({db, season: '2026', sportyBetResult: captureOf(5, '2026-12-21T12:00:00.000Z'),
+    now: '2026-12-21T12:00:01.000Z', refreshPredictions: recordingRefresh(db, calls)});
+  assert.equal(calls[0].season, '2026/27');
+  assert.match(calls[0].cycleKey, /^sportybet-refresh:2026\/27:/);
+  db.close();
+});
+
+test('rebuilds a game only after a price change, and not again within six hours', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  const refreshPredictions = recordingRefresh(db, calls);
+  const pendingGames = new Set();
+  const run = (changed, at, window) => runSportyBetPredictionRefresh({db, season: '2026/27', pendingGames, refreshPredictions,
+    sportyBetResult: captureOf(changed, at, window), now: at});
+
+  run(100, '2026-12-21T10:00:00.000Z');
+  assert.equal(calls.length, 1, 'first prices for a game build predictions');
+
+  const soon = run(3, '2026-12-21T10:05:00.000Z');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(soon.skipped.map(item => item.reason), ['refreshed-recently']);
+
+  run(0, '2026-12-21T16:05:00.000Z');
+  assert.equal(calls.length, 2, 'the change held back earlier is used once the wait is over');
+
+  const unchanged = run(0, '2026-12-21T22:10:00.000Z');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(unchanged.skipped.map(item => item.reason), ['no-price-change']);
+
+  run(2, '2026-12-21T22:15:00.000Z');
+  assert.equal(calls.length, 3);
+
+  run(2, '2026-12-21T22:20:00.000Z', 't1');
+  assert.equal(calls.length, 4, 'the hour-before window has its own wait');
+  db.close();
+});
+
+test('the real prediction cycle counts as a finished refresh', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const pendingGames = new Set();
+  const result = runSportyBetPredictionRefresh({db, season: '2026', pendingGames,
+    sportyBetResult: captureOf(5, '2026-12-21T12:00:00.000Z'), now: '2026-12-21T12:00:01.000Z'});
+  assert.equal(result.status, 'succeeded', JSON.stringify(result.failures));
+  assert.deepEqual(result.refreshed[0].gameIds, ['g-nba-ok']);
+  assert.equal(pendingGames.size, 0);
+  assert.equal(db.prepare("SELECT season FROM prediction_runs WHERE sport = 'basketball'").get().season, '2026/27');
+  db.close();
+});

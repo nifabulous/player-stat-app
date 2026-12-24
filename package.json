@@ -76,6 +76,7 @@
     "review:local": "loopkeeper local-review",
     "storage:report": "node scripts/storage-report.js",
     "storage:retention:dry-run": "node scripts/storage-retention.js",
+    "storage:prune-quotes": "node --disable-warning=ExperimentalWarning scripts/prune-repeated-quotes.js",
     "storage:slim:dry-run": "node --disable-warning=ExperimentalWarning scripts/db-slim.js --dry-run",
     "storage:slim": "node --disable-warning=ExperimentalWarning scripts/db-slim.js --apply",
     "performance:smoke": "node scripts/performance-smoke.js",

@@ -1015,6 +1015,10 @@ regressions are visible in CI or during local tuning.
 - `scripts/storage-report.js`, `scripts/storage-retention.js`: disk/backup visibility and recoverable retention. Run
   `npm run storage:report` before large imports; review `npm run storage:retention:dry-run`, then use an explicit
   `--apply --keep N --target /exact/path/to/old.db` only when you approve moving that backup into the archive.
+- `server/market-line-repeats.js`: of a run of one unchanged basketball price, the importer keeps the first capture, the
+  latest capture and one capture every six hours. It also keeps capture-window rows, the last row before tip-off and
+  rows a pick was priced from. `npm run storage:prune-quotes` reports how many stored rows the same rule removes. Back
+  up the database and stop the server before you add `-- --apply`, which deletes them and compacts the file.
 - `public/interaction-scheduler.js`, `public/motion-adapter.js`: dependency-free scheduling and the optional Motion
   integration used by the page.
 - `server/index.js`: the local web server and the JSON API.

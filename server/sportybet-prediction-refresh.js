@@ -5,8 +5,12 @@
 // Stake capture never blocks valid SportyBet games from getting predictions.
 
 const {runPredictionCycle} = require('./run-predictions');
+const {seasonLabel} = require('./pregame-cycle');
 
 const PREDICTION_WINDOWS = new Set(['t24', 't1', 't15']);
+// A rebuild stores a few hundred predictions. Prices move on almost every five minute capture, so each game waits this
+// long between rebuilds, counted separately for each capture window.
+const REFRESH_WAIT_MS = 6 * 3_600_000;
 
 function flattenCaptures(sportyBetResult) {
   if (!sportyBetResult || typeof sportyBetResult !== 'object') return [];
@@ -110,6 +114,19 @@ function alreadyRefreshedInDb(db, season, cycleKey) {
   }
 }
 
+function lastRefresh(db, season, gameId, window = null) {
+  return db.prepare(`SELECT MAX(generated_at) AS at FROM prediction_runs
+    WHERE sport = 'basketball' AND season = ? AND cycle_key LIKE ? AND instr(cycle_key, ?) > 0`)
+    .get(season, `sportybet-refresh:${season}:${window || '%'}:%`, gameId).at;
+}
+
+// Why a game is left alone for now, or null when it is due. `pendingGames` remembers price changes across captures.
+function holdReason(db, season, gameId, window, nowMs, pendingGames) {
+  if (!pendingGames.has(gameId) && lastRefresh(db, season, gameId)) return 'no-price-change';
+  const last = Date.parse(lastRefresh(db, season, gameId, window));
+  return nowMs - last < REFRESH_WAIT_MS ? 'refreshed-recently' : null;
+}
+
 function runSportyBetPredictionRefresh({
   db,
   season = '2026/27',
@@ -118,12 +135,17 @@ function runSportyBetPredictionRefresh({
   refreshNow = null,
   refreshPredictions = runPredictionCycle,
   completedKeys = new Set(),
+  pendingGames = new Set(),
 } = {}) {
   if (!db) return {status: 'skipped', reason: 'db-missing', refreshed: [], skipped: []};
   if (!sportyBetResult || !['succeeded', 'completed-with-warnings'].includes(sportyBetResult.status)) {
     return {status: 'skipped', reason: sportyBetResult?.status || 'no-sportybet-result', refreshed: [], skipped: []};
   }
 
+  const label = seasonLabel(season);
+  for (const entry of flattenCaptures(sportyBetResult)) {
+    if (entry.changed !== 0 && entry.gameId) pendingGames.add(String(entry.gameId));
+  }
   const {groups, skipped} = collectEligibleSportyBetRefreshTargets(db, sportyBetResult, {now});
   if (!groups.length) {
     return {status: 'no-eligible-games', refreshed: [], skipped};
@@ -132,42 +154,52 @@ function runSportyBetPredictionRefresh({
   const refreshed = [];
   const failures = [];
   for (const group of groups) {
-    const cycleKey = `sportybet-refresh:${season}:${group.captureWindow}:${group.snapshotAt}:${group.gameIds.join(',')}`;
-    if (completedKeys.has(cycleKey) || alreadyRefreshedInDb(db, season, cycleKey)) {
+    const effectiveNow = refreshNow || now;
+    const keyFor = gameIds => `sportybet-refresh:${label}:${group.captureWindow}:${group.snapshotAt}:${gameIds.join(',')}`;
+    let cycleKey = keyFor(group.gameIds);
+    if (completedKeys.has(cycleKey) || alreadyRefreshedInDb(db, label, cycleKey)) {
       for (const gameId of group.gameIds) {
         skipped.push({gameId, captureWindow: group.captureWindow, reason: 'already-refreshed-for-snapshot'});
       }
       continue;
     }
-    const effectiveNow = refreshNow || now;
+    const gameIds = group.gameIds.filter(gameId => {
+      const reason = holdReason(db, label, gameId, group.captureWindow, Date.parse(effectiveNow), pendingGames);
+      if (reason) skipped.push({gameId, captureWindow: group.captureWindow, reason});
+      return !reason;
+    });
+    if (!gameIds.length) continue;
+    cycleKey = keyFor(gameIds);
     try {
       const cycleResult = refreshPredictions(db, {
         sport: 'basketball',
-        season,
+        season: label,
         now: effectiveNow,
-        affectedGameIds: group.gameIds,
+        affectedGameIds: gameIds,
         cycleKey,
       });
-      const cycleStatus = cycleResult?.status || null;
+      // runPredictionCycle reports its outcome on the stored run.
+      const cycleStatus = cycleResult?.status || cycleResult?.run?.status || null;
       if (cycleStatus !== 'succeeded') {
         failures.push({
           captureWindow: group.captureWindow,
-          gameIds: group.gameIds,
+          gameIds,
           status: cycleStatus || 'unknown',
           error: cycleResult?.error || `prediction refresh returned ${cycleStatus || 'unknown'}`,
         });
         continue;
       }
       completedKeys.add(cycleKey);
+      for (const gameId of gameIds) pendingGames.delete(gameId);
       refreshed.push({
         captureWindow: group.captureWindow,
         snapshotAt: group.snapshotAt,
-        gameIds: group.gameIds,
+        gameIds,
         cycleKey,
         status: cycleStatus,
       });
     } catch (error) {
-      failures.push({captureWindow: group.captureWindow, gameIds: group.gameIds, error: error.message});
+      failures.push({captureWindow: group.captureWindow, gameIds, error: error.message});
     }
   }
 

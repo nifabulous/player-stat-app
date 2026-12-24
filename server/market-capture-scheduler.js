@@ -46,6 +46,7 @@ function createMarketCaptureScheduler({
   let running = false;
   let lastBasketballResultsAt = 0;
   const completedSportyBetKeys = new Set();
+  const pendingSportyBetGames = new Set();
 
   async function tick() {
     if (running) return {status: 'skipped', reason: 'capture-in-progress'};
@@ -98,6 +99,7 @@ function createMarketCaptureScheduler({
               sportyBetResult: sportyBetBasketball,
               now: typeof now === 'function' ? now() : now,
               completedKeys: completedSportyBetKeys,
+              pendingGames: pendingSportyBetGames,
             });
           } catch (error) {
             sportyBetRefresh = {status: 'failed', error: error.message};

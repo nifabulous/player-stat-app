@@ -3,6 +3,7 @@
 const {attachRangeBases, mapPrediction, mapRun, parseJson, finite, round, mean} = require('./prediction-core');
 const {projectTeamMarkets} = require('./team-prediction');
 const {localDateKey, utcBoundsForLocalDate} = require('./prediction-schedule');
+const {compactPayloadObject} = require('./payload-compact');
 
 function actualWasPlayed(actual) {
   return Boolean(actual) && actual.played !== false && actual.status !== 'did-not-play';
@@ -522,7 +523,7 @@ function putAvailabilityEvidence(db, value) {
       expected_role = excluded.expected_role, starter_status = excluded.starter_status, source_url = excluded.source_url,
       confidence = excluded.confidence, payload_json = excluded.payload_json`).run(
     value.gameId, value.playerId, status, value.expectedRole ?? null, starterStatus, value.source, value.sourceUrl ?? null,
-    value.observedAt, value.confidence ?? null, JSON.stringify(value.payload ?? {}));
+    value.observedAt, value.confidence ?? null, JSON.stringify(compactPayloadObject(value.payload ?? {})));
   return db.prepare(`SELECT id, game_id AS gameId, player_id AS playerId, status, expected_role AS expectedRole,
       starter_status AS starterStatus, source, source_url AS sourceUrl, observed_at AS observedAt, confidence
     FROM player_availability_evidence WHERE game_id = ? AND player_id = ? AND source = ? AND observed_at = ?`).get(

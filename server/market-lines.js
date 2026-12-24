@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const {normalizeTwoWayOdds, marketEdge, marketFreshness} = require('./market-math');
 const {probabilityAtLeast, negativeBinomialOverUnderProbabilities, finite, round} = require('./prediction-core');
 const {normalizeCaptureWindow} = require('./market-capture');
+const {createRepeatPruner} = require('./market-line-repeats');
 
 const POISSON_MARKETS = new Set(['threes', 'steals', 'blocks', 'turnovers', 'personalFouls']);
 
@@ -89,8 +90,10 @@ function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows
       AND player_id IS ? AND team_id IS ? AND market = ? AND selection IS ? AND line IS ?)`);
   // The table's UNIQUE key includes nullable columns, and SQLite treats NULLs as distinct, so ON CONFLICT never
   // fires for player or team rows. The null-safe NOT EXISTS keeps a repeated capture from duplicating snapshots.
+  let changed = 0;
   db.exec('BEGIN IMMEDIATE');
   try {
+    const prune = createRepeatPruner(db, {gameIds: [...new Set(normalized.map(row => row.gameId))]});
     for (const row of normalized) {
       const product = row.product === 'sgm' || row.product === 'standalone'
         ? row.product
@@ -105,16 +108,18 @@ function importMarketLines(db, {provider, capturedAt, captureWindow = null, rows
         isFresh,
         observed,
       };
-      insert.run(crypto.randomUUID(), source, captured, row.gameId, row.playerId, row.teamId, row.scope, row.market, row.selection,
+      const id = crypto.randomUUID();
+      const written = insert.run(id, source, captured, row.gameId, row.playerId, row.teamId, row.scope, row.market, row.selection,
         row.line, row.odds, row.overOdds, row.underOdds, row.sourceUrl, JSON.stringify(payload), importedAt,
         source, captured, row.gameId, row.playerId, row.teamId, row.market, row.selection, row.line);
+      if (written.changes && prune({...row, id, provider: source})) changed += 1;
     }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
-  return {provider: source, capturedAt: captured, rows: normalized.length};
+  return {provider: source, capturedAt: captured, rows: normalized.length, changed};
 }
 
 function marketRow(row, {cutoffAt = null, maxAgeHours = DEFAULT_MARKET_MAX_AGE_HOURS} = {}) {
