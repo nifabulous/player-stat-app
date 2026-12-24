@@ -23,6 +23,9 @@
     if (!wrap || table.matches(SKIP) || table.querySelector('.perf-heat')) return false;
     const head = table.tHead?.rows.length === 1 ? [...table.tHead.rows[0].cells] : [];
     if (!head.length || head.length > MAX_COLUMNS || head.some(cell => cell.colSpan > 1)) return false;
+    const sections = [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])];
+    // A cell that spans rows belongs to two cards at once, so such a table stays a table.
+    if (sections.some(section => [...section.rows].some(row => [...row.cells].some(cell => cell.rowSpan > 1)))) return false;
     const sortable = head.some(cell => cell.querySelector('button'));
     // A header that sorts stays on screen as a row of buttons, without its arrow in the card labels.
     const labels = head.map(cell => (cell.querySelector('.sr-only') ? '' : text(cell).replace(/\s*[↑↓↕▲▼]$/, '')));
@@ -30,7 +33,7 @@
     role(table, 'table');
     head.forEach(cell => { role(cell, 'columnheader'); if (!cell.querySelector('button')) cell.setAttribute('data-plain', ''); });
     role(table.tHead.rows[0], 'row');
-    for (const section of [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])]) {
+    for (const section of sections) {
       for (const row of section.rows) {
         role(row, 'row');
         let column = 0; // A cell that spans moves every later cell along.

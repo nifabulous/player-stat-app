@@ -57,7 +57,7 @@ test('tables that cards cannot hold keep scrolling', () => {
   const rows = [[cell('a')]];
   const many = Array.from({length: MAX_COLUMNS + 1}, (_, i) => `c${i}`);
   for (const options of [{headers: many, rows}, {headers: ['A'], rows, classes: ['history-table']}, {headers: ['A'], rows, classes: ['prediction-table']},
-    {headers: ['A'], rows, heat: true}, {headers: [], rows}, {headers: [cell('Group', {tagName: 'TH', colSpan: 2})], rows}]) {
+    {headers: ['A'], rows, heat: true}, {headers: [], rows}, {headers: ['A', 'B'], rows: [[cell('two rows', {rowSpan: 2}), cell('b')], [cell('c')]]}, {headers: ['A'], rows, foot: [[cell('f', {rowSpan: 2})]]}, {headers: [cell('Group', {tagName: 'TH', colSpan: 2})], rows}]) {
     const found = table(options);
     assert.equal(labelCards(found), false);
     assert.equal(found.wrap.hasAttribute('data-cards'), false);
