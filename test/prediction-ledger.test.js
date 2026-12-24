@@ -251,6 +251,51 @@ test('the ledger lists the newest tip-off first', () => {
   db.close();
 });
 
+test('each returned ledger row names its player and its game', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [selection()]});
+  const row = () => listPredictionLedger(db, {sport: 'basketball', season: '2026/27'}).selections[0];
+  assert.equal(row().player, 'Ledger Player');
+  assert.equal(row().game, 'Ledger Away at Ledger Home');
+  db.exec("UPDATE canonical_players SET preferred_name = 'LP' WHERE id = 'ledger-player'");
+  assert.equal(row().player, 'LP');
+  db.close();
+});
+
+test('a ledger row without a player has no player name', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [{...selection(), playerId: null}]});
+  const [row] = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'}).selections;
+  assert.equal(row.player, null);
+  assert.equal(row.game, 'Ledger Away at Ledger Home');
+  db.close();
+});
+
+test('the ledger looks up names only for the rows it returns', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.exec(`INSERT INTO canonical_players (id, sport, display_name, created_at)
+      VALUES ('other-player', 'basketball', 'Other Player', '2026-12-01T00:00:00.000Z');
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      SELECT 'later-game', sport, league, season, '2026-12-19T00:00:00.000Z', status, home_team_id, away_team_id, selected_source, updated_at
+      FROM games WHERE id = 'ledger-game'`);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
+    selection(), {...selection(), gameId: 'later-game', playerId: 'other-player'}]});
+  const asked = [];
+  const spy = {prepare(sql) {
+    const statement = db.prepare(sql);
+    if (!/FROM canonical_players|JOIN canonical_teams/.test(sql)) return statement;
+    return {all: (...ids) => { asked.push(...ids); return statement.all(...ids); }};
+  }};
+  const ledger = listPredictionLedger(spy, {sport: 'basketball', season: '2026/27', limit: 1});
+  assert.equal(ledger.totals.selections, 2);
+  assert.deepEqual(ledger.selections.map(row => row.player), ['Other Player']);
+  assert.deepEqual(asked.sort(), ['later-game', 'other-player']);
+  db.close();
+});
+
 test('keeps closing-line value tied to each selection cutoff', () => {
   const db = openDb(':memory:');
   seedPrediction(db);

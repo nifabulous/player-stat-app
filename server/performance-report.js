@@ -8,11 +8,11 @@ const {closingQuote} = require('./market-math');
 const {paperReport} = require('./nba-paper-report');
 const {assessEvidence, basketballEvidence, clusteredMean} = require('./pick-evidence');
 const {classifyProduct} = require('./agents/three-pm-eval');
+const {ID_BATCH, rowsFor, playerNames, gameLabels} = require('./selection-names');
 
 const LAGOS_OFFSET = 3600000; // Africa/Lagos is UTC+1 all year.
 const PRICES = ['not-standalone', 'sgm', 'unspecified', 'standalone'];
 const SELECTION_LIMIT = 100;
-const ID_BATCH = 200; // Keeps each query well inside the parameter limit.
 const DECIDED = new Set(['win', 'loss']);
 const GRADED = new Set(['win', 'loss', 'push']);
 
@@ -47,13 +47,6 @@ function movement(entry, rows) {
   return change > 1e-9 ? 'toward' : change < -1e-9 ? 'away' : 'unchanged';
 }
 
-function batches(ids) {
-  const wanted = [...new Set(ids.filter(Boolean))];
-  return Array.from({length: Math.ceil(wanted.length / ID_BATCH)}, (_, index) => wanted.slice(index * ID_BATCH, (index + 1) * ID_BATCH));
-}
-
-// Runs a query for just the ids the selections name.
-const rowsFor = (db, ids, sql) => batches(ids).flatMap(batch => db.prepare(sql(batch.map(() => '?').join(','))).all(...batch));
 // Keeps only the newest price captured after each selection and captured and imported before its tip-off, a batch of
 // selections at a time, so the rows returned do not grow with the captured history. The newest capture is kept for
 // each product label and source link kind, and classifyProduct() then decides which of them match the selection.
@@ -90,12 +83,8 @@ function loadPerformance(db, season) {
   const versions = new Map(rowsFor(db, entries.map(entry => entry.predictionId), marks => `SELECT p.id,
     r.model_version AS version FROM player_predictions p JOIN prediction_runs r ON r.id = p.run_id WHERE p.id IN (${marks})`)
     .map(row => [row.id, String(row.version)]));
-  const players = new Map(rowsFor(db, entries.map(entry => entry.playerId), marks => `SELECT id,
-    COALESCE(preferred_name, display_name) AS name FROM canonical_players WHERE id IN (${marks})`)
-    .map(row => [row.id, row.name]));
-  const games = new Map(rowsFor(db, entries.map(entry => entry.gameId), marks => `SELECT g.id, a.name AS away, h.name AS home
-    FROM games g JOIN canonical_teams h ON h.id = g.home_team_id JOIN canonical_teams a ON a.id = g.away_team_id
-    WHERE g.id IN (${marks})`).map(row => [row.id, `${row.away} at ${row.home}`]));
+  const players = playerNames(db, entries.map(entry => entry.playerId));
+  const games = gameLabels(db, entries.map(entry => entry.gameId));
   const moved = closingMovements(db, entries);
   const evidence = assessEvidence(basketballEvidence(db, season)).filter(row => row.cohort === 'recommended')
     .map(row => ({market: row.market.replace('basketball:', ''), price: row.product, status: row.status,

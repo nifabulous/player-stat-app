@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
 const {closingLineValue, pricedRow} = require('./market-history');
+const {playerNames, gameLabels} = require('./selection-names');
 
 const CLV_BATCH = 200; // Groups of selections per query, so the query does not grow with the page.
 
@@ -203,8 +204,12 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
     WHERE ${statusClause}
     ORDER BY ss.scheduledAt DESC, ss.createdAt DESC, ss.id DESC LIMIT ?`).all(...params, Math.min(5000, Math.max(1, Number(limit) || 500)));
+  const players = playerNames(db, rows.map(row => row.playerId));
+  const games = gameLabels(db, rows.map(row => row.gameId));
   const selections = rows.map(row => ({
     ...mapSelection(row),
+    player: players.get(row.playerId) ?? null,
+    game: games.get(row.gameId) ?? null,
     scheduledAt: row.scheduledAt,
     model: {name: row.modelName, version: row.modelVersion},
     latestResult: row.revision ? {

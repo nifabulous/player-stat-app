@@ -109,7 +109,8 @@ these cases, and the summary leaves the selection out:
 
 `totals` and `clv` cover every selection that matches the request, even when `limit` returns fewer rows. The `scope` of
 `clv` is `full-filtered-ledger`, and `available` counts the selections that have a closing-line value. The rows are
-sorted by tip-off, latest first.
+sorted by tip-off, latest first. Each row names its `player` and its `game` (`away at home`), or `null` if there is no
+such record.
 
 Settled evaluation exposes flat-stake `profit`, `turnover`, `roi`, and `yield` by market side. These are descriptive
 research metrics, not staking advice. The ticket planner in the Predictions view uses only fresh positive-EV legs and
