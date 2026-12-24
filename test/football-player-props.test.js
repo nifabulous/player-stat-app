@@ -87,7 +87,9 @@ test('projects live football props pre-cutoff and suppresses unused confirmed su
   assert.equal(sakaGoals.lineupRole, 'starter');
   assert.ok(sakaGoals.modelProbability > 0.35);
   assert.ok(sakaGoals.edge > 0);
-  assert.equal(sakaGoals.recommendable, true);
+  // A positive model edge is still only a projection: the report offers no picks.
+  assert.equal('recommendations' in report, false);
+  assert.equal('recommendable' in sakaGoals, false);
   assert.equal(report.props.some(p => p.playerId === 'fp-sub'), false);
   db.close();
 });

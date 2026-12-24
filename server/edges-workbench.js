@@ -6,7 +6,6 @@
 const {parseJson, finite, clamp, round} = require('./prediction-core');
 const {normalizeTwoWayOdds, normalizeThreeWayOdds, marketFreshness} = require('./market-math');
 const {PROVEN_MARKETS, judgePick} = require('./pick-gate');
-const {listFootballPlayerProps} = require('./football-player-props');
 const {simulateSameGameMulti, learnSameGameCorrelations} = require('./same-game-multi');
 
 const SOFT_NBA_MARKETS = new Set(['personalFouls', 'threes', 'rebounds', 'pra']);
@@ -309,41 +308,7 @@ function listUnifiedEdges(db, {
   const basketballRaw = includeBasketball ? nbaEdges(db, {season, cutoffAt, minEdge, evaluatePick}) : [];
   const basketball = winningPath ? basketballRaw.filter(item => item.winningPath) : basketballRaw;
   const footballMatch = includeFootball ? footballMatchEdges(db, {cutoffAt, minEdge, evaluatePick, suppressUntrackedCupLongshots}) : [];
-  const footballPropsRaw = includeFootball
-    ? listFootballPlayerProps(db, {minEdge, recommendationMinEdge: minEdge, cutoffAt, limit})
-    : {recommendations: []};
-  const footballProps = footballPropsRaw.recommendations.map(prop => ({
-    id: `fbp:${prop.matchId}:${prop.playerId}:${prop.market}:${prop.threshold}`,
-    sport: 'football',
-    category: 'football_player_prop',
-    provider: prop.bookmaker || 'sportybet',
-    gameId: prop.matchId,
-    playerId: prop.playerId,
-    playerName: prop.playerName,
-    fixture: `${prop.homeTeamName} v ${prop.awayTeamName}`,
-    competition: prop.competition,
-    homeTeam: prop.homeTeamName,
-    awayTeam: prop.awayTeamName,
-    scheduledAt: prop.kickoffTime || `${prop.matchDate}T23:59:59.000Z`,
-    market: prop.market,
-    side: prop.side,
-    line: prop.threshold,
-    odds: prop.odds,
-    openingOdds: null,
-    clvPriceDelta: null,
-    modelProbability: prop.modelProbability,
-    impliedProbability: prop.impliedProbability,
-    edge: prop.edge,
-    expectedValue: prop.expectedValue,
-    // SportyBet quotes one side only here, so its margin cannot be removed.
-    marketProbability: null,
-    ...decisionFields({sport: 'football', market: prop.market, odds: prop.odds, modelProbability: prop.modelProbability, marketProbability: null}, evaluatePick),
-    lineupRole: prop.lineupRole,
-    capturedAt: prop.capturedAt,
-    stale: false,
-  }));
-
-  const candidates = [...basketball, ...footballMatch, ...footballProps];
+  const candidates = [...basketball, ...footballMatch];
   const combined = candidates
     .sort((a, b) => {
       if (a.approved !== b.approved) return a.approved ? -1 : 1;
@@ -365,7 +330,6 @@ function listUnifiedEdges(db, {
       total: combined.length,
       basketball: basketball.length,
       footballMatch: footballMatch.length,
-      footballProps: footballProps.length,
       approved: candidates.filter(item => item.approved).length,
     },
     provenMarkets: Object.keys(PROVEN_MARKETS),

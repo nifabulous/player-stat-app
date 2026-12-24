@@ -32,23 +32,6 @@ function renderFootballBacktest(){
   return `<section class="card football-backtest"><div class="cardhead"><div><h3>Market-family backtest</h3><p class="note">Settled outcomes only. Thresholds remain unchanged until the sample gate is ready.</p></div><span class="dataset-meta">${fmtInt(ready)} calibration families ready</span></div><details open><summary>Model calibration</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Market</th><th>Settled</th><th>Hit rate</th><th>Brier</th></tr></thead><tbody>${rows}</tbody></table></div></details><details open><summary>Model-selected quote backtest</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Picks</th><th>Hit rate</th><th>ROI</th><th>Avg edge</th><th>CLV</th></tr></thead><tbody>${modelRows}</tbody></table></div></details><details><summary>Captured quote families (all sides)</summary><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Family</th><th>Settled</th><th>Hit rate</th><th>ROI</th><th>CLV</th></tr></thead><tbody>${quoteRows}</tbody></table></div></details></section>`;
 }
 
-function footballPropMarketLabel(market){
-  return String(market || '').replace(/^player_/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-}
-
-function renderFootballPlayerProps(){
-  const propsState = state.footballPlayerProps;
-  if (propsState?.loading) return '<section class="card gap"><h3>Football player props</h3><p class="note">Loading player props...</p></section>';
-  if (!propsState || propsState.error) return '';
-  const body = propsState.data;
-  const rows = body?.recommendations || [];
-  if (!rows.length) {
-    return `<section class="card gap"><h3>Football player props</h3><p class="note">No player props passed the starter, sample, and value checks for this competition yet.</p></section>`;
-  }
-  const html = rows.slice(0, 30).map(item => `<tr><td class="l">${esc(item.playerName || 'n/a')}<small>${esc(item.homeTeamName)} v ${esc(item.awayTeamName)}</small></td><td>${esc(footballPropMarketLabel(item.market))} ${fmtInt(item.threshold)}+</td><td>${predictionNumber(item.odds)}</td><td>${footballPredictionPercent(item.modelProbability)}</td><td>${footballPredictionPercent(item.edge)}</td><td>${footballPredictionPercent(item.expectedValue)}</td><td>${predictionNumber(item.expectedMinutes)} min, ${esc(item.lineupRole || 'projected')}</td></tr>`).join('');
-  return `<section class="card gap"><div class="cardhead"><div><h3>Football player props</h3><p class="note">Model candidates for research, not bets. SportyBet prices one side only here, so its margin cannot be removed.</p></div><span class="dataset-meta">${fmtInt(rows.length)} candidates</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Player</th><th>Market</th><th>Odds</th><th>Model prob</th><th>Edge</th><th>EV</th><th>Minutes role</th></tr></thead><tbody>${html}</tbody></table></div></section>`;
-}
-
 function renderFootballPredictions(){
   const el = $('#footballPredictions');
   if (!el) return;
@@ -62,7 +45,7 @@ function renderFootballPredictions(){
   const predictions = body?.predictions || [];
   const dataset = FOOTBALL.datasets.find(item => String(item.id) === String(FOOTBALL.datasetId)) || FOOTBALL.datasets[0];
   if (!predictions.length) {
-    el.innerHTML = `<section class="card"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">${dataset ? `${esc(dataset.competition)} ${esc(historySeasonLabel(dataset.season))}` : 'Selected football dataset'}</p></div><span class="dataset-meta">0 fixtures</span></div><div class="empty">No football forecasts have been generated for this competition and season yet. Run <code>npm run predict-football</code> after the fixture import and odds capture.</div><p class="note">SportyBet is preferred when its saved capture is available; Stake is used only as a fallback.</p></section>${renderFootballPlayerProps()}${renderFootballBacktest()}`;
+    el.innerHTML = `<section class="card"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">${dataset ? `${esc(dataset.competition)} ${esc(historySeasonLabel(dataset.season))}` : 'Selected football dataset'}</p></div><span class="dataset-meta">0 fixtures</span></div><div class="empty">No football forecasts have been generated for this competition and season yet. Run <code>npm run predict-football</code> after the fixture import and odds capture.</div><p class="note">SportyBet is preferred when its saved capture is available; Stake is used only as a fallback.</p></section>${renderFootballBacktest()}`;
     return;
   }
   const rows = predictions.map(item => {
@@ -75,7 +58,7 @@ function renderFootballPredictions(){
     const recommendations = footballRecommendedMarkets(forecast);
     return `<tr><td class="l">${esc(item.fixture?.homeTeamName || 'n/a')} v ${esc(item.fixture?.awayTeamName || 'n/a')}<small>${healthDate(item.fixture?.scheduledAt)}</small></td><td>${esc(resultLabel || 'n/a')} <small>${footballPredictionPercent(result?.[1])}</small></td><td>${totalLabel}</td><td>${footballPredictionPercent(probabilities.bttsYes)}</td><td>${predictionNumber(forecast.expectedGoals?.total)}</td><td>${recommendations.length ? esc(recommendations.join(', ')) : '<span class="na">No positive edge</span>'}</td><td>${esc(footballPredictionOddsLabel(forecast))}</td></tr>`;
   }).join('');
-  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Dixon-Coles xG model; probabilities are research outputs, not automatic bets. SportyBet is preferred when imported, with Stake as fallback.</p></div><span class="dataset-meta">${predictions.length.toLocaleString('en-GB')} fixtures</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Fixture</th><th>Most likely result</th><th>Goals 2.5</th><th>BTTS yes</th><th>Expected goals</th><th>Model candidates</th><th>Odds source</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">A model candidate is a gap between the model and the imported line. It is not a bet. The Edge screener shows the bet decision.</p></section>${renderFootballPlayerProps()}${renderFootballBacktest()}`;
+  el.innerHTML = `<section class="card gap"><div class="cardhead"><div><h3>Football predictions</h3><p class="note">Dixon-Coles xG model; probabilities are research outputs, not automatic bets. SportyBet is preferred when imported, with Stake as fallback.</p></div><span class="dataset-meta">${predictions.length.toLocaleString('en-GB')} fixtures</span></div><div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Fixture</th><th>Most likely result</th><th>Goals 2.5</th><th>BTTS yes</th><th>Expected goals</th><th>Model candidates</th><th>Odds source</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">A model candidate is a gap between the model and the imported line. It is not a bet. The Edge screener shows the bet decision.</p></section>${renderFootballBacktest()}`;
 }
 
 // Never rejects, so one failed part cannot hide the others.
@@ -97,7 +80,6 @@ async function loadFootballPredictions({force = false} = {}){
   const token = state.footballPredictionsRequestToken;
   state.footballPredictionsAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
   state.footballPredictions = {data: null, loading: true, error: null};
-  state.footballPlayerProps = {data: null, loading: true, error: null};
   state.footballEvaluation = {data: null, loading: true, error: null};
   renderFootballPredictions();
   try {
@@ -106,7 +88,6 @@ async function loadFootballPredictions({force = false} = {}){
     const params = new URLSearchParams({competition: dataset.competition, season: dataset.season, limit: '200'});
     const evaluationParams = new URLSearchParams({competition: dataset.competition, season: dataset.season, status: 'settled'});
     const marketParams = new URLSearchParams({competition: dataset.competition, season: dataset.season});
-    const propParams = new URLSearchParams({competition: dataset.competition, season: dataset.season, limit: '60'});
     state.footballEvaluationAbortController = typeof AbortController === 'undefined' ? null : new AbortController();
     const evaluationOptions = {signal: state.footballEvaluationAbortController?.signal};
     const {body, error} = await footballJson(`/api/football/predictions?${params.toString()}`, {signal: state.footballPredictionsAbortController?.signal});
@@ -127,15 +108,9 @@ async function loadFootballPredictions({force = false} = {}){
       };
       renderFootballPredictions();
     });
-    void footballJson(`/api/football/player-props?${propParams.toString()}`, evaluationOptions).then(props => {
-      if (token !== state.footballPredictionsRequestToken) return;
-      state.footballPlayerProps = {data: props.body, loading: false, error: props.error};
-      renderFootballPredictions();
-    });
   } catch (error) {
     if (token !== state.footballPredictionsRequestToken) return;
     state.footballPredictions = {data: null, loading: false, error: error.message};
-    state.footballPlayerProps = {data: null, loading: false, error: error.message};
     state.footballEvaluation = {data: null, loading: false, error: error.message};
     renderFootballPredictions();
   }

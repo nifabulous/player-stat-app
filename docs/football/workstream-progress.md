@@ -601,6 +601,20 @@ registered rule, 2026-12-19, exploratory because every match was before the star
 - Every SportyBet price against Betfair's close: -4.4% over 374 prices, roughly SportyBet's margin.
 - 110 of 145 matches in covered leagues paired. Almost all unpaired matches were played on 2026-12-18 or 19, after the files were last updated.
 
+## Player prop picks removed (2026-12-24)
+
+A read-only check of SportyBet player props, 2026-12-05 to 2026-12-23 (244 finished matches):
+
+- **SportyBet prices:** almost every player prop offers only the "yes" side. Betting every settled price once returns
+  -68% (134,294 prices).
+- **The app's own picks:** replayed five minutes before kickoff, 649 picks won 16% where the model said 46%, and
+  returned -57% (match-clustered standard error 5.5%). Players with 60 or more minutes won 19%, so wrong expected
+  minutes do not explain the gap.
+
+The app no longer shows player prop picks: the Predictions card, the ticket builder legs and the Edge screener rows are
+gone, and `listFootballPlayerProps` returns projections only. Restore picks only after a model change passes the same
+replay. The replay has no confirmed lineups, and SportyBet's settlement rules are not verified.
+
 ## Changed files
 
 - `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,

@@ -78,19 +78,19 @@ test('sizes quarter-Kelly stakes conservatively with a 5% bankroll cap', () => {
   assert.equal(quarterKellyFraction(0.40, 1.95).fraction, 0);
 });
 
-test('merges NBA props, football match edges, and football player props with CLV tracking', () => {
+test('merges NBA props and football match edges with CLV tracking, and lists no football player props', () => {
   const db = openDb(':memory:');
   unifiedEdgesFixture(db);
   const report = listUnifiedEdges(db, {sport: 'all', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z'});
   assert.equal(report.counts.basketball, 1);
   assert.equal(report.counts.footballMatch, 1);
-  assert.equal(report.counts.footballProps, 1);
-  assert.equal(report.counts.total, 3);
+  assert.equal(report.edges.some(e => e.category === 'football_player_prop'), false, 'prop projections failed their replay');
+  assert.equal(report.counts.total, 2);
   const nba = report.edges.find(e => e.category === 'nba_player_prop');
   assert.equal(nba.openingOdds, 2.05);
   assert.equal(nba.clvPriceDelta, 0.1);
   assert.equal(nba.quarterKelly.fraction, 0, 'an unproven market gets no stake');
-  assert.deepEqual(report.edges.map(e => [e.decision, e.decisionReason]), Array(3).fill(['no-bet', 'market-not-proven']));
+  assert.deepEqual(report.edges.map(e => [e.decision, e.decisionReason]), Array(2).fill(['no-bet', 'market-not-proven']));
   assert.equal(report.counts.approved, 0);
   assert.deepEqual(report.provenMarkets, []);
 
@@ -254,7 +254,7 @@ test('routes GET /api/edges and POST /api/slip-xray and respects configurable ex
   });
   assert.equal(handled, true);
   assert.equal(edgeReply.status, 200);
-  assert.equal(edgeReply.payload.counts.total, 3);
+  assert.equal(edgeReply.payload.counts.total, 2);
 
   let xrayReply = null;
   await handleEdgesRequest({
@@ -505,7 +505,6 @@ test('winningPath filter restricts NBA edges to 70-90%, non-bleeders, and blende
   const filtered = listUnifiedEdges(db, {sport: 'all', season: '2026/27', minEdge: 0.02, cutoffAt: '2026-12-08T13:00:00.000Z', winningPath: true});
   assert.equal(filtered.counts.basketball, 2);
   assert.equal(filtered.counts.footballMatch, 0);
-  assert.equal(filtered.counts.footballProps, 0);
   assert.deepEqual(filtered.edges.map(e => e.market), ['personalFouls', 'turnovers']);
   assert.equal(filtered.edges[0].softMarket, true);
   assert.equal(filtered.edges[0].winningPath, true);
@@ -549,6 +548,8 @@ test('the edge list looks up upcoming games instead of reading every prediction 
     },
   });
   listUnifiedEdges(recorder, {sport: 'all', season: '2026/27', cutoffAt: '2026-12-08T13:00:00.000Z'});
+  // The edge list no longer reads player props; the research endpoint still does, so its lookup is checked directly.
+  require('../server/football-player-props').listFootballPlayerProps(recorder, {cutoffAt: '2026-12-08T13:00:00.000Z'});
   const planFor = pattern => [...plans].find(([sql]) => pattern.test(sql))?.[1] || '';
   assert.match(planFor(/player_predictions pp/), /SEARCH pp USING INDEX player_predictions_game_idx \(game_id=\?\)/);
   assert.match(planFor(/entity_type = 'player' AND q\.match_id = m\.id/), /SEARCH q (?:EXISTS )?USING COVERING INDEX \S+ \(entity_type=\? AND match_id=\?/);
