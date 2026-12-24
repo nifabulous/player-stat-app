@@ -11,6 +11,7 @@
   const KEY = 'psl-saved-views';
   const MAX_VIEWS = 40;
   const MAX_NAME = 60;
+  const MAX_QUERY = 2000;
 
   /* ---- Pure helpers ---- */
 
@@ -29,17 +30,17 @@
     const seen = new Set();
     return (Array.isArray(raw) ? raw : []).flatMap(entry => {
       const name = cleanName(entry?.name);
-      const query = typeof entry?.query === 'string' && entry.query.length <= 2000 ? cleanQuery(entry.query) : '';
+      const query = typeof entry?.query === 'string' && entry.query.length <= MAX_QUERY ? cleanQuery(entry.query) : '';
       if (!name || !query || seen.has(query)) return [];
       seen.add(query);
       return [{name, query}];
     }).slice(0, MAX_VIEWS);
   }
 
-  // Saving a view that is already saved renames it.
+  // Saving a view that is already saved renames it. A view that cannot be kept leaves the list as it was.
   function saveView(views, name, query) {
     const entry = {name: cleanName(name), query: cleanQuery(query)};
-    if (!entry.name || !entry.query) return views;
+    if (!entry.name || !entry.query || entry.query.length > MAX_QUERY) return views;
     return views.some(view => view.query === entry.query) ? views.map(view => (view.query === entry.query ? entry : view)) : [...views, entry];
   }
 
@@ -107,7 +108,8 @@
     const name = cleanName(byId('viewName').value);
     if (!name) return;
     const renamed = views.some(view => view.query === currentQuery());
-    store(saveView(views, name, currentQuery()), `${renamed ? 'Renamed to' : 'Saved as'} ${name}.`);
+    const next = saveView(views, name, currentQuery());
+    store(next, next === views ? 'This page has too many filters to save.' : `${renamed ? 'Renamed to' : 'Saved as'} ${name}.`);
     byId('viewName').focus();
   });
   doc.addEventListener('click', event => {

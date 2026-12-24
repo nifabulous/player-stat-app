@@ -19,6 +19,7 @@ test('saving the same view again renames it, and names are tidied', () => {
   views = saveView(views, 'Threes', 'rmarket=threes&view=performance&drawer=x');
   assert.deepEqual(views.map(view => view.name), ['Threes', 'Second']);
   assert.equal(saveView(views, '   ', 'view=teams'), views, 'a view needs a name');
+  assert.equal(saveView(views, 'Long', `view=teams&q=${'x'.repeat(2001)}`), views, 'a query that could not be read back is refused');
 });
 
 test('a stored list is repaired', () => {
