@@ -8,7 +8,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root) root.PSLA11y = api;
 })(typeof window === 'object' ? window : null, function factory(root) {
-  const SCROLLERS = '.tableWrap,.drawer-table,.spec-table-wrap,.highlights';
+  const SCROLLERS = '.tableWrap,.prediction-table-surface,.drawer-table,.spec-table-wrap,.highlights';
   const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 
   function scopeHeaders(cells) {

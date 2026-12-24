@@ -62,3 +62,14 @@ test('a dropdown button is named by its label and its value', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'controls.js'), 'utf8');
   assert.match(source, /aria-label', option \? `\$\{label\}: \$\{option\.label\}` : label/);
 });
+
+// A new scrolling box must either be covered by the helper or be listed here as holding controls a keyboard reaches.
+test('every box that scrolls can be scrolled from the keyboard', () => {
+  const withControls = ['.prediction-sections', '.date-days', '.select-options', '.drawer-body', '.sidebar-nav', '.views-list', '.section-nav', '.more-sheet', '.spec-tabs', '.today-controls .seg'];
+  const styles = path.join(__dirname, '..', 'public', 'styles');
+  const css = fs.readdirSync(styles).map(name => fs.readFileSync(path.join(styles, name), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const scrolling = [...css.matchAll(/([^{}]+)\{[^{}]*overflow(?:-x|-y)?:\s*(?:auto|scroll)[^{}]*\}/g)].flatMap(match => match[1].split(',').map(selector => selector.trim()));
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'a11y.js'), 'utf8');
+  const covered = source.match(/const SCROLLERS = '([^']+)'/)[1].split(',');
+  assert.deepEqual([...new Set(scrolling)].filter(selector => !withControls.includes(selector) && !covered.includes(selector)), []);
+});
