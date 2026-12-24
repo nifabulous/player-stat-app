@@ -83,7 +83,7 @@ test('a dropdown button is named by its label and its value', () => {
 
 // A new scrolling box must either be covered by the helper or be listed here as holding controls a keyboard reaches.
 test('every box that scrolls can be scrolled from the keyboard', () => {
-  const withControls = ['.prediction-sections', '.date-days', '.select-options', '.drawer-body', '.sidebar-nav', '.views-list', '.section-nav', '.more-sheet', '.spec-tabs', '.today-controls .seg'];
+  const withControls = ['.prediction-sections', '.date-days', '.select-options', '.drawer-body', '.sidebar-nav', '.views-list', '.section-nav', '.more-sheet', '.spec-tabs', '.today-controls .seg', '.tableWrap[data-cards]>table.prediction-table>thead>tr'];
   const styles = path.join(__dirname, '..', 'public', 'styles');
   const css = fs.readdirSync(styles).map(name => fs.readFileSync(path.join(styles, name), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const scrolling = [...css.matchAll(/([^{}]+)\{[^{}]*overflow(?:-x|-y)?:\s*(?:auto|scroll)[^{}]*\}/g)].flatMap(match => match[1].split(',').map(selector => selector.trim()));
