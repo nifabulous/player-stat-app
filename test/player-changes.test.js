@@ -86,6 +86,14 @@ test('many one-game runs and later runs do not crowd out the slate runs', () => 
   assert.deepEqual(only(read(db)).changes.map(change => change.expected.to), [2.4]);
 });
 
+test('a version that returns after another one is compared with its own last run', () => {
+  const db = fixture();
+  addRun(db, 'a1', '2026-12-24T07:00:00.000Z', [threePm('a')], {version: '6'});
+  addRun(db, 'b1', '2026-12-24T08:00:00.000Z', [threePm('a', {expectedTpm: 5})], {version: '7'});
+  addRun(db, 'a2', '2026-12-24T09:00:00.000Z', [threePm('a', {expectedTpm: 2.4})], {version: '6'});
+  assert.deepEqual(only(read(db)).changes.map(change => [change.at, change.expected.from, change.expected.to]), [['2026-12-24T09:00:00.000Z', 2, 2.4]]);
+});
+
 test('overlapping runs are compared in the order they finished', () => {
   const db = fixture();
   addRun(db, 'quick', '2026-12-24T07:05:00.000Z', [threePm('a')], {started: '2026-12-24T07:04:00.000Z'});

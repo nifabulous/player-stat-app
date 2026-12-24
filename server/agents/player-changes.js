@@ -98,9 +98,11 @@ function gameHistory(agent, runs) {
 
 function projectionChanges(agent, runs, playerId) {
   const changes = [];
-  for (let i = 1; i < runs.length; i++) {
-    const [before, after] = [runs[i - 1], runs[i]];
-    if (before.agentVersion !== after.agentVersion) continue;
+  const previous = new Map(); // The last run of each version, so a version that comes back is compared with itself.
+  for (const after of runs) {
+    const before = previous.get(after.agentVersion);
+    previous.set(after.agentVersion, after);
+    if (!before) continue;
     const diff = diffProjections(before.rows, after.rows, agent);
     const common = row => ({id: `${agent}:${after.id}:${row.gameId}:${playerId}`, at: after.completedAt, agent, gameId: row.gameId, matchup: row.matchup, scheduledAt: row.scheduledAt});
     for (const row of diff.changed) {
