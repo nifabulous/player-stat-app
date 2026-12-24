@@ -18,11 +18,18 @@
       case 'playerName': return prediction.playerName || '';
       case 'matchup': return `${prediction.team?.name || ''} v ${prediction.opponent?.name || ''}`;
       case 'minutes': return numericValue(prediction.minutes?.estimate);
-      case 'points': return numericValue(prediction.production?.points?.estimate);
-      case 'rebounds': return numericValue(prediction.production?.rebounds?.estimate);
-      case 'assists': return numericValue(prediction.production?.assists?.estimate);
-      case 'threes': return numericValue(prediction.production?.threes?.estimate);
-      case 'pra': return numericValue(prediction.production?.pra?.estimate);
+      case 'points':
+      case 'rebounds':
+      case 'assists':
+      case 'threes':
+      case 'turnovers':
+      case 'blocks':
+      case 'pointsRebounds':
+      case 'pra':
+      case 'assistsRebounds':
+      case 'stealsBlocks':
+      case 'firstQuarterPoints':
+      case 'personalFouls': return numericValue(prediction.production?.[key]?.estimate);
       case 'confidence': return numericValue(prediction.probabilities?.confidence);
       case 'actual': return numericValue(prediction.actual?.points);
       default: return null;

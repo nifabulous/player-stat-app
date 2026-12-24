@@ -11,7 +11,7 @@
   const SCROLLERS = '.tableWrap,.prediction-table-surface,.drawer-table,.spec-table-wrap,.highlights';
   const HEADINGS = 'h1,h2,h3,h4,h5,h6';
   // Sort and filter buttons that are redrawn by their own click. Views that redraw more handle focus themselves.
-  const REDRAWN = ['data-k', 'data-tk', 'data-grp', 'data-tgrp', 'data-pos', 'data-lstat', 'data-lbasis'];
+  const REDRAWN = ['data-k', 'data-tk', 'data-grp', 'data-tgrp', 'data-pos', 'data-lstat', 'data-lbasis', 'data-pred-sort'];
 
   function focusKey(element, escape) {
     const name = REDRAWN.find(attribute => element.hasAttribute(attribute));
@@ -80,15 +80,16 @@
     timer = null;
     returnFocus();
     scopeHeaders(doc.querySelectorAll('th:not([scope])'));
-    root.PSLPhoneTables?.apply(); // Before the scroll check, which a card layout changes.
     for (const area of doc.querySelectorAll('main,.drawer')) levelHeadings([...area.querySelectorAll(HEADINGS)].filter(shown));
     scrollRegions([...doc.querySelectorAll(SCROLLERS)].filter(shown));
   }
   // A timer, not an animation frame: a hidden tab does not paint but still renders.
   function schedule() { if (timer === null) timer = root.setTimeout(apply, 120); }
 
-  new root.MutationObserver(schedule).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
+  // Cards are laid out at once, before the next paint, so a redrawn table never flashes at its desktop width.
+  new root.MutationObserver(records => { root.PSLPhoneTables?.apply(records); schedule(); }).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
   root.addEventListener('resize', schedule);
+  root.PSLPhoneTables?.apply(); // Tables already on the page. Later ones arrive through the change records.
   schedule();
   return {...pure, apply};
 });

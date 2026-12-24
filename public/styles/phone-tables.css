@@ -20,4 +20,26 @@
   .tableWrap[data-cards="sortable"]>table>thead>tr>*{position:static;display:block;padding:0;border:0;background:none}
   .tableWrap[data-cards="sortable"]>table>thead>tr>[data-plain]{display:none}
   .tableWrap[data-cards="sortable"]>table>thead .sortbtn{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface)}
+
+  /* Forecasts: one card a player. The main figures show, and the rest wait behind "All markets". */
+  .tableWrap[data-cards]>table.prediction-table>thead>tr{flex-wrap:nowrap;overflow-x:auto;padding:2px}
+  .tableWrap[data-cards]>table.prediction-table>thead>tr>*{flex:0 0 auto}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col]{grid-column:auto;border:0;font-weight:400}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col="playerName"]{order:-3;grid-column:1/-1;font-weight:700;padding-bottom:2px}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col="matchup"]{order:-2;grid-column:1/-1;padding:0}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col="scheduledAt"]{order:-1;grid-column:1/-1;padding:0 0 8px;border-bottom:1px solid var(--line);color:var(--text-2);font-size:13px}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col][data-label]:is([data-col="playerName"],[data-col="matchup"],[data-col="scheduledAt"])::before{content:none}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col="confidence"]{order:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;grid-column:1/-1;border-top:1px solid var(--line)}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-col="confidence"]::before{margin:0}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr:not([data-markets])>[data-more]:not([data-sorted]){display:none}
+  .tableWrap[data-cards]>table.prediction-table>tbody>tr>[data-sorted]:not([data-col="playerName"],[data-col="matchup"],[data-col="scheduledAt"]){background:var(--surface-2);border-radius:var(--radius-control);padding-left:8px;padding-right:8px}
+  .tableWrap[data-cards]>table.prediction-table .forecast-cell{justify-items:start;min-width:0}
+  .tableWrap[data-cards]>table.prediction-table .forecast-band,.tableWrap[data-cards]>table.prediction-table .actual-under{white-space:normal}
+  .tableWrap[data-cards]>table.prediction-table .prediction-why{flex:1 0 100%}
+  .tableWrap[data-cards]>table.prediction-table .why-btn{min-height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:var(--radius-control);background:var(--surface)}
+  .tableWrap[data-cards]>table.prediction-table .forecast-more{display:flex;flex:1 0 100%;align-items:center;justify-content:center}
+  .prediction-table-tools [data-prediction-density]{display:none}
 }
+
+.forecast-more{display:none}

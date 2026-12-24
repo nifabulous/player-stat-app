@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {labelCards, MAX_COLUMNS} = require('../public/phone-tables');
+const vm = require('node:vm');
+const {labelCards, toggleMarkets, MAX_COLUMNS} = require('../public/phone-tables');
 
 // The smallest table the helper reads: attributes, rows of cells, and class matching.
 function node(extra = {}) {
@@ -72,6 +73,67 @@ test('a wrapper stops being cards when its table no longer fits one', () => {
   wide.closest = () => found.wrap;
   assert.equal(labelCards(wide), false);
   assert.equal(found.wrap.hasAttribute('data-cards'), false);
+});
+
+// A forecast header: a sort button that carries its column's key, and the sort state on the cell.
+const sortTh = (key, label, sort = 'none') => {
+  const button = node({getAttribute: name => (name === 'data-pred-sort' ? key : null)});
+  const th = cell(`${label} ↕`, {tagName: 'TH', querySelector: selector => (selector === 'button' || selector === '[data-pred-sort]' ? button : null)});
+  th.setAttribute('aria-sort', sort);
+  return th;
+};
+
+test('the forecast table gets cards despite its width, with the lesser markets set aside and the sorted one marked', () => {
+  const keys = ['playerName', 'points', 'turnovers', 'blocks', 'personalFouls'];
+  const headers = [...keys.map(key => sortTh(key, key, key === 'blocks' ? 'descending' : 'none')), ...Array.from({length: MAX_COLUMNS}, (_, i) => sortTh(`x${i}`, `x${i}`))];
+  const rows = [headers.map((_, i) => cell(String(i)))];
+  const found = table({headers, rows, classes: ['prediction-table']});
+  assert.equal(labelCards(found), false, 'without its own layout the table is too wide for cards');
+  found.setAttribute('data-cards-layout', 'forecast');
+  assert.equal(labelCards(found), true);
+  assert.deepEqual(rows[0].slice(0, 5).map(item => item.getAttribute('data-col')), keys);
+  assert.deepEqual(rows[0].slice(0, 5).map(item => item.hasAttribute('data-more')), [false, false, true, true, true]);
+  assert.deepEqual(rows[0].slice(0, 5).map(item => item.hasAttribute('data-sorted')), [false, false, false, true, false]);
+  assert.equal(rows[0][1].getAttribute('data-label'), 'points');
+});
+
+test('"All markets" opens one card and closes it again', () => {
+  const row = node();
+  const button = node({textContent: 'All markets', closest: () => row});
+  toggleMarkets(button);
+  assert.deepEqual([row.hasAttribute('data-markets'), button.getAttribute('aria-expanded'), button.textContent], [true, 'true', 'Fewer markets']);
+  toggleMarkets(button);
+  assert.deepEqual([row.hasAttribute('data-markets'), button.getAttribute('aria-expanded'), button.textContent], [false, 'false', 'All markets']);
+});
+
+test('the forecasts table asks for its own layout and offers the other markets', () => {
+  const panels = fs.readFileSync(path.join(__dirname, '..', 'public', 'app', 'prediction-panels.js'), 'utf8');
+  assert.match(panels, /class="grid-table prediction-table" data-cards-layout="forecast"/);
+  assert.match(panels, /data-forecast-more aria-expanded="false">All markets</);
+});
+
+test('a page change lays out only the tables it touched, and the full pass covers what is already there', () => {
+  let searches = 0;
+  const tables = [];
+  const window = {document: {addEventListener: () => {}, querySelectorAll: () => { searches++; return tables; }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'phone-tables.js'), 'utf8'), {window, WeakSet, Set});
+  const rows = [[cell('a')]];
+  const found = table({headers: ['A'], rows});
+  const records = nodes => [{addedNodes: nodes}];
+  const holder = {nodeType: 1, matches: () => false, querySelectorAll: () => [found], closest: () => null};
+  window.PSLPhoneTables.apply(records([{nodeType: 3}, holder]));
+  assert.equal(rows[0][0].getAttribute('data-label'), 'A');
+  // A row added in place: its own node holds no table, and points back to the one it joined.
+  const added = cell('b');
+  const newRow = node({cells: [added], nodeType: 1, matches: () => false, querySelectorAll: () => [], closest: () => found});
+  found.body.rows.push(newRow);
+  window.PSLPhoneTables.apply(records([newRow]));
+  assert.equal(added.getAttribute('data-label'), 'A');
+  assert.equal(searches, 0, 'a page change never searches the whole document');
+  const late = table({headers: ['B'], rows: [[cell('c')]]});
+  tables.push(late);
+  window.PSLPhoneTables.apply();
+  assert.equal(late.body.rows[0].cells[0].getAttribute('data-label'), 'B');
 });
 
 test('the helper and its styles are served, loaded and run with the other page semantics', () => {
