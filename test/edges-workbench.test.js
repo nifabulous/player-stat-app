@@ -531,3 +531,25 @@ test('the edge workbench panel tolerates a slip price that was never typed', () 
   assert.doesNotMatch(source, /wb\.quote\.trim\(\)\s*\?/);
   assert.match(source, /String\(wb\.quote \?\? ''\)\.trim\(\)/);
 });
+
+test('the edge list looks up upcoming games instead of reading every prediction and player quote', t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  const plans = new Map();
+  const recorder = new Proxy(db, {
+    get(target, name) {
+      const value = target[name];
+      if (typeof value !== 'function') return value;
+      if (name !== 'prepare') return value.bind(target);
+      return sql => {
+        // node:sqlite binds missing parameters as NULL, and a query plan does not depend on their values.
+        if (/^\s*(?:WITH|SELECT)/.test(sql)) plans.set(sql, target.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(row => row.detail).join('\n'));
+        return target.prepare(sql);
+      };
+    },
+  });
+  listUnifiedEdges(recorder, {sport: 'all', season: '2026/27', cutoffAt: '2026-12-08T13:00:00.000Z'});
+  const planFor = pattern => [...plans].find(([sql]) => pattern.test(sql))?.[1] || '';
+  assert.match(planFor(/player_predictions pp/), /SEARCH pp USING INDEX player_predictions_game_idx \(game_id=\?\)/);
+  assert.match(planFor(/entity_type = 'player' AND q\.match_id = m\.id/), /SEARCH q (?:EXISTS )?USING COVERING INDEX \S+ \(entity_type=\? AND match_id=\?/);
+});
