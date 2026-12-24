@@ -7,8 +7,9 @@ function predictionLedgerRow(selection){
   const player = selection.player && selection.playerId
     ? `<button type="button" class="pname" data-open="${esc(selection.playerId)}">${esc(selection.player)}</button>`
     : esc(selection.player || 'n/a');
-  const pick = `${selection.side === 'over' ? 'Over' : 'Under'} ${predictionNumber(selection.line)} ${PSLPerfCharts.marketName(selection.market).toLowerCase()}`;
-  return `<tr><td class="l">${player}<small>${esc(selection.game || 'n/a')}, <span class="ledger-when">${healthDate(selection.scheduledAt)}</span></small></td><td class="l">${esc(pick)}</td>`
+  const market = esc(PSLPerfCharts.marketName(selection.market).toLowerCase());
+  const pick = `${selection.side === 'over' ? 'Over' : 'Under'} ${predictionNumber(selection.line)} ${market}`;
+  return `<tr><td class="l">${player}<small>${esc(selection.game || 'n/a')}, <span class="ledger-when">${healthDate(selection.scheduledAt)}</span></small></td><td class="l">${pick}</td>`
     + `<td data-label="Odds">${predictionNumber(selection.odds)}</td><td data-label="Status">${esc(LEDGER_STATUS[status] || status)}</td>`
     + `<td data-label="Profit">${result?.profit == null ? 'n/a' : predictionNumber(result.profit)}</td></tr>`;
 }

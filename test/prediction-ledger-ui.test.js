@@ -13,7 +13,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../public/app', file)
 
 function render(data) {
   const context = vm.createContext({
-    state: {predictionLedger: {data}}, esc: value => String(value), fmtInt: value => Number(value).toLocaleString('en-GB'),
+    state: {predictionLedger: {data}}, esc: C.escape, fmtInt: value => Number(value).toLocaleString('en-GB'),
     predictionNumber: value => String(value), healthDate: value => `readable ${value}`, PSLPerfCharts: C,
     predictionPercent: value => (value == null ? 'n/a' : `${Math.round(value * 100)}%`),
   });
@@ -59,6 +59,13 @@ test('a ledger row without a known player or game says n/a and offers no profile
   const html = ledger({...PICK, playerId: null, player: null, game: null});
   assert.equal(cells(html)[0].text, 'n/a n/a, readable 2026-12-25T19:30:00.000Z');
   assert.doesNotMatch(html, /data-open/);
+});
+
+test('stored text in a ledger row is escaped', () => {
+  const hostile = '<img src=x>';
+  const html = ledger({...PICK, playerId: hostile, player: hostile, game: hostile, market: hostile, latestResult: {status: hostile, profit: 1}});
+  assert.doesNotMatch(html, /<img/i);
+  assert.equal(html.match(/&lt;img src=x&gt;/g).length, 5);
 });
 
 test('every ledger status is capitalized the same way', () => {
