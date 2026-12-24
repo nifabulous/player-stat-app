@@ -157,6 +157,23 @@ test('changes older than the window are left out and a snapshot after the cutoff
   assert.deepEqual(only(read(db, ['a'], {days: 30})).changes.map(change => change.to), ['questionable', 'out']);
 });
 
+test('nothing after the cutoff shows, before or after the stored spans were built', () => {
+  const db = fixture();
+  db.exec(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('later', 'basketball', 'NBA', '${SEASON}', '2026-12-24T14:00:00Z', 'final', 'mil', 'gsw', 'espn', '2026-12-24');
+    INSERT INTO player_game_lines (game_id, player_id, team_id, provider, minutes, points, counts_json, updated_at) VALUES ('later', 'a', 'mil', 'espn', 30, 20, '{}', '2026-12-24')`);
+  addInjury(db, 'b', '2026-12-20T07:00:00.000Z', 'out');
+  addInjury(db, 'a', '2026-12-23T07:00:00.000Z', 'out', {comment: 'Early comment.'});
+  addInjury(db, 'b', '2026-12-24T09:00:00.000Z', 'out');
+  addInjury(db, 'a', '2026-12-24T13:00:00.000Z', 'out', {comment: 'Later comment.'});
+  const atCutoff = () => { const player = only(read(db)); return [player.availability, player.changes.map(change => change.comment), player.team]; };
+  const expected = [null, ['Early comment.'], 'Golden State Warriors'];
+  assert.deepEqual(atCutoff(), expected);
+  const later = only(read(db, ['a'], {now: '2026-12-24T15:00:00.000Z'}));
+  assert.deepEqual([later.availability.comment, later.team], ['Later comment.', 'Milwaukee Bucks']);
+  assert.deepEqual(atCutoff(), expected);
+});
+
 test('the next game skips stale and postponed fixtures, and an id with no player is listed', () => {
   const db = fixture();
   const result = read(db, ['a', 'b', 'ghost']);
