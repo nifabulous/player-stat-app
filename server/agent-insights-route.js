@@ -16,6 +16,8 @@ const {handleBasketballStatRequest} = require('./agents/basketball-stat-route');
 const {handleBasketballGameRequest} = require('./agents/basketball-game-route');
 const {handleAlternateLinesRequest} = require('./alternate-lines-route');
 const {getSpecialistChanges, AGENTS: SPECIALIST_AGENTS} = require('./agents/specialist-changes');
+const {DEFAULT_DAYS, MAX_DAYS, getPlayerChanges, readPlayerIds} = require('./agents/player-changes');
+const {memoByDbVersion} = require('./read-cache');
 
 async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   if (url.pathname === '/api/agents/three-pm/eval') {
@@ -38,6 +40,19 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
     const baseRunId = url.searchParams.get('baseRunId');
     if (baseRunId !== null && (baseRunId.length > 200 || !/^[A-Za-z0-9._-]+$/.test(baseRunId))) return send(400, {error: 'baseRunId is invalid'});
     return send(200, getSpecialistChanges(db, {agent, sport: reqSport, season: seasonText || '2026/27', baseRunId}));
+  }
+  if (url.pathname === '/api/agents/player-changes') {
+    if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/player-changes'});
+    if ((url.searchParams.get('sport') || 'basketball') !== 'basketball') return send(400, {error: 'player changes currently support basketball only'});
+    const season = url.searchParams.get('season') ?? '2026/27';
+    if (!/^\d{4}\/\d{2}$/.test(season)) return send(400, {error: 'season must be YYYY/YY'});
+    const daysText = url.searchParams.get('days') ?? String(DEFAULT_DAYS);
+    const days = /^\d{1,2}$/.test(daysText) ? Number(daysText) : 0;
+    if (days < 1 || days > MAX_DAYS) return send(400, {error: `days must be between 1 and ${MAX_DAYS}`});
+    const {ids, error} = readPlayerIds(url.searchParams.get('players'));
+    if (error) return send(400, {error});
+    // The next game and the change window depend on the clock, so a stored answer lasts one minute at most.
+    return send(200, memoByDbVersion(db, `player-changes|${JSON.stringify([season, days, ids])}`, () => getPlayerChanges(db, {playerIds: ids, season, days}), {maxAgeMs: 60_000}));
   }
   if (url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/')) {
     return handlePfRequest({db, url, req, readJsonBody, send});

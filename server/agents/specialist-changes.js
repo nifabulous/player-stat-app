@@ -113,21 +113,33 @@ function loadProjections(db, runId) {
   }
 }
 
+// Newest first, by start time to match the specialist reports, or by finish time for a history of what was known when.
+// A run counts only once it has completed. slateOnly leaves out runs limited to one game, and completedBy leaves out
+// runs that finished after that time. Both apply before the limit.
+function completedRuns(db, {agentName, sport = 'basketball', season, limit = RUN_WINDOW, slateOnly = false, completedBy = null, byFinish = false}) {
+  const args = [agentName, sport, season];
+  if (completedBy) args.push(completedBy);
+  return db.prepare(`
+    SELECT id, agent_version AS agentVersion, completed_at AS completedAt
+    FROM agent_runs
+    WHERE agent_name = ? AND sport = ? AND season = ? AND status = 'completed' AND completed_at IS NOT NULL
+      ${slateOnly ? "AND CASE WHEN json_valid(scope_json) THEN json_extract(scope_json, '$.gameId') END IS NULL" : ''}
+      ${completedBy ? 'AND julianday(completed_at) <= julianday(?)' : ''}
+    ORDER BY ${byFinish ? 'julianday(completed_at)' : 'started_at'} DESC, id DESC
+    LIMIT ?
+  `).all(...args, limit);
+}
+
 function getSpecialistChanges(db, {agent, sport = 'basketball', season = '2026/27', baseRunId = null} = {}) {
   const config = AGENTS[agent];
   if (!config) throw new Error(`unknown specialist: ${agent}`);
   const base = {agent, sport, season, thresholds: THRESHOLDS};
-  const runs = db.prepare(`
-    SELECT id, agent_version AS agentVersion, completed_at AS completedAt
-    FROM agent_runs
-    WHERE agent_name = ? AND sport = ? AND season = ? AND status = 'completed' AND completed_at IS NOT NULL
-    ORDER BY started_at DESC, id DESC
-    LIMIT ${RUN_WINDOW}
-  `).all(config.agentName, sport, season);
+  const runs = completedRuns(db, {agentName: config.agentName, sport, season});
   if (!runs.length) return {...base, status: 'no-runs', latest: null, baseline: null};
 
   const latest = runs[0];
   const sameVersion = runs.slice(1).filter(run => run.agentVersion === latest.agentVersion);
+  base.runs = sameVersion.map(describe);
   if (baseRunId && baseRunId === latest.id) {
     return {...base, status: 'up-to-date', latest: describe(latest), baseline: {...describe(latest), source: 'requested'}, requestedBaselineUsed: true, counts: {changed: 0, added: 0, removed: 0, availability: 0}, changes: [], truncated: false};
   }
@@ -152,4 +164,4 @@ function getSpecialistChanges(db, {agent, sport = 'basketball', season = '2026/2
   };
 }
 
-module.exports = {THRESHOLDS, AGENTS, diffProjections, getSpecialistChanges};
+module.exports = {THRESHOLDS, AGENTS, completedRuns, diffProjections, getSpecialistChanges, snapshot};
