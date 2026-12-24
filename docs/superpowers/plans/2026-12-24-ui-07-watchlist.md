@@ -49,7 +49,7 @@ A change is unread when it is later than both the last visit to the Watchlist pa
 **Response**
 
 ```
-{season, asOf, days, injuriesCheckedAt,
+{season, generatedAt, days, injuriesCheckedAt,
  specialists: {'three-pm': {completedAt, agentVersion} | null, pf: ...},
  players: [{playerId, name, team,
    availability: {status, comment, source, observedAt} | null,
@@ -60,6 +60,8 @@ A change is unread when it is later than both the last visit to the Watchlist pa
 ```
 
 Parsed runs are cached by run ID because a completed run never changes.
+
+The endpoint describes the present. It is not an "as of" query and does not feed an evaluation.
 
 ## Part 2: watchlist (second pull request)
 

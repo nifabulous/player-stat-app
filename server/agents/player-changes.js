@@ -2,7 +2,10 @@
 
 /* Read-only state, history and dated changes for chosen NBA players. Every change comes from two stored records:
    two completed runs of the same specialist version, or two injury snapshots. Nothing is inferred and nothing is
-   written. Plan: docs/superpowers/plans/2026-12-24-ui-07-watchlist.md */
+   written.
+   This describes the present. It is not an "as of" query and must not feed an evaluation: games and player lines are
+   overwritten in place, so a team or a next game cannot be rebuilt for an earlier time. `now` is the clock, passed in
+   so that tests can set it. Plan: docs/superpowers/plans/2026-12-24-ui-07-watchlist.md */
 const {AGENTS, completedRuns, diffProjections, snapshot} = require('./specialist-changes');
 
 const MAX_PLAYERS = 60;
@@ -53,9 +56,9 @@ function runPlayers(db, runId) {
   return players;
 }
 
-// Runs over the whole slate, oldest first. A run limited to one game says nothing about the other games.
+// Runs over the whole slate, in the order they finished. A run limited to one game says nothing about the other games.
 function slateRuns(db, agentName, season, nowMs) {
-  return completedRuns(db, {agentName, season, limit: RUNS_READ, slateOnly: true, completedBy: new Date(nowMs).toISOString()})
+  return completedRuns(db, {agentName, season, limit: RUNS_READ, slateOnly: true, byFinish: true, completedBy: new Date(nowMs).toISOString()})
     .reverse().map(run => ({...run, players: runPlayers(db, run.id)}));
 }
 
@@ -209,7 +212,7 @@ function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().t
   }
   const checkedAt = injuries.snapshots.at(-1);
   return {
-    season, asOf: new Date(nowMs).toISOString(), days, injuriesCheckedAt: checkedAt ? new Date(checkedAt).toISOString() : null,
+    season, generatedAt: new Date(nowMs).toISOString(), days, injuriesCheckedAt: checkedAt ? new Date(checkedAt).toISOString() : null,
     specialists: Object.fromEntries(agents.map(agent => {
       const latest = runs[agent].at(-1);
       return [agent, latest ? {completedAt: latest.completedAt, agentVersion: latest.agentVersion} : null];
