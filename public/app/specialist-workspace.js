@@ -3,7 +3,7 @@
    The two specialists keep their own loaders and run buttons; renderThreePmSection() and renderPfSection()
    delegate here. Plan: docs/superpowers/plans/2026-12-20-ui-04-specialists.md */
 
-const SPEC = {ui: {}, changes: {}, base: {}, shown: {}, bound: false};
+const SPEC = {ui: {}, changes: {}, base: {}, picked: {}, shown: {}, adopted: null, bound: false};
 const SPEC_SECTIONS = {
   'three-pm': [['overview', 'Overview'], ['projections', 'Projections'], ['changes', 'Changes'], ['market', 'Market comparison'], ['performance', 'Performance'], ['model', 'Model information']],
   pf: [['overview', 'Overview'], ['projections', 'Projections'], ['changes', 'Changes'], ['performance', 'Performance'], ['model', 'Model information']],
@@ -19,6 +19,24 @@ function specUi(agentKey){
     SPEC.ui[agentKey] = {filter: 'all', query: '', sort: 'expected', dir: 'desc', expanded: new Set(), columnsOpen: false, prefs: PSLSpecialistModel.normalizePrefs(agentKey, saved)};
   }
   return SPEC.ui[agentKey];
+}
+
+// The URL is the source when it changes (a link, Back, a saved view). After that the table's own choices are written to it.
+// Each specialist keeps its own choices, so moving between the two shows and links to the right ones.
+function specAdoptUrl(agentKey){
+  const M = PSLSpecialistModel;
+  const ui = specUi(agentKey);
+  if (state.specFilters && state.specFilters !== SPEC.adopted) {
+    Object.assign(ui, M.normalizeView(agentKey, state.specFilters));
+    // Sorting by a threshold only makes sense beside that threshold's column.
+    if (/^p\d$/.test(ui.sort)) ui.prefs.threshold = Number(ui.sort.slice(1));
+  }
+  state.specFilters = SPEC.adopted = M.viewDifferences(ui);
+}
+
+function specViewChanged(agentKey){
+  state.specFilters = SPEC.adopted = PSLSpecialistModel.viewDifferences(specUi(agentKey));
+  syncViewUrl();
 }
 
 function specSavePrefs(agentKey){
@@ -143,7 +161,7 @@ async function loadSpecialistChanges(agentKey, {force = false} = {}){
   const season = specSeason();
   const reportRunId = specRequest(agentKey).data?.runId || null;
   // When a newer run has appeared since the comparison the user last saw, that comparison's run becomes the baseline.
-  if (SPEC.shown[agentKey] && reportRunId && SPEC.shown[agentKey] !== reportRunId) SPEC.base[agentKey] = SPEC.shown[agentKey];
+  if (SPEC.shown[agentKey] && reportRunId && SPEC.shown[agentKey] !== reportRunId) { SPEC.base[agentKey] = SPEC.shown[agentKey]; SPEC.picked[agentKey] = false; }
   if (known && known.season === season && known.reportRunId === reportRunId && !force && (known.status === 'loading' || known.status === 'ready')) return;
   SPEC.changes[agentKey] = {status: 'loading', season, reportRunId, data: known?.data || null};
   if (state.view === 'insights') renderAiInsights();
@@ -186,6 +204,12 @@ function omittedText(omitted = {}){
   return parts.length ? parts.join(', ') : 'none';
 }
 
+function specRunPicker(data){
+  if ((data.runs || []).length < 2) return '';
+  const when = iso => { const at = new Date(Date.parse(iso) + 3600000); return `${at.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][at.getUTCMonth()]}, ${PSLSpecialistModel.timeWat(iso)} WAT`; };
+  return `<div class="spec-run"><span aria-hidden="true">Compare with the run at</span><select class="field" data-spec-base aria-label="Compare with the run at">${data.runs.map(run => `<option value="${esc(run.runId)}"${run.runId === data.baseline.runId ? ' selected' : ''}>${esc(when(run.completedAt))}</option>`).join('')}</select></div>`;
+}
+
 function specChanges(agentKey){
   const entry = SPEC.changes[agentKey];
   if (!entry || entry.status === 'loading' && !entry.data) return '<section class="card"><div class="empty-state">Loading changes</div></section>';
@@ -198,15 +222,15 @@ function specChanges(agentKey){
     return `<section class="card"><div class="empty-state"><strong>Nothing to compare yet</strong>${why}</div></section>`;
   }
   if (data.status === 'up-to-date') return '<section class="card"><div class="empty-state"><strong>No new run since your last visit</strong>The projections you saw are still the latest. <button type="button" class="btn btn-sm" data-spec-compare-previous>Compare with the previous run</button></div></section>';
-  const since = data.baseline.source === 'requested' ? 'your last visit' : 'the previous run';
+  const since = data.baseline.source !== 'requested' ? 'the previous run' : SPEC.picked[agentKey] ? 'the run you chose' : 'your last visit';
   const t = data.thresholds;
   const changed = data.changes.filter(change => change.kind === 'changed');
   const named = kind => data.changes.filter(change => change.kind === kind).map(change => esc(change.playerName)).join(', ');
   const counts = [['Changed', data.counts.changed], ['New in this run', data.counts.added], ['No longer projected', data.counts.removed], ['Availability changes', data.counts.availability]];
-  return `<section class="card"><p>Compared with ${since}: the run at ${esc(M.timeWat(data.baseline.completedAt))} WAT, ${esc(M.ageText(data.baseline.completedAt, Date.now()))}, model version ${esc(data.latest.agentVersion)}.</p>`
+  return `<section class="card">${specRunPicker(data)}<p>Compared with ${since}: the run at ${esc(M.timeWat(data.baseline.completedAt))} WAT, ${esc(M.ageText(data.baseline.completedAt, Date.now()))}, model version ${esc(data.latest.agentVersion)}.</p>`
     + `<div class="tiles">${counts.map(([label, value]) => `<div class="tile"><div class="l">${label}</div><div class="v">${value}</div></div>`).join('')}</div>`
     + `<p class="note">A change is listed when minutes move by ${t.minutes} or more, the expected value by ${t.expected} or more, a threshold probability by ${Math.round(t.probability * 100)} points or more, or availability changes.${data.truncated ? ` Not shown: ${omittedText(data.omitted)}. The largest changes come first.` : ''}</p></section>`
-    + (changed.length ? `<section class="card gap"><div class="spec-table-wrap"><table class="spec-table"><thead><tr><th class="l" scope="col">Player</th><th scope="col">Minutes</th><th scope="col">Expected</th><th class="l" scope="col">Probabilities</th><th class="l" scope="col">Availability</th></tr></thead><tbody>${changed.map(specChangeRow).join('')}</tbody></table></div></section>` : '<section class="card gap"><div class="empty-state"><strong>No projection moved past those limits</strong></div></section>')
+    + (changed.length ? `<section class="card gap"><div class="spec-table-wrap"><table class="spec-table"><thead><tr><th class="l" scope="col">Player</th><th scope="col">Minutes</th><th scope="col">Expected</th><th class="l" scope="col">Probabilities</th><th class="l" scope="col">Availability</th></tr></thead><tbody>${changed.map(specChangeRow).join('')}</tbody></table></div></section>` : `<section class="card gap"><div class="empty-state">${data.counts.shared === 0 ? '<strong>These runs cover different games</strong>Each run projects the next 24 hours, so only runs close together share games. Choose a later run.' : '<strong>No projection moved past those limits</strong>'}</div></section>`)
     + (data.counts.added ? `<details class="card gap spec-list"><summary>New in this run (${data.counts.added})</summary><p>${named('added')}</p></details>` : '')
     + (data.counts.removed ? `<details class="card gap spec-list"><summary>No longer projected (${data.counts.removed})</summary><p>${named('removed')}</p></details>` : '');
 }
@@ -272,6 +296,7 @@ function renderSpecialistWorkspace(agentKey){
   const report = req.data;
   const result = report?.result || {};
   const section = specActiveSection(agentKey);
+  specAdoptUrl(agentKey);
   if (section === 'changes') specEnsureFreshChanges(agentKey);
   const body = section === 'overview' ? specOverview(agentKey, report, result, req)
     : section === 'changes' ? specChanges(agentKey)
@@ -299,11 +324,12 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
       renderAiInsights();
       if (state.specialistSection === 'changes') void loadSpecialistChanges(agentKey);
       syncViewUrl({mode: 'push'});
-    } else if ((node = hit('[data-spec-filter]'))) { ui.filter = node.dataset.specFilter; renderAiInsights(); }
+    } else if ((node = hit('[data-spec-filter]'))) { ui.filter = node.dataset.specFilter; specViewChanged(agentKey); renderAiInsights(); }
     else if ((node = hit('[data-spec-sort]'))) {
       const key = node.dataset.specSort;
       ui.dir = ui.sort === key && ui.dir === 'desc' ? 'asc' : (ui.sort === key ? 'desc' : (key === 'player' || key === 'opponent' ? 'asc' : 'desc'));
       ui.sort = key;
+      specViewChanged(agentKey);
       specRefreshTable(agentKey);
     } else if ((node = hit('[data-spec-row]'))) {
       const key = node.dataset.specRow;
@@ -312,13 +338,21 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
     } else if ((node = hit('[data-spec-density]'))) { ui.prefs.density = node.dataset.specDensity; specSavePrefs(agentKey); renderAiInsights(); }
     else if ((node = hit('[data-spec-threshold]'))) {
       ui.prefs.threshold = Number(node.dataset.specThreshold);
-      if (/^p\d$/.test(ui.sort)) ui.sort = `p${ui.prefs.threshold}`;
+      if (/^p\d$/.test(ui.sort)) { ui.sort = `p${ui.prefs.threshold}`; specViewChanged(agentKey); }
       specSavePrefs(agentKey);
       renderAiInsights();
     } else if (hit('[data-spec-changes-retry]')) void loadSpecialistChanges(agentKey, {force: true});
-    else if (hit('[data-spec-compare-previous]')) { SPEC.base[agentKey] = null; void loadSpecialistChanges(agentKey, {force: true}); }
+    else if (hit('[data-spec-compare-previous]')) { SPEC.base[agentKey] = null; SPEC.picked[agentKey] = false; void loadSpecialistChanges(agentKey, {force: true}); }
   });
   document.addEventListener('change', event => {
+    const picker = event.target.closest?.('select[data-spec-base]');
+    if (picker) {
+      const agent = specAgentOf(picker);
+      SPEC.base[agent] = picker.value;
+      SPEC.picked[agent] = true;
+      void loadSpecialistChanges(agent, {force: true}).then(() => document.querySelector('.spec-run .select-trigger, .spec-run select')?.focus({preventScroll: true}));
+      return;
+    }
     const box = event.target.closest?.('input[data-spec-col]');
     const agentKey = box && specAgentOf(box);
     if (!agentKey) return;
@@ -335,6 +369,7 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
     const agentKey = field && specAgentOf(field);
     if (!agentKey) return;
     specUi(agentKey).query = field.value;
+    specViewChanged(agentKey);
     specRefreshTable(agentKey);
   });
   // Following a player changes the Watchlist filter's count, and its rows when that filter is on.

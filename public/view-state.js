@@ -12,6 +12,8 @@ const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
 // Performance filters. Each is written as `r` plus its name, so none collides with another view's keys.
 const PERF_PATTERNS = {from: /^\d{4}-\d{2}-\d{2}$/, to: /^\d{4}-\d{2}-\d{2}$/, day: /^\d{4}-\d{2}-\d{2}$/, market: /^[A-Za-z0-9]{1,40}$/,
   side: /^(over|under)$/, provider: /^[A-Za-z0-9-]{1,40}$/, model: /^\d{1,4}$/, price: /^(not-standalone|sgm|unspecified|standalone)$/, band: /^0(\.[0-9])?$/};
+// The specialist table's filter, search and sort. The workspace checks the names against its own lists.
+const SPEC_PATTERNS = {filter: ['sfil', /^[a-z]{1,12}$/], query: ['sq', /^[^]{1,200}$/], sort: ['ssort', /^[a-z0-9]{1,12}$/], dir: ['sdir', /^(asc|desc)$/]};
 const PERF_DATE_KEYS = new Set(['from', 'to', 'day']);
 const PREDICTION_STREAK_SCOPES = new Set(['player', 'team']);
 const PREDICTION_STREAK_METRICS = new Set(['points', 'rebounds', 'assists', 'threes', 'turnovers', 'blocks', 'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls']);
@@ -23,7 +25,7 @@ const MANAGED_KEYS = [
   'fmd', 'q', 'pos', 'pt', 'mm', 'vs', 'grp', 'sort', 'dir',
   'tgrp', 'tteam', 'tsort', 'tdir', 'lstat', 'lbasis', 'lrookie', 'lvs',
   'hq', 'hmetric', 'hids', 'fmq', 'fmdate', 'bmq', 'bmdate',
-  'twin', 'tdate', 'ssec', 'drawer', 'rfrom', 'rto', 'rday', 'rmarket', 'rside', 'rprovider', 'rmodel', 'rprice', 'rband', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
+  'twin', 'tdate', 'ssec', 'sfil', 'sq', 'ssort', 'sdir', 'drawer', 'rfrom', 'rto', 'rday', 'rmarket', 'rside', 'rprovider', 'rmodel', 'rprice', 'rband', 'pq', 'fixture', 'team', 'date', 'sdate', 'status', 'pmin', 'psort', 'pdir', 'psec', 'isec', 'rng', 'stscope', 'stmetric', 'stmode',
 ];
 
 // A date that matches YYYY-MM-DD but does not exist (2026-02-31, month 13) is rejected rather than kept in state.
@@ -166,6 +168,9 @@ function parseViewState(search = '') {
   if (validCalendarDate(todayDate)) result.todayDate = todayDate;
   const specialistSection = params.get('ssec');
   if (SPECIALIST_SECTION_IDS.has(specialistSection)) result.specialistSection = specialistSection;
+  const specFilters = {};
+  for (const [name, [key, pattern]] of Object.entries(SPEC_PATTERNS)) if (pattern.test(params.get(key) || '')) specFilters[name] = params.get(key);
+  if (Object.keys(specFilters).length) result.specFilters = specFilters;
   const insightsSection = params.get('isec');
   if (INSIGHTS_SECTION_IDS.has(insightsSection)) result.insightsSection = insightsSection;
   const streakScope = params.get('stscope');
@@ -299,6 +304,12 @@ function serializeViewState(state = {}, search = '') {
   // The workspace section is written only for the specialists. Projections is the default and stays out of the URL.
   if (state.view === 'insights' && (state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && SPECIALIST_SECTION_IDS.has(state.specialistSection) && state.specialistSection !== 'projections') {
     setIfPresent(params, 'ssec', state.specialistSection);
+  }
+  if (state.view === 'insights' && (state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && (state.specialistSection || 'projections') === 'projections') {
+    for (const [name, [key, pattern]] of Object.entries(SPEC_PATTERNS)) {
+      const value = String(state.specFilters?.[name] ?? '').slice(0, 200);
+      if (pattern.test(value)) setIfPresent(params, key, value);
+    }
   }
   if (state.view === 'insights' && INSIGHTS_SECTION_IDS.has(state.insightsSection) && state.insightsSection !== 'overview') {
     setIfPresent(params, 'isec', state.insightsSection);

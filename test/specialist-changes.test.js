@@ -101,6 +101,17 @@ test('uses the requested baseline when it is an older run of the same version', 
   assert.equal(result.changes[0].minutes.from, 30);
 });
 
+test('runs that cover different games share nothing', () => {
+  const db = openDb(':memory:');
+  seed(db, [
+    {id: 'r1', version: '6', at: '2026-12-20T08:00:00.000Z', projections: [threePm('a', {gameId: 'g0'})]},
+    {id: 'r2', version: '6', at: '2026-12-20T09:00:00.000Z', projections: [threePm('a')]},
+    {id: 'r3', version: '6', at: '2026-12-20T10:00:00.000Z', projections: [threePm('a'), threePm('b')]},
+  ]);
+  assert.equal(getSpecialistChanges(db, options({baseRunId: 'r1'})).counts.shared, 0);
+  assert.equal(getSpecialistChanges(db, options({baseRunId: 'r2'})).counts.shared, 1);
+});
+
 test('lists the stored runs that the latest run can be compared with', () => {
   const db = openDb(':memory:');
   seed(db, [

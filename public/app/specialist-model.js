@@ -166,6 +166,25 @@
     });
   }
 
+  const SORT_KEYS = ['player', 'opponent', 'time', 'minutes', 'volume', 'rate', 'l5rate', 'expected'];
+  const DEFAULT_VIEW = Object.freeze({filter: 'all', query: '', sort: 'expected', dir: 'desc'});
+
+  // The filter, search and sort as the URL holds them: names this specialist does not have fall back to the default.
+  function normalizeView(agentKey, raw = {}) {
+    const agent = AGENTS[agentKey];
+    const threshold = /^p(\d)$/.exec(raw.sort || '');
+    const sortable = SORT_KEYS.includes(raw.sort) || (threshold && agent.thresholds.includes(Number(threshold[1])));
+    return {
+      filter: agent.filters.some(filter => filter.id === raw.filter) ? raw.filter : DEFAULT_VIEW.filter,
+      query: String(raw.query || '').slice(0, 200),
+      sort: sortable ? raw.sort : DEFAULT_VIEW.sort,
+      dir: raw.dir === 'asc' ? 'asc' : 'desc',
+    };
+  }
+
+  // Only what differs from the default is written, so the plain link stays short.
+  const viewDifferences = view => Object.fromEntries(Object.keys(DEFAULT_VIEW).filter(key => view[key] !== DEFAULT_VIEW[key]).map(key => [key, view[key]]));
+
   function normalizePrefs(agentKey, raw) {
     const agent = AGENTS[agentKey];
     const source = raw && typeof raw === 'object' ? raw : {};
@@ -217,5 +236,5 @@
     return `${String(shifted.getUTCHours()).padStart(2, '0')}:${String(shifted.getUTCMinutes()).padStart(2, '0')}`;
   }
 
-  return {AGENTS, REASON_TEXT, timeWat, reasonText, availabilityBadge, heatStep, nickname, pct, num, normalizeRows, filtersFor, thresholdsFor, defaultHidden, filterCounts, applyView, normalizePrefs, columnsFor, optionalColumns, ageText};
+  return {AGENTS, REASON_TEXT, timeWat, reasonText, availabilityBadge, heatStep, nickname, pct, num, normalizeRows, filtersFor, thresholdsFor, defaultHidden, filterCounts, applyView, normalizeView, viewDifferences, normalizePrefs, columnsFor, optionalColumns, ageText};
 });

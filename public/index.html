@@ -64,7 +64,13 @@
     <main id="main" tabindex="-1">
   <div class="wrap">
     <header class="page-head" id="pageHead">
-      <h1 id="pageTitle" tabindex="-1">Player Stat Lab</h1>
+      <div class="page-title-row">
+        <h1 id="pageTitle" tabindex="-1">Player Stat Lab</h1>
+        <div class="views">
+          <button type="button" class="btn btn-sm" id="viewsToggle" aria-haspopup="true" aria-expanded="false" aria-controls="viewsPanel">Saved views</button>
+          <div class="views-panel" id="viewsPanel" role="group" aria-label="Saved views" hidden></div>
+        </div>
+      </div>
       <p class="page-summary" id="pageSummary"></p>
       <nav class="section-nav" id="sectionNav" aria-label="Sections" hidden></nav>
     </header>
@@ -290,6 +296,7 @@
 <script src="/app/module-loader.js" defer></script>
 <script src="/app/runtime.js" defer></script>
 <script src="/watchlist.js" defer></script>
+<script src="/saved-views.js" defer></script>
 <script src="/shell.js" defer></script>
 <script src="/app/bootstrap.js" defer></script>
 </body>
