@@ -93,7 +93,7 @@ const PAGE_HEADERS = {'content-security-policy': contentSecurityPolicy(PAGE_HTML
 
 const JS = 'application/javascript; charset=utf-8';
 const STATIC_ASSETS = new Map([
-  ...['prediction-sort.js', 'view-state.js', 'interaction-scheduler.js', 'controls.js', 'motion-adapter.js', 'player-views.js', 'shell-nav.js', 'shell.js', 'watchlist.js', 'saved-views.js']
+  ...['prediction-sort.js', 'view-state.js', 'interaction-scheduler.js', 'controls.js', 'motion-adapter.js', 'player-views.js', 'shell-nav.js', 'shell.js', 'watchlist.js', 'saved-views.js', 'a11y.js']
     .map(name => [`/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, name), 'utf8'), type: JS}]),
   ...[...STYLESHEETS].map(name => [`/styles/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, 'styles', name), 'utf8'), type: 'text/css; charset=utf-8'}]),
   ...[...APP_MODULES].map(name => [`/app/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, 'app', name), 'utf8'), type: JS}]),

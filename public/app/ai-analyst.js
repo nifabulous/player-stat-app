@@ -40,7 +40,7 @@ function renderAnalystSection(){
       <p class="note">Answers are grounded directly in local forecasts, frozen selections, agent decisions, injuries, and strategy reports.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${chips}</div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-        <input id="aiAnalystInput" type="text" placeholder="Ask about a player, strategy, post-game miss, or edge…" style="flex:1;min-width:220px" />
+        <input id="aiAnalystInput" class="field" type="text" aria-label="Question for the analyst" placeholder="Ask about a player, strategy, post-game miss, or edge…" style="flex:1;min-width:220px" />
         <button class="btn" type="button" data-analyst-send="1"${req.loading ? ' disabled' : ''}>Ask analyst</button>
         <button class="btn" type="button" data-analyst-clear="1">Clear</button>
       </div>

@@ -143,7 +143,7 @@ function renderFootballMatchCenter(){
     + `<td><button class="btn btn-sm" type="button" data-fmatch="${esc(m.id)}">Open</button></td></tr>`;
   const table = (title, items) => items.length
     ? `<section class="match-list"><h3 class="list-title">${title} <span class="dataset-meta">${items.length.toLocaleString('en-GB')}</span></h3>`
-      + `<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Date</th><th class="l">Home</th><th>Score</th><th class="l">Away</th><th></th></tr></thead><tbody>${items.map(row).join('')}</tbody></table></div></section>`
+      + `<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Date</th><th class="l">Home</th><th>Score</th><th class="l">Away</th><th><span class="sr-only">Analysis</span></th></tr></thead><tbody>${items.map(row).join('')}</tbody></table></div></section>`
     : '';
   el.innerHTML = `<p class="count">${matches.length.toLocaleString('en-GB')} of ${list.matches.length.toLocaleString('en-GB')} matches, ${esc(list.dataset.competition)} ${esc(historySeasonLabel(list.dataset.season))}</p>`
     + (predictions ? footballPredictionsCard(predictions) : '')
@@ -290,7 +290,7 @@ function renderBasketballMatchCenter(){
     + `<td><button class="btn btn-sm" type="button" data-bmatch="${esc(game.gameId)}">View match</button></td></tr>`;
   const table = (title, items) => items.length
     ? `<section class="match-list"><h3 class="list-title">${title} <span class="dataset-meta">${items.length.toLocaleString('en-GB')}</span></h3>`
-      + `<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Date</th><th class="l">Home</th><th>Score</th><th class="l">Away</th><th></th></tr></thead><tbody>${items.map(row).join('')}</tbody></table></div></section>`
+      + `<div class="tableWrap"><table class="grid-table"><thead><tr><th class="l">Date</th><th class="l">Home</th><th>Score</th><th class="l">Away</th><th><span class="sr-only">Analysis</span></th></tr></thead><tbody>${items.map(row).join('')}</tbody></table></div></section>`
     : '';
   el.innerHTML = basketballMatchControls(days)
     + `<div class="phead"><div><h2>Basketball Match Center</h2><p class="meta">${esc(data.league || 'NBA')} ${esc(data.season || seasonFor('basketball'))} scores, fixtures and lineups</p></div></div>`

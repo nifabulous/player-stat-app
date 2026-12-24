@@ -155,7 +155,9 @@
     const option = selectedOption(state);
     state.trigger.textContent = option?.label || 'Select an option';
     state.trigger.disabled = state.select.disabled;
-    state.trigger.setAttribute('aria-label', state.select.getAttribute('aria-label') || state.label);
+    // The name replaces the button's text for a screen reader, so it has to carry the chosen value too.
+    const label = state.select.getAttribute('aria-label') || state.label;
+    state.trigger.setAttribute('aria-label', option ? `${label}: ${option.label}` : label);
     state.trigger.classList.toggle('is-placeholder', !option);
     if (!state.menu.hidden) renderSelectMenu(state);
   }
