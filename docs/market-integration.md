@@ -90,7 +90,22 @@ Every imported line remains an immutable `market_lines` row. Use
 `GET /api/markets/history?gameId=<id>&playerId=<id>&market=points` to compare opening, latest, and pre-tip closing
 lines and prices. For an over, a higher closing line is favorable, because the entry needs fewer points than
 the market asks for at the close. For an under, a lower closing line is favorable.
-Price movement is reported separately so a line move and an odds move cannot be conflated.
+Price movement is reported separately so a line move and an odds move cannot be conflated. It follows the opening line,
+and is `null` if the closing capture no longer offers that line.
+
+One capture holds many alternate lines. `opening`, `latest`, `closing`, and each entry in `windows` show the main line of
+their capture, which is the line priced closest to even. One-sided ladder prices are skipped, because they carry a
+larger margin than the over and under prices of the same line. Add `provider` to follow one bookmaker, because two
+snapshots can otherwise come from different bookmakers. To compare a pick, add `side`, `line`, and `odds`. The
+response then includes `closingForLine`, which is the pick's own line if the closing capture still offers it and the main
+line if it does not. `closingLineValue` compares the pick with that row.
+
+`GET /api/predictions/ledger` applies the same rule to each recorded selection. The closing-line value is unavailable in
+these cases, and the summary leaves the selection out:
+
+- No price for both sides was captured after the entry quote and before tip-off. The entry quote is not a closing price.
+  A price imported after tip-off doesn't count, whatever its capture time says.
+- The closing row has no price for the picked side, even if its line differs from the pick.
 
 Settled evaluation exposes flat-stake `profit`, `turnover`, `roi`, and `yield` by market side. These are descriptive
 research metrics, not staking advice. The ticket planner in the Predictions view uses only fresh positive-EV legs and

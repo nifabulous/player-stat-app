@@ -384,8 +384,9 @@ GET /api/predictions/streaks?sport=basketball&season=2026%2F27&date=YYYY-MM-DD&s
 ```
 
 `/api/markets/history` returns the immutable capture sequence plus opening, latest, and pre-tip closing snapshots,
-line movement, and two-way price movement. Closing-line value is calculated from the exact entry side/line against
-that pre-tip closing snapshot; it is tracked separately from player outcome accuracy.
+line movement, and two-way price movement. Closing-line value compares the exact entry side and line with the same line
+in the pre-tip closing capture, or with the main line if the capture no longer offers it. It is tracked separately from
+player outcome accuracy. For the full rule, see [market integration](docs/market-integration.md).
 
 The Predictions → Streaks tab is a read-only evidence surface for the latest 20 eligible NBA games. It supports player
 and complete team aggregates for points, rebounds, assists, threes, turnovers, blocks, P+R, P+R+A, A+R, S+B, and

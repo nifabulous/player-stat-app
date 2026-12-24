@@ -4,7 +4,7 @@
 // selection that was frozen before tip-off, priced with what was saved by the forecast cutoff.
 
 const nba = require('./prediction-core');
-const {normalizeTwoWayOdds} = require('./market-math');
+const {closingQuote} = require('./market-math');
 const {paperReport} = require('./nba-paper-report');
 const {assessEvidence, basketballEvidence, clusteredMean} = require('./pick-evidence');
 const {classifyProduct} = require('./agents/three-pm-eval');
@@ -33,20 +33,16 @@ function movement(entry, rows) {
     && Date.parse(row.capturedAt) < tip && Date.parse(row.importedAt) < tip);
   if (!later.length) return null;
   const last = Math.max(...later.map(row => Date.parse(row.capturedAt)));
-  const closing = later.filter(row => Date.parse(row.capturedAt) === last)
-    .map(row => ({line: row.line, fair: normalizeTwoWayOdds(row.overOdds, row.underOdds)}))
-    .filter(row => row.fair);
-  if (!closing.length) return null;
-  const same = closing.find(row => row.line === entry.line);
+  const closing = closingQuote(later.filter(row => Date.parse(row.capturedAt) === last), entry.line);
+  if (!closing) return null;
   let change;
-  if (same) {
+  if (closing.row.line === entry.line) {
     if (!Number.isFinite(entry.marketProbability)) return null;
-    change = same.fair[entry.side + 'Probability'] - entry.marketProbability;
+    change = closing.fair[entry.side + 'Probability'] - entry.marketProbability;
   } else {
-    // The line was replaced. The main line is the one priced closest to even. "toward" means the market moved the way
-    // of the pick: a higher line says the player is now expected to do more, which agrees with an over.
-    const main = closing.sort((a, b) => Math.abs(a.fair.overProbability - 0.5) - Math.abs(b.fair.overProbability - 0.5))[0];
-    change = entry.side === 'over' ? main.line - entry.line : entry.line - main.line;
+    // The line was replaced, so the main line stands in. "toward" means the market moved the way of the pick: a
+    // higher line says the player is now expected to do more, which agrees with an over.
+    change = entry.side === 'over' ? closing.row.line - entry.line : entry.line - closing.row.line;
   }
   return change > 1e-9 ? 'toward' : change < -1e-9 ? 'away' : 'unchanged';
 }

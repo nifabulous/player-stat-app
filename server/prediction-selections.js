@@ -2,7 +2,9 @@
 
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
-const {closingLineValue} = require('./market-history');
+const {closingLineValue, pricedRow} = require('./market-history');
+
+const CLV_BATCH = 200; // Groups of selections per query, so the query does not grow with the page.
 
 function json(value, fallback = {}) {
   try { return JSON.parse(value || ''); } catch { return fallback; }
@@ -64,38 +66,38 @@ function mapSelection(row) {
   };
 }
 
+// Compares each selection with the last capture before its tip-off that has a price for both sides. The entry quote is
+// not a closing price, so a selection with no later capture has no closing-line value. A price imported after tip-off is
+// ignored, because a backdated capture time could rewrite the result. The query puts the plain player market last, which
+// is the row pricedRow() starts from when another segment was captured at the same time.
 function selectionClvBatch(db, selections) {
-  const queryGroups = new Map();
-  for (const selection of selections) {
-    if (!selection.provider || selection.provider === 'unknown') continue;
-    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
-    queryGroups.set(`${groupKey}\u001f${selection.scheduledAt}`, selection);
-  }
-  if (!queryGroups.size) return new Map();
-  const clauses = [...queryGroups.values()].map(() => '(ml.game_id = ? AND ml.player_id IS ? AND ml.market = ? AND ml.provider = ? AND ml.captured_at <= ?)').join(' OR ');
-  const params = [...queryGroups.values()].flatMap(selection => [selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]);
-  const rows = db.prepare(`SELECT ml.game_id AS gameId, ml.player_id AS playerId, ml.market, ml.provider, ml.captured_at AS capturedAt,
-      ml.line, ml.over_odds AS overOdds, ml.under_odds AS underOdds, ml.id
-    FROM market_lines ml WHERE ${clauses} ORDER BY ml.captured_at ASC, ml.id ASC`).all(...params);
-  const rowsByGroup = new Map();
-  for (const row of rows) {
-    const groupKey = [row.gameId, row.playerId || '', row.market, row.provider].join('\u001f');
-    const groupRows = rowsByGroup.get(groupKey) || [];
-    groupRows.push(row);
-    rowsByGroup.set(groupKey, groupRows);
-  }
+  const groups = Map.groupBy(selections.filter(selection => selection.provider && selection.provider !== 'unknown'),
+    selection => JSON.stringify([selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]));
+  const keys = [...groups.keys()];
+  const query = db.prepare(`WITH wanted AS (
+      SELECT key AS position, json_extract(value, '$[0]') AS gameId, json_extract(value, '$[1]') AS playerId,
+        json_extract(value, '$[2]') AS market, json_extract(value, '$[3]') AS provider, json_extract(value, '$[4]') AS tip
+      FROM json_each(?)),
+    priced AS (
+      SELECT w.position, ml.captured_at AS capturedAt, ml.team_id AS teamId, ml.selection, ml.line,
+        ml.over_odds AS overOdds, ml.under_odds AS underOdds,
+        DENSE_RANK() OVER (PARTITION BY w.position ORDER BY julianday(ml.captured_at) DESC) AS age
+      FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id IS w.playerId AND ml.market = w.market
+      WHERE ml.provider = w.provider AND julianday(ml.captured_at) <= julianday(w.tip)
+        AND julianday(ml.imported_at) <= julianday(w.tip)
+        AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL)
+    SELECT * FROM priced WHERE age = 1 ORDER BY position, teamId DESC, selection DESC, line`);
   const result = new Map();
-  for (const selection of selections) {
-    const groupKey = [selection.gameId, selection.playerId || '', selection.market, selection.provider].join('\u001f');
-    const cutoff = Date.parse(selection.scheduledAt);
-    const closing = (rowsByGroup.get(groupKey) || []).reduce((latest, row) => {
-      const capturedAt = Date.parse(row.capturedAt);
-      if (!Number.isFinite(cutoff) || !Number.isFinite(capturedAt) || capturedAt > cutoff) return latest;
-      if (!latest) return row;
-      const latestCapturedAt = Date.parse(latest.capturedAt);
-      return capturedAt > latestCapturedAt || (capturedAt === latestCapturedAt && row.id > latest.id) ? row : latest;
-    }, null);
-    result.set(selection.id, closingLineValue({recommendation: selection, closing}));
+  for (let start = 0; start < keys.length; start += CLV_BATCH) {
+    const batch = keys.slice(start, start + CLV_BATCH);
+    const captures = Map.groupBy(query.all(`[${batch.join(',')}]`), row => row.position);
+    batch.forEach((key, position) => {
+      const rows = captures.get(position) || [];
+      for (const selection of groups.get(key)) {
+        const later = rows.filter(row => Date.parse(row.capturedAt) > Date.parse(selection.quoteCapturedAt));
+        result.set(selection.id, closingLineValue({recommendation: selection, closing: pricedRow(later, -1, selection.line)}));
+      }
+    });
   }
   return result;
 }

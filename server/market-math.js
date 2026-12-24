@@ -29,6 +29,18 @@ function normalizeTwoWayOdds(overOdds, underOdds) {
   };
 }
 
+// Which row of one capture stands for the market. A capture holds many alternate lines in no useful order, so take the
+// line of the pick while it is still offered, and otherwise the main line, which is the one priced closest to even.
+// Rows without a line and a price for both sides are skipped: a one-sided ladder price carries a larger margin than
+// the two-way price of the same line, so comparing the two would look like a price move.
+function closingQuote(rows, line = null) {
+  const priced = rows.filter(row => Number.isFinite(row.line))
+    .map(row => ({row, fair: normalizeTwoWayOdds(row.overOdds, row.underOdds)})).filter(quote => quote.fair);
+  const distance = quote => Math.abs(quote.fair.overProbability - 0.5);
+  return priced.find(quote => quote.row.line === line)
+    ?? priced.sort((a, b) => distance(a) - distance(b) || a.row.line - b.row.line)[0] ?? null;
+}
+
 function normalizeThreeWayOdds(homeOdds, drawOdds, awayOdds) {
   const home = decimalProbability(homeOdds);
   const draw = decimalProbability(drawOdds);
@@ -76,5 +88,5 @@ function marketEdge({modelProbability, pushProbability = 0, odds, fairImpliedPro
   };
 }
 
-module.exports = {normalizeTwoWayOdds, normalizeThreeWayOdds, marketEdge, marketFreshness};
+module.exports = {closingQuote, normalizeTwoWayOdds, normalizeThreeWayOdds, marketEdge, marketFreshness};
 

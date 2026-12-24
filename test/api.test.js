@@ -251,6 +251,25 @@ test('GET /api/markets/history exposes opening, closing, and latest snapshots', 
   assert.equal((await fetch(`${base}/api/markets/history?gameId=unknown-game`)).status, 404);
 }));
 
+test('GET /api/markets/history compares a pick with its own closing line, and reports no value without a price', () => withServer(db => {
+  canonicalApiFixture(db);
+  const row = rest => ({gameId: 'api-game', playerId: 'player-home', ...rest});
+  importMarketLines(db, {provider: 'fixture-book', capturedAt: '2026-11-24T08:30:00.000Z', now: '2026-11-24T08:31:00.000Z', rows: [
+    row({market: 'points', line: 17.5, overOdds: 1.45, underOdds: 2.6}), row({market: 'points', line: 19.5, overOdds: 1.9, underOdds: 1.9}),
+    row({market: 'points', selection: 'over', line: 24.5, odds: 3.4}), row({market: 'threes', selection: 'over', line: 2.5, odds: 1.8}),
+  ]});
+}, async base => {
+  const read = async query => (await fetch(`${base}/api/markets/history?gameId=api-game&playerId=player-home&${query}`)).json();
+  const same = await read('market=points&side=over&line=17.5&odds=1.6');
+  assert.equal(same.history.closing.line, 19.5);
+  assert.equal(same.history.closingForLine.line, 17.5);
+  assert.deepEqual(same.closingLineValue, {available: true, lineValue: 0, priceValue: -0.15, favorable: true});
+  const moved = await read('market=points&side=over&line=24.5&odds=3.6');
+  assert.deepEqual(moved.closingLineValue, {available: true, lineValue: -5, priceValue: -1.7, favorable: false});
+  const unpriced = await read('market=threes&side=over&line=1.5&odds=1.4');
+  assert.deepEqual(unpriced.closingLineValue, {available: false, lineValue: null, priceValue: null, favorable: null});
+}));
+
 test('GET /api/team-predictions returns both team sides and validates game ids', () => withServer(canonicalApiFixture, async base => {
   const response = await fetch(`${base}/api/team-predictions?gameId=api-game&season=2026%2F27&cutoff=2026-11-24T09:00:00.000Z`);
   assert.equal(response.status, 200);

@@ -235,3 +235,92 @@ test('keeps closing-line value tied to each selection cutoff', () => {
   assert.equal(clv.get(late.id).priceValue, -0.1);
   db.close();
 });
+
+const PRE_TIP = {provider: 'fixture', scheduledAt: '2026-12-17T00:00:00.000Z'};
+const UNAVAILABLE = {available: false, lineValue: null, priceValue: null, favorable: null};
+const twoWay = (line, overOdds, underOdds) => ({gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', line, overOdds, underOdds});
+const rung = (line, odds) => ({gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', selection: 'over', line, odds});
+
+// IDs are random in production. Here the highest line gets the highest ID, so the choice of row cannot pass by luck.
+function capture(db, capturedAt, rows, now = capturedAt) {
+  importMarketLines(db, {provider: 'fixture', capturedAt, now, rows});
+  db.exec("UPDATE market_lines SET id = printf('%s %06.1f', captured_at, line)");
+}
+
+test('closing-line value compares a pick with its own line when the closing capture still offers it', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [rung(15.5, 1.1), twoWay(20.5, 1.8, 2), twoWay(21.5, 1.9, 1.9), twoWay(24.5, 2.9, 1.4), rung(29.5, 5)]);
+  const over = {...selection(), ...PRE_TIP, id: 'over'};
+  const under = {...selection(), ...PRE_TIP, id: 'under', side: 'under'};
+  const clv = selectionClvBatch(db, [over, under]);
+  assert.deepEqual(clv.get('over'), {available: true, lineValue: 0, priceValue: -0.1, favorable: true});
+  assert.deepEqual(clv.get('under'), {available: true, lineValue: 0, priceValue: 0.1, favorable: false});
+  db.close();
+});
+
+test('closing-line value uses the line priced closest to even when the line of the pick is gone', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(18.5, 1.4, 2.9), rung(20.5, 1.6), twoWay(21.5, 1.95, 1.85), twoWay(24.5, 2.9, 1.4), rung(29.5, 5)]);
+  const over = {...selection(), ...PRE_TIP, id: 'over'};
+  const under = {...selection(), ...PRE_TIP, id: 'under', side: 'under'};
+  const clv = selectionClvBatch(db, [over, under]);
+  assert.deepEqual(clv.get('over'), {available: true, lineValue: 1, priceValue: 0.05, favorable: true});
+  assert.deepEqual(clv.get('under'), {available: true, lineValue: -1, priceValue: -0.05, favorable: false});
+  db.close();
+});
+
+test('closing-line value skips a capture that has no price for both sides', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  const pick = {...selection(), ...PRE_TIP, id: 'pick'};
+  capture(db, '2026-12-16T23:30:00.000Z', [rung(20.5, 1.6), rung(25.5, 3)]);
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), UNAVAILABLE, 'only one-sided prices');
+  capture(db, '2026-12-16T22:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: 0, priceValue: -0.1, favorable: true});
+  db.close();
+});
+
+test('the entry quote of a pick is not its closing price', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T19:55:00.000Z', [twoWay(20.5, 1.9, 1.9)]);
+  const pick = {...selection(), ...PRE_TIP, id: 'pick'};
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), UNAVAILABLE, 'no capture after the entry');
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.9, 1.9)]);
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: 0, priceValue: 0, favorable: false});
+  db.close();
+});
+
+test('a price imported after tip-off never becomes the closing price', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T22:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.5, 2.5)], '2026-12-17T03:00:00.000Z');
+  const pick = {...selection(), ...PRE_TIP, id: 'pick'};
+  assert.equal(selectionClvBatch(db, [pick]).get('pick').priceValue, -0.1);
+  db.close();
+});
+
+test('the closing price never comes from another market segment captured at the same time', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2), {...twoWay(21.5, 1.9, 1.9), selection: 'segment'}]);
+  const pick = {...selection(), ...PRE_TIP, id: 'pick', line: 21.5};
+  assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: -1, priceValue: -0.1, favorable: false});
+  db.close();
+});
+
+test('closing-line value handles as many selections as the ledger route returns', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(21.5, 1.9, 1.9)]);
+  const picks = Array.from({length: 5000}, (_, index) => ({...selection(), ...PRE_TIP, id: `pick-${index}`,
+    gameId: index % 1000 === 999 ? 'ledger-game' : `other-game-${index}`}));
+  const clv = selectionClvBatch(db, picks);
+  assert.equal(clv.size, 5000);
+  assert.deepEqual(picks.filter(pick => clv.get(pick.id).available).map(pick => pick.id),
+    ['pick-999', 'pick-1999', 'pick-2999', 'pick-3999', 'pick-4999']);
+  db.close();
+});
