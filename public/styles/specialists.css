@@ -60,6 +60,7 @@
 .spec-diag code{font-family:var(--diag);font-size:11px}
 
 /* Changes, facts and lists */
+.spec-run{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;color:var(--text-2);font-size:14px;font-weight:600}
 .delta-up{color:var(--tertiary-text)}
 .delta-down{color:var(--accent-text)}
 .spec-table td.is-moved{font-weight:600}

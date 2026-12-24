@@ -185,6 +185,7 @@ async function applyUrlViewState({normalizeUrl = true} = {}){
   state.todayWindow = parsed.todayWindow || 'today';
   state.todayDate = parsed.todayDate || '';
   state.perfFilters = parsed.perfFilters || {};
+  state.specFilters = parsed.specFilters || {};
   state.drawerPlayer = parsed.drawerPlayer || null;
   if (parsed.predictionRangeBasis) state.predictionRangeBasis = parsed.predictionRangeBasis;
   if (parsed.predictionStreaks) state.predictionStreaks = {...state.predictionStreaks, ...parsed.predictionStreaks};

@@ -64,6 +64,19 @@ main{padding-top:20px}
 .page-head h1{margin:0;font:700 26px/1.2 var(--display);letter-spacing:-0.01em}
 .page-head h1:focus{outline:none}
 .page-head h1:focus-visible{outline:2px solid var(--primary);outline-offset:4px}
+.page-title-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.views{position:relative;flex:0 0 auto}
+.views-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:35;width:min(380px,calc(100vw - 24px));padding:14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card)}
+.views-panel label{display:block;margin-bottom:6px;font-size:13px;font-weight:600}
+.views-panel .note{margin:6px 0 0}
+.views-panel .note:empty{display:none}
+.views-row{display:flex;gap:8px;align-items:center}
+.views-row .field{flex:1;min-width:0}
+.views-list{max-height:min(50vh,360px);margin:12px 0 0;padding:0;overflow-y:auto;list-style:none;border-top:1px solid var(--line)}
+.views-list li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.views-list li:last-child{border-bottom:0}
+.views-open{flex:1;min-width:0;min-height:40px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:600;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.views-open:hover,.views-open[aria-current="true"]{color:var(--primary-text)}
 .page-summary{margin:0;color:var(--text-2);font-size:14px}
 .section-nav{display:flex;gap:4px;margin-top:12px;overflow-x:auto;border-bottom:1px solid var(--line)}
 .section-nav button{flex:0 0 auto;min-height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}

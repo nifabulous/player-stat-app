@@ -196,6 +196,7 @@
   const layers = {
     settings: {button: () => byId('settingsToggle'), panel: () => byId('settingsPanel')},
     more: {button: () => doc.querySelector('[data-shell-more]'), panel: () => byId('moreSheet')},
+    views: {button: () => byId('viewsToggle'), panel: () => byId('viewsPanel')},
   };
 
   function closeLayers({restoreFocus = false} = {}) {
@@ -218,6 +219,7 @@
     layer.panel().hidden = false;
     layer.button()?.setAttribute('aria-expanded', 'true');
     if (name === 'more') layer.panel().querySelector('button')?.focus();
+    if (name === 'views') root.PSLSavedViews.opened();
   }
 
   /* ---- Busy state: content is dimmed while a new competition or season scope loads ---- */
@@ -235,9 +237,11 @@
     if (destination) { void go(destination.dataset.shellDest, destination.dataset.shellSection); return; }
     if (event.target.closest('[data-shell-more]')) { toggleLayer('more'); return; }
     if (event.target.closest('#settingsToggle')) { toggleLayer('settings'); return; }
+    if (event.target.closest('#viewsToggle')) { toggleLayer('views'); return; }
     if (event.target.closest('#sidebarToggle')) { setSidebar(byId('app').dataset.sidebar === 'expanded' ? 'collapsed' : 'expanded', {persist: true}); return; }
     if (event.target.closest('#sidebarScrim')) { setSidebar('collapsed'); return; }
-    if (!event.target.closest('#settingsPanel, #moreSheet')) closeLayers();
+    // A panel can redraw itself while handling the click, which takes the clicked button off the page.
+    if (event.target.isConnected && !event.target.closest('#settingsPanel, #moreSheet, #viewsPanel')) closeLayers();
   });
 
   doc.addEventListener('keydown', event => {
@@ -269,5 +273,5 @@
   renderSidebar(initialModel, null);
   renderPhone(initialModel, null);
 
-  root.PSLShell = {sync, go, setBusy, notice: showNotice, canOpenPlayer, openPlayer, dismissPlayer};
+  root.PSLShell = {sync, go, setBusy, closeLayers, notice: showNotice, canOpenPlayer, openPlayer, dismissPlayer};
 })(window);
