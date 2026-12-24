@@ -634,6 +634,43 @@ node scripts/repair-football-shootout-scores.js --db data/app.db
 
 The settlement cycle rewrites any stored prediction outcome whose match score changed.
 
+## Cups, continental, and international first imports (2026-12-24)
+
+Each competition was imported into a copy of the live database, reviewed, and then imported live after a verified backup.
+The import added 2,608 matches. `pragma quick_check` passed, with no foreign key errors, duplicate fixtures, or
+unattached Flashscore matches.
+
+| Competition | Season | Matches | Player lines | ESPN check of finished matches |
+| --- | --- | --- | --- | --- |
+| FA Cup | 2026/27 | 418 | 508 | 60 of 60 listed agree |
+| EFL Cup | 2026/27 | 92 | 2,759 | 88 of 88 |
+| Copa del Rey | 2026/27 | 128 | 1,441 | 120 of 120 |
+| Coppa Italia | 2026/27 | 37 | 924 | 33 of 33 |
+| DFB-Pokal | 2026/27 | 60 | 1,767 | 56 of 56 |
+| Coupe de France | 2026/27 | 186 | 990 | 167 of 169 listed agree |
+| Copa Libertadores | 2027 | 16 | 0 | Fixtures only |
+| Copa Sudamericana | 2027 | 32 | 0 | Fixtures only |
+| AFC Champions League Elite | 2026/27 | 132 | 2,946 | 95 of 95 listed agree |
+| CAF Champions League | 2026/27 | 138 | 737 | 114 of 114 |
+| Club World Cup | 2025 | 64 | 1,996 | 63 of 63 listed agree |
+| UEFA Euro | 2028 | 140 | 0 | Fixtures only |
+| World Cup | 2026 | 1,009 | 11,021 | 104 of 104 finals, 899 of 899 qualifiers listed |
+| Africa Cup of Nations | 2027 | 156 | 2,951 | 107 of 108 |
+| Copa America | 2024 | 32 (already stored) | 0 | Not rechecked after the live import |
+
+Things to know:
+
+- **Coupe de France:** ESPN differs on Reipertswiller v Sundhoffen (6-1 here, 5-1 there) and Tefana v Thionville (0-4
+  here, 0-0 there). No third source was checked.
+- **Africa Cup of Nations:** the one disagreement is Mauritius v Somalia. Flashscore reports a 0-0 aggregate and a
+  Somalia shootout win, so 0-0 is stored; ESPN shows 0-1.
+- **Player lines:** many early cup rounds have none in the feed.
+- **National teams:** 41 rows in `data/football-team-link-overrides.json` now include the reviewed national team links.
+  The database already held some national teams twice before this import, such as Ivory Coast and Côte d'Ivoire.
+- **World Cup:** Flashscore renamed the page to `world-championship`, and the config follows it.
+- **Scheduled:** the 12 competitions still being played join the daily refresh. The World Cup, Copa America, and Club
+  World Cup are over and stay opt-in.
+
 ## Changed files
 
 - `server/run-football-calibration-benchmark.js`, `ml/football_calibration_benchmark.py`, `ml/football_primary_test.json`,
@@ -689,6 +726,6 @@ drafts still go in `server/migration-drafts/football/`.
 ## Next
 
 1. The F01 repair for findings 10 and 11 was applied to the live database on 2026-12-18 (see the runbook above). Finding 15 (clubs stored twice) was merged on live 2026-12-19 for all 30 clubs, Feyenoord included.
-2. F02: the ten leagues in `SCHEDULED_OPT_IN_KEYS` are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
+2. F02: the leagues and cups in `SCHEDULED_OPT_IN_KEYS` are live and scheduled. Review the next competitions the same way, move each into the scheduled defaults once imported, and look up football-data.co.uk codes for the new leagues.
 3. F05: the live database holds goal kicks and goal-kick quotes. Check whether a forward evaluation has run, and run it if not. Then calibrate the forecast's dispersion and shrinkage. Surface the forecast in the UI (`football_predictions` already stores it). Add the first-half and 1X2 goal kick markets (needs per-half capture), and throw-ins (F07).
 4. Open F01 items 6 and 7 (zero-minute lines, team red-card default). A reviewed identity migration to merge the stored duplicate players, in coordination with the platform workstream.
