@@ -80,7 +80,6 @@
     timer = null;
     returnFocus();
     scopeHeaders(doc.querySelectorAll('th:not([scope])'));
-    root.PSLPhoneTables?.apply(); // Before the scroll check, which a card layout changes.
     for (const area of doc.querySelectorAll('main,.drawer')) levelHeadings([...area.querySelectorAll(HEADINGS)].filter(shown));
     scrollRegions([...doc.querySelectorAll(SCROLLERS)].filter(shown));
   }
@@ -90,6 +89,7 @@
   // Cards are laid out at once, before the next paint, so a redrawn table never flashes at its desktop width.
   new root.MutationObserver(records => { root.PSLPhoneTables?.apply(records); schedule(); }).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
   root.addEventListener('resize', schedule);
+  root.PSLPhoneTables?.apply(); // Tables already on the page. Later ones arrive through the change records.
   schedule();
   return {...pure, apply};
 });

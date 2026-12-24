@@ -112,25 +112,28 @@ test('the forecasts table asks for its own layout and offers the other markets',
   assert.match(panels, /data-forecast-more aria-expanded="false">All markets</);
 });
 
-test('a page change looks only inside what it added, and the full pass looks at every table', () => {
+test('a page change lays out only the tables it touched, and the full pass covers what is already there', () => {
   let searches = 0;
   const tables = [];
   const window = {document: {addEventListener: () => {}, querySelectorAll: () => { searches++; return tables; }}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'phone-tables.js'), 'utf8'), {window, WeakSet});
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'phone-tables.js'), 'utf8'), {window, WeakSet, Set});
   const rows = [[cell('a')]];
   const found = table({headers: ['A'], rows});
   const records = nodes => [{addedNodes: nodes}];
-  const holder = {nodeType: 1, matches: () => false, querySelectorAll: () => [found]};
+  const holder = {nodeType: 1, matches: () => false, querySelectorAll: () => [found], closest: () => null};
   window.PSLPhoneTables.apply(records([{nodeType: 3}, holder]));
   assert.equal(rows[0][0].getAttribute('data-label'), 'A');
-  assert.equal(searches, 0, 'a page change never searches the whole document');
+  // A row added in place: its own node holds no table, and points back to the one it joined.
   const added = cell('b');
-  found.body.rows.push(node({cells: [added]}));
-  window.PSLPhoneTables.apply(records([holder]));
-  assert.equal(added.getAttribute('data-label'), null, 'a known table is not walked again on a page change');
-  tables.push(found);
-  window.PSLPhoneTables.apply();
+  const newRow = node({cells: [added], nodeType: 1, matches: () => false, querySelectorAll: () => [], closest: () => found});
+  found.body.rows.push(newRow);
+  window.PSLPhoneTables.apply(records([newRow]));
   assert.equal(added.getAttribute('data-label'), 'A');
+  assert.equal(searches, 0, 'a page change never searches the whole document');
+  const late = table({headers: ['B'], rows: [[cell('c')]]});
+  tables.push(late);
+  window.PSLPhoneTables.apply();
+  assert.equal(late.body.rows[0].cells[0].getAttribute('data-label'), 'B');
 });
 
 test('the helper and its styles are served, loaded and run with the other page semantics', () => {

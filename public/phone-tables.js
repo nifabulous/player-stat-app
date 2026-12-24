@@ -93,16 +93,17 @@
     if (labelCards(table) && first) showSorted(table);
   }
 
-  // The tables inside what a page change added, so an unrelated change searches only its own nodes.
-  const addedTables = records => records.flatMap(record => [...record.addedNodes])
+  // The tables a page change touched: the ones inside what it added, and the one it added rows or cells to. An
+  // unrelated change searches only its own nodes.
+  const touched = records => new Set(records.flatMap(record => [...record.addedNodes])
     .filter(node => node.nodeType === 1)
-    .flatMap(node => (node.matches('table') ? [node] : [...node.querySelectorAll('table')]));
+    .flatMap(node => [...(node.matches('table') ? [node] : node.querySelectorAll('table')), node.closest('table')])
+    .filter(Boolean));
 
-  // With the change records, only new tables are laid out. Without them, every table is, which catches rows that
-  // changed in place.
+  // With the change records, only the touched tables are laid out. Without them, every table is: once, at load.
   function apply(records) {
     if (!records) doc.querySelectorAll('.tableWrap table').forEach(layOut);
-    else addedTables(records).filter(table => !seen.has(table) && table.closest('.tableWrap')).forEach(layOut);
+    else for (const table of touched(records)) if (table.closest('.tableWrap')) layOut(table);
   }
   return {...pure, apply};
 });
