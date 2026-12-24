@@ -1,6 +1,7 @@
 'use strict';
 
 const {fetchWithTimeout} = require('./fetch-utils');
+const {parseFlashscorePageSeason, pageShowsSeason} = require('./flashscore-football-season');
 const {parseFlashscoreTeamStats} = require('../football-team-stats');
 
 // Flashscore's public tournament pages expose a compact results feed. Finished
@@ -447,10 +448,20 @@ async function fetchFlashscoreFootballCompetition({
   const configured = typeof competition === 'string' ? COMPETITIONS[competition] : competition;
   if (!configured) throw new Error(`unknown Flashscore football competition "${competition}"`);
   if (typeof fetchImpl !== 'function') throw new Error('fetchImpl is required');
-  const requestedSeason = season || configured.season;
-  const pagePath = buildFlashscoreSeasonPath(configured.path, requestedSeason, configured.season);
-  const pageUrl = `https://www.flashscore.com${pagePath}`;
-  const pageHtml = await fetchText(pageUrl, fetchImpl);
+  // Omitting the season means "whatever is being played now"; naming one means that season and no other.
+  const wanted = season ? String(season) : null;
+  let pagePath = buildFlashscoreSeasonPath(configured.path, wanted, configured.season);
+  let pageHtml = await fetchText(`https://www.flashscore.com${pagePath}`, fetchImpl);
+  let shown = parseFlashscorePageSeason(pageHtml);
+  if (wanted && !pageShowsSeason(shown, wanted) && pagePath === configured.path) {
+    pagePath = buildFlashscoreSeasonPath(configured.path, wanted, shown);
+    pageHtml = await fetchText(`https://www.flashscore.com${pagePath}`, fetchImpl);
+    shown = parseFlashscorePageSeason(pageHtml);
+  }
+  if (wanted && !pageShowsSeason(shown, wanted)) throw new Error(`Flashscore page for ${configured.key} season ${wanted} shows ${shown || 'no season'}`);
+  // No fallback to the configured season: it goes stale at rollover, and a guess would file matches under the wrong year.
+  if (!wanted && !shown) throw new Error(`Flashscore page for ${configured.key} does not say which season it shows`);
+  const requestedSeason = wanted || shown;
   const initial = parseFlashscoreResultsPage(pageHtml);
   const pageConfig = parseFlashscoreTournamentPage(pageHtml);
   const config = {...configured, ...pageConfig, season: requestedSeason, seasonId: initial.seasonId};
@@ -485,7 +496,8 @@ async function fetchFlashscoreFootballCompetition({
   if (Number.isInteger(maxMatches) && maxMatches >= 0) fixtureEvents = fixtureEvents.slice(0, maxMatches);
   const events = [...finishedEvents, ...fixtureEvents]
     .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
-  const existingByEventId = new Map((existingMatches || []).map(match => [
+  const stored = typeof existingMatches === 'function' ? existingMatches(requestedSeason) : existingMatches;
+  const existingByEventId = new Map((stored || []).map(match => [
     String(match.id || '').replace(/^flashscore-football-match-/, ''), match,
   ]));
   const observedAt = typeof now === 'function' ? now() : now;

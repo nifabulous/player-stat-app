@@ -233,7 +233,7 @@ test('builds Flashscore historical season URLs for cross-year and calendar leagu
 
 test('reuses existing player lines during a daily refresh and avoids old match-stat requests', async () => {
   const tick = '`';
-  const page = `<script>cjs.initialFeeds['results'] = {data: ${tick}¬~AA÷m1¬AD÷1764000000¬AB÷3¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away¬AG÷1¬AH÷0${tick}, allEventsCount: 1, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190};</script>`;
+  const page = `<div class="heading__info">2025/2026</div><script>cjs.initialFeeds['results'] = {data: ${tick}¬~AA÷m1¬AD÷1764000000¬AB÷3¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away¬AG÷1¬AH÷0${tick}, allEventsCount: 1, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190};</script>`;
   const calls = [];
   const fetchImpl = async url => {
     calls.push(String(url));
@@ -254,7 +254,7 @@ test('reuses existing player lines during a daily refresh and avoids old match-s
 
 test('Flashscore match-stat rate limits propagate so a bulk run can stop safely', async () => {
   const tick = '`';
-  const page = `<script>cjs.initialFeeds['results'] = {data: ${tick}¬~AA÷m429¬AD÷1764000000¬AB÷3¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away¬AG÷1¬AH÷0${tick}, allEventsCount: 1, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190};</script>`;
+  const page = `<div class="heading__info">2025/2026</div><script>cjs.initialFeeds['results'] = {data: ${tick}¬~AA÷m429¬AD÷1764000000¬AB÷3¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away¬AG÷1¬AH÷0${tick}, allEventsCount: 1, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190};</script>`;
   const fetchImpl = async url => {
     if (String(url).includes('pq_graphql')) return {ok: false, status: 429, text: async () => 'private rate limit body'};
     if (String(url).includes('www.flashscore.com')) return {ok: true, status: 200, text: async () => page};
@@ -265,7 +265,7 @@ test('Flashscore match-stat rate limits propagate so a bulk run can stop safely'
 
 test('fetches a confirmed team sheet only for a scheduled fixture inside the lineup window', async () => {
   const tick = '`';
-  const page = `<script>cjs.initialFeeds['results'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}¬~AA÷fixture-1¬AD÷1764100800¬AB÷1¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away${tick}, allEventsCount: 1, seasonId: 190};</script>`;
+  const page = `<div class="heading__info">2025/2026</div><script>cjs.initialFeeds['results'] = {data: ${tick}${tick}, allEventsCount: 0, seasonId: 190}; cjs.initialFeeds['fixtures'] = {data: ${tick}¬~AA÷fixture-1¬AD÷1764100800¬AB÷1¬PX÷h¬AE÷Home¬PY÷a¬AF÷Away${tick}, allEventsCount: 1, seasonId: 190};</script>`;
   const settings = {findEventPMSById: {players: [
     {participant: {id: 'starter-1', name: 'Starter One'}, teamId: 'h', starter: true},
     {participant: {id: 'bench-1', name: 'Bench One'}, teamId: 'a', substitute: true},

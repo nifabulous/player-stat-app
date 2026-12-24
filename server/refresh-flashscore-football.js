@@ -4,7 +4,7 @@
 const path = require('node:path');
 const {openDb} = require('./db');
 const {importSourceSeason} = require('./football-import');
-const {canonicalFlashscoreInput, readFlashscoreExistingMatches} = require('./football-source-adapters');
+const {canonicalFlashscoreInput, readFlashscoreExistingMatches, readFlashscoreOverdueSeasons} = require('./football-source-adapters');
 const {COMPETITIONS, DEFAULT_COMPETITION_KEYS, fetchFlashscoreFootballCompetition} = require('./providers/flashscore-football');
 const {loadDotEnv} = require('./env');
 
@@ -69,35 +69,61 @@ async function main(argv = process.argv.slice(2), env = process.env, log = conso
   const fetchCompetition = dependencies.fetchCompetition || fetchFlashscoreFootballCompetition;
   const importDataset = dependencies.importDataset || ((database, input) => importSourceSeason(database, canonicalFlashscoreInput(input)));
   const openDatabase = dependencies.openDatabase || openDb;
+  const readOverdue = dependencies.overdueSeasons || readFlashscoreOverdueSeasons;
   const now = dependencies.now || (() => new Date().toISOString());
   const database = env.PSL_DB || DEFAULT_DB;
   const db = openDatabase(database);
   const refreshed = [];
   const refreshAfter = subtractDays(now(), options.refreshDays);
+  const failed = [];
+  // One competition's broken page must not leave the rest stale. A refusal from the provider stops everything.
+  const note = (competition, season, error) => {
+    if (error?.status === 403 || error?.status === 429) throw error;
+    failed.push(`${competition}${season ? ` ${season}` : ''}: ${error.message}`);
+    log(JSON.stringify({competition, stage: season ? 'overdue-failed' : 'failed', ...(season ? {season} : {}), error: error.message}));
+  };
   try {
     for (const competition of options.competitions) {
       const config = COMPETITIONS[competition];
-      const existingMatches = readFlashscoreExistingMatches(db, {competition: config.label, season: config.season});
-      const input = await fetchCompetition({
-        competition,
-        season: config.season,
-        existingMatches,
-        refreshAfter,
-        includeConfirmedLineups: true,
-        lineupLeadMinutes: options.lineupLeadHours * 60,
-        now,
-        progress: event => {
-          if (event.stage === 'events') log(JSON.stringify({competition, stage: event.stage, events: event.events, finished: event.finished, fixtures: event.fixtures}));
-          if (event.stage === 'match' && event.completed === event.total) log(JSON.stringify({competition, stage: event.stage, completed: event.completed, total: event.total}));
-        },
-      });
-      const result = importDataset(db, input);
-      refreshed.push({...result, fetchedEvents: input.fetchedEvents, scheduledFixtures: input.scheduledFixtures, refreshAfter});
-      log(JSON.stringify({database, ...refreshed.at(-1)}));
+      // With no season the provider reads the current one, whatever this repository last configured.
+      const refresh = async season => {
+        const input = await fetchCompetition({
+          competition,
+          ...(season ? {season} : {}),
+          existingMatches: label => readFlashscoreExistingMatches(db, {competition: config.label, season: label}),
+          refreshAfter,
+          includeConfirmedLineups: true,
+          lineupLeadMinutes: options.lineupLeadHours * 60,
+          now,
+          progress: event => {
+            if (event.stage === 'events') log(JSON.stringify({competition, stage: event.stage, events: event.events, finished: event.finished, fixtures: event.fixtures}));
+            if (event.stage === 'match' && event.completed === event.total) log(JSON.stringify({competition, stage: event.stage, completed: event.completed, total: event.total}));
+          },
+        });
+        const result = importDataset(db, input);
+        refreshed.push({...result, fetchedEvents: input.fetchedEvents, scheduledFixtures: input.scheduledFixtures, refreshAfter});
+        log(JSON.stringify({database, ...refreshed.at(-1)}));
+        return input.season;
+      };
+      let currentSeason;
+      try {
+        currentSeason = await refresh(null);
+      } catch (error) {
+        note(competition, null, error);
+        continue;
+      }
+      for (const season of readOverdue(db, {competition: config.label, currentSeason, today: now()})) {
+        try {
+          await refresh(season);
+        } catch (error) {
+          note(competition, season, error);
+        }
+      }
     }
   } finally {
     db.close();
   }
+  if (failed.length) throw new Error(failed.join('; '));
   return {database, refreshAfter, results: refreshed};
 }
 

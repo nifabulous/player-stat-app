@@ -632,7 +632,8 @@ held one-goal wins.
 node scripts/repair-football-shootout-scores.js --db data/app.db
 ```
 
-The settlement cycle rewrites any stored prediction outcome whose match score changed.
+The settlement cycle rewrites any stored prediction outcome whose match score changed. The repair ran on the live
+database on 2026-12-25 and corrected all 94 rows.
 
 ## Cups, continental, and international first imports (2026-12-24)
 
@@ -670,6 +671,26 @@ Things to know:
 - **World Cup:** Flashscore renamed the page to `world-championship`, and the config follows it.
 - **Scheduled:** the 12 competitions still being played join the daily refresh. The World Cup, Copa America, and Club
   World Cup are over and stay opt-in.
+
+## Season rollover (2026-12-25)
+
+A competition's default Flashscore page is its current season, and it rolls over to the next one on its own. The
+provider labelled everything on that page with the configured season, so 2027 fixtures for Allsvenskan, Eliteserien,
+the Argentine Liga Profesional, the Brazilian Serie A, and MLS were stored under 2026. The same would have happened to
+split seasons in summer 2027. The MLS final of 19 December also stayed `scheduled`, because the page had already moved
+on.
+
+- **Season:** the provider reads it from the page heading. Naming a season that the default page no longer shows reads
+  that season's own page, and fails if neither page shows it. A current season fetch also fails when the page does not
+  state a season. In the daily refresh, one competition's failure does not stop the others, and the run ends in error.
+- **Stored matches:** a re-import moves a match to its new season once no source still files it under the old one.
+- **Late results:** the daily refresh also reads any other season that still holds a fixture dated in the last 60 days
+  and not yet finished.
+- **Forecasts:** they read one season's results, so these five leagues start 2027 with no history, as every league does
+  in a new season.
+
+The configured `season` in `server/providers/flashscore-football.js` now matters only to backfills, which count back
+from it.
 
 ## Changed files
 

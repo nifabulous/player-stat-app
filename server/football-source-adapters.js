@@ -97,4 +97,18 @@ function readFlashscoreExistingMatches(db, {competition, season} = {}) {
   }));
 }
 
-module.exports = {canonicalStats, canonicalFlashscoreInput, readFlashscoreExistingMatches};
+// Seasons other than the current one that still hold a fixture whose date has passed: the season page rolled over before
+// those results were read. Bounded, so a fixture that was called off stops being asked about.
+function readFlashscoreOverdueSeasons(db, {competition, currentSeason, today, windowDays = 60} = {}) {
+  const hasCanonical = db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'football_source_matches'").get();
+  if (!hasCanonical) return [];
+  const competitionKey = lookupCompetitionId(competition);
+  const current = normalizeSeason({source: 'flashscore', competitionId: competitionKey, label: currentSeason}).label;
+  const day = offset => new Date(Date.parse(today) - offset * 86400000).toISOString().slice(0, 10);
+  return db.prepare(`SELECT DISTINCT s.label FROM football_source_matches sm JOIN football_seasons s ON s.id = sm.season_id
+    WHERE sm.source = 'flashscore' AND s.competition_id = ? AND s.label <> ? AND sm.status = 'scheduled'
+      AND sm.match_date < ? AND sm.match_date >= ? ORDER BY s.label`)
+    .all(competitionKey, current, day(0), day(windowDays)).map(row => row.label);
+}
+
+module.exports = {canonicalStats, canonicalFlashscoreInput, readFlashscoreExistingMatches, readFlashscoreOverdueSeasons};
