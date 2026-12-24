@@ -82,15 +82,17 @@ function footballOpeningQuote(db, {matchId, market, side, entityType = 'match'})
 }
 
 function nbaEdges(db, {season, cutoffAt, minEdge, evaluatePick}) {
+  // CROSS JOIN keeps this order: a few upcoming games first, then their predictions. Starting from the runs reads every
+  // prediction of the season, which takes seconds when the file is not in memory.
   const rows = db.prepare(`WITH ranked AS (
       SELECT pp.id, pp.game_id AS gameId, pp.player_id AS playerId,
         COALESCE(cp.preferred_name, cp.display_name) AS playerName,
         g.scheduled_at AS scheduledAt, ht.name AS homeTeamName, at.name AS awayTeamName,
         pp.feature_snapshot_json AS snapshotJson, pp.cutoff_at AS cutoffAt,
         ROW_NUMBER() OVER (PARTITION BY pp.game_id, pp.player_id ORDER BY pr.generated_at DESC, pp.id DESC) AS rn
-      FROM player_predictions pp
+      FROM games g
+      CROSS JOIN player_predictions pp ON pp.game_id = g.id
       JOIN prediction_runs pr ON pr.id = pp.run_id
-      JOIN games g ON g.id = pp.game_id
       JOIN canonical_players cp ON cp.id = pp.player_id
       JOIN canonical_teams ht ON ht.id = g.home_team_id
       JOIN canonical_teams at ON at.id = g.away_team_id

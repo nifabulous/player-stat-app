@@ -542,25 +542,24 @@ function listFootballPlayerProps(db, {
   limit = 100,
   cutoffAt = new Date().toISOString(),
 } = {}) {
-  const filters = [];
+  // Look up each match instead of listing every match that ever had a player quote.
+  const filters = [`EXISTS (SELECT 1 FROM football_market_quotes q
+      WHERE q.entity_type = 'player' AND q.match_id = m.id AND q.captured_at <= ?)`];
   const params = [cutoffAt];
   if (matchId) { filters.push('m.id = ?'); params.push(matchId); }
   else { filters.push(`m.status = 'scheduled'`); }
   if (competition) { filters.push('c.id = ?'); params.push(competitionId(competition)); }
   if (season) { filters.push('s.label = ?'); params.push(season); }
-  const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
-
   const matches = db.prepare(`SELECT m.id, m.match_date AS matchDate, m.kickoff_time AS kickoffTime, m.status,
       m.home_team_id AS homeTeamId, ht.name AS homeTeamName,
       m.away_team_id AS awayTeamId, at.name AS awayTeamName,
       c.name AS competition, s.label AS season
-    FROM (SELECT DISTINCT match_id FROM football_market_quotes WHERE entity_type = 'player' AND captured_at <= ?) qm
-    JOIN football_matches m ON m.id = qm.match_id
+    FROM football_matches m
     JOIN football_seasons s ON s.id = m.season_id
     JOIN football_competitions c ON c.id = s.competition_id
     JOIN football_teams ht ON ht.id = m.home_team_id
     JOIN football_teams at ON at.id = m.away_team_id
-    ${whereClause}
+    WHERE ${filters.join(' AND ')}
     ORDER BY ${KICKOFF_OR_END_OF_DAY} ASC
     LIMIT 100`).all(...params);
 
