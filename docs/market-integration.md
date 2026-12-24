@@ -107,6 +107,10 @@ these cases, and the summary leaves the selection out:
   A price imported after tip-off doesn't count, whatever its capture time says.
 - The closing row has no price for the picked side, even if its line differs from the pick.
 
+`totals` and `clv` cover every selection that matches the request, even when `limit` returns fewer rows. The `scope` of
+`clv` is `full-filtered-ledger`, and `available` counts the selections that have a closing-line value. The rows are
+sorted by tip-off, latest first.
+
 Settled evaluation exposes flat-stake `profit`, `turnover`, `roi`, and `yield` by market side. These are descriptive
 research metrics, not staking advice. The ticket planner in the Predictions view uses only fresh positive-EV legs and
 returns research output; it never submits a bet.

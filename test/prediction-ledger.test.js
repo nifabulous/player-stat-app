@@ -203,15 +203,51 @@ test('reports pre-tip closing-line value alongside recorded selection ROI', () =
   recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
     {...selection(), provider: 'fixture'}, {...selection(), provider: 'fixture', market: 'rebounds', line: 8.5, odds: 2.1},
   ]});
-  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
-  const pointsSelection = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 2}).selections.find(selection => selection.market === 'points');
+  const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27'});
+  const pointsSelection = ledger.selections.find(selection => selection.market === 'points');
   assert.equal(pointsSelection.clv.available, true);
   assert.equal(pointsSelection.clv.lineValue, -1);
   assert.equal(pointsSelection.clv.favorable, false);
-  assert.equal(ledger.clv.scope, 'returned-page');
-  assert.equal(ledger.clv.available, 1);
-  assert.equal(ledger.clv.favorableRate, ledger.selections[0].clv.favorable ? 1 : 0);
-  assert.equal(ledger.clv.averageLineValue, ledger.selections[0].clv.lineValue);
+  db.close();
+});
+
+test('the closing-line summary covers every matching selection, whatever page is returned', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  const other = {gameId: 'ledger-game', playerId: 'ledger-player', market: 'rebounds'};
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(21.5, 1.9, 1.9), {...other, line: 7.5, overOdds: 2, underOdds: 1.8}]);
+  const pick = overrides => ({...selection(), provider: 'fixture', ...overrides});
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
+    pick({}), pick({side: 'under'}), pick({market: 'rebounds', line: 7.5, odds: 2.1}), pick({market: 'assists'}),
+  ]});
+  const clv = {scope: 'full-filtered-ledger', available: 3, favorableRate: 0.67, averageLineValue: 0, averagePriceValue: -0.03};
+  for (const limit of [1, 2, 500]) {
+    const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit});
+    assert.equal(ledger.selections.length, Math.min(limit, 4));
+    assert.equal(ledger.totals.selections, 4);
+    assert.deepEqual(ledger.clv, clv, `limit ${limit}`);
+  }
+  const graded = listPredictionSelections(db).find(row => row.market === 'points' && row.side === 'over');
+  appendSelectionResult(db, {selectionId: graded.id, status: 'won', actualValue: 24, gradedAt: '2026-12-18T06:00:00.000Z'});
+  const onlyGraded = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', status: 'graded', limit: 1});
+  assert.equal(onlyGraded.totals.selections, 1);
+  assert.deepEqual(onlyGraded.clv, {scope: 'full-filtered-ledger', available: 1, favorableRate: 1, averageLineValue: 1, averagePriceValue: 0});
+  db.close();
+});
+
+test('the ledger lists the newest tip-off first', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  db.exec(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      SELECT 'later-game', sport, league, season, '2026-12-19T00:00:00.000Z', status, home_team_id, away_team_id, selected_source, updated_at
+      FROM games WHERE id = 'ledger-game';
+    INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json)
+      SELECT 'later-prediction', run_id, 'later-game', player_id, generated_at, cutoff_at, feature_snapshot_json, minutes_json, production_json, probabilities_json
+      FROM player_predictions WHERE id = 'ledger-prediction'`);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
+    selection(), {...selection(), predictionId: 'later-prediction', gameId: 'later-game'}]});
+  const {selections} = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
+  assert.deepEqual(selections.map(row => row.gameId), ['later-game']);
   db.close();
 });
 
@@ -309,6 +345,33 @@ test('the closing price never comes from another market segment captured at the 
   capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2), {...twoWay(21.5, 1.9, 1.9), selection: 'segment'}]);
   const pick = {...selection(), ...PRE_TIP, id: 'pick', line: 21.5};
   assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: -1, priceValue: -0.1, favorable: false});
+  db.close();
+});
+
+test('the closing capture is the newest one, whichever team its rows name', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T21:00:00.000Z', [{...twoWay(20.5, 1.7, 2.1), teamId: 'ledger-home'}]);
+  capture(db, '2026-12-16T22:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  const pick = {...selection(), ...PRE_TIP, id: 'pick'};
+  assert.equal(selectionClvBatch(db, [pick]).get('pick').priceValue, -0.1, 'rows without a team are newer');
+  capture(db, '2026-12-16T23:00:00.000Z', [{...twoWay(20.5, 1.6, 2.3), teamId: 'ledger-away'}]);
+  assert.equal(selectionClvBatch(db, [pick]).get('pick').priceValue, -0.3, 'rows of a team are newer');
+  db.close();
+});
+
+test('closing-line value seeks the closing capture instead of reading the whole price history', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  const plans = [];
+  const spy = {prepare(sql) {
+    plans.push(...db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('[]').map(row => row.detail));
+    return db.prepare(sql);
+  }};
+  selectionClvBatch(spy, [{...selection(), ...PRE_TIP, id: 'pick'}]);
+  const reads = plans.filter(detail => /^(SEARCH|SCAN) ml\b/.test(detail));
+  assert.ok(reads.length);
+  for (const detail of reads) assert.match(detail, /COVERING INDEX|team_id=\? AND market=\?/, detail);
   db.close();
 });
 
