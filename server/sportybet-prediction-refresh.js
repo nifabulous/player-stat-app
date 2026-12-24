@@ -127,7 +127,8 @@ const currentKey = (gameId, window) => `${gameId}|${window}`;
 // Why a game is left alone for now, or null when it is due. `currentGames` holds each game and capture window rebuilt
 // since the last price change. A restart empties it, so a change that was held back is never forgotten.
 // A price belongs to the game, not to the window that happened to capture it: a move seen in any window makes the
-// predictions of every window stale.
+// predictions of every window stale. A held change needs no queue: the game's next capture, under any window, finds it
+// not current. Each window has its own wait, so the hour-before and fifteen-minute captures always rebuild.
 function holdReason(db, season, gameId, window, nowMs, currentGames) {
   if (currentGames.has(currentKey(gameId, window))) return 'no-price-change';
   const last = Date.parse(lastRefresh(db, season, gameId, window));

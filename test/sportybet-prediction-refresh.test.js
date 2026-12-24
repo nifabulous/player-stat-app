@@ -319,3 +319,20 @@ test('another game whose id starts the same way does not hold a game back', () =
   assert.equal(calls.length, 1);
   db.close();
 });
+
+test('a held change is applied by the next capture of the game, whatever its window', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  const currentGames = new Set();
+  const refreshPredictions = recordingRefresh(db, calls);
+  const run = (changed, at, window) => runSportyBetPredictionRefresh({db, season: '2026/27', currentGames,
+    refreshPredictions, now: at, sportyBetResult: captureOf(changed, at, window)});
+  run(5, '2026-12-21T22:00:00.000Z', 't24');
+  run(0, '2026-12-21T22:05:00.000Z', null);
+  run(3, '2026-12-21T22:10:00.000Z', 't24');
+  assert.equal(calls.length, 2, 'the t24 window is still waiting');
+  run(0, '2026-12-22T00:00:00.000Z', 't1');
+  assert.equal(calls.length, 3, 'the t24 window never returns, and the change is applied anyway');
+  db.close();
+});
