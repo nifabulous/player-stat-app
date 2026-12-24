@@ -29,6 +29,9 @@ modules:
   `server/nba-paper-report.js` for `GET /api/performance/report`, which
   `server/performance-route.js` serves. The endpoint only reads, and keeps same
   game and unlabeled prices apart from standalone prices.
+- `server/agents/player-changes.js` compares stored specialist runs and stored
+  injury snapshots for `GET /api/agents/player-changes`. The endpoint only
+  reads. The watchlist itself stays in the browser.
 - `server/import-run-policy.js` centralizes hash/change decisions and prevents an
   unchanged daily import from rebuilding the basketball read model.
 

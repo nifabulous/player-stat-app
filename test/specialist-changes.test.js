@@ -101,6 +101,18 @@ test('uses the requested baseline when it is an older run of the same version', 
   assert.equal(result.changes[0].minutes.from, 30);
 });
 
+test('lists the stored runs that the latest run can be compared with', () => {
+  const db = openDb(':memory:');
+  seed(db, [
+    {id: 'r1', version: '5', at: '2026-12-20T08:00:00.000Z', projections: [threePm('a')]},
+    {id: 'r2', version: '6', at: '2026-12-20T09:00:00.000Z', projections: [threePm('a')]},
+    {id: 'r3', version: '6', at: '2026-12-20T10:00:00.000Z', projections: [threePm('a')]},
+    {id: 'r4', version: '6', at: '2026-12-20T11:00:00.000Z', projections: [threePm('a')]},
+  ]);
+  assert.deepEqual(getSpecialistChanges(db, options()).runs.map(run => run.runId), ['r3', 'r2']);
+  assert.deepEqual(getSpecialistChanges(db, options({baseRunId: 'r4'})).runs.map(run => run.runId), ['r3', 'r2']);
+});
+
 test('falls back to the previous run when the requested baseline is unknown or a different version', () => {
   const db = openDb(':memory:');
   seed(db, [
