@@ -29,7 +29,7 @@ function ensureSportLoaded(s){
 
 function sportForView(parsed){
   const view = parsed.view || 'players';
-  if (view === 'performance' || view === 'predictions' || view === 'today' || view === 'watchlist') return parsed.sport || 'basketball';
+  if (view === 'watchlist' || view === 'performance' || view === 'predictions' || view === 'today') return parsed.sport || 'basketball';
   return view === 'match' && parsed.sport !== 'football' ? 'basketball' : (parsed.sport || 'football');
 }
 
