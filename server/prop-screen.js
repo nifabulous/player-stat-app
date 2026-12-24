@@ -45,7 +45,7 @@ function linesAt(db, {gameId, provider, decision, oldest}) {
     if (!MARKETS.has(row.market) || !(captured <= decision && captured >= oldest)) continue;
     const key = `${row.playerId}|${row.market}`;
     const current = latest.get(key);
-    if (!current || captured > current.captured || (captured === current.captured && balance(row) < balance(current))) {
+    if (!current || (captured - current.captured || balance(current) - balance(row) || current.line - row.line) > 0) {
       latest.set(key, {...row, captured});
     }
   }
@@ -53,16 +53,20 @@ function linesAt(db, {gameId, provider, decision, oldest}) {
 }
 
 function forecastsAt(db, {gameId, season, decision, runId}) {
-  const rows = db.prepare(`SELECT p.id, p.player_id AS playerId, p.cutoff_at AS cutoffAt, p.generated_at AS generatedAt
+  const rows = db.prepare(`SELECT p.id, p.run_id AS runId, p.player_id AS playerId, p.cutoff_at AS cutoffAt,
+      p.generated_at AS generatedAt
     FROM player_predictions p JOIN prediction_runs r ON r.id = p.run_id
     WHERE p.game_id = ? AND r.sport = 'basketball' AND r.season = ? AND p.excluded_reason IS NULL
       AND (? IS NULL OR r.id = ?)`).all(gameId, season, runId, runId);
   const latest = new Map();
   for (const row of rows) {
     const cutoff = Date.parse(row.cutoffAt);
-    if (!(cutoff <= decision && Date.parse(row.generatedAt) <= decision)) continue;
+    const generated = Date.parse(row.generatedAt);
+    if (!(cutoff <= decision && generated <= decision)) continue;
     const current = latest.get(row.playerId);
-    if (!current || cutoff > current.cutoff) latest.set(row.playerId, {...row, cutoff});
+    if (!current || (cutoff - current.cutoff || generated - current.generated || row.runId.localeCompare(current.runId)) > 0) {
+      latest.set(row.playerId, {...row, cutoff, generated});
+    }
   }
   const read = db.prepare(`SELECT minutes_json AS minutes, production_json AS production,
       feature_snapshot_json AS feature, actual_json AS actual FROM player_predictions WHERE id = ?`);
@@ -103,7 +107,8 @@ function candidateFor(line, forecast, side) {
 
 function pickPerGame(candidates, {perGame = 2} = {}) {
   const ranked = [...candidates].sort((left, right) => TIER_RANK[left.tier] - TIER_RANK[right.tier]
-    || right.expectedValue - left.expectedValue);
+    || right.expectedValue - left.expectedValue
+    || left.playerId.localeCompare(right.playerId) || left.market.localeCompare(right.market));
   const players = new Set();
   const counts = new Map();
   return ranked.filter(item => {

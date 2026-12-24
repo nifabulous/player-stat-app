@@ -77,6 +77,35 @@ test('uses only the line and forecast that existed before the decision time', ()
   db.close();
 });
 
+test('breaks equal cutoffs by generation time, then run, whatever order the rows come in', () => {
+  const recent = [30, 30, 30, 30, 30, 30, 30, 30, 30, 10];
+  for (const order of [['old', 'new-a', 'new-b'], ['new-b', 'new-a', 'old']]) {
+    const db = fixture();
+    const runs = {old: [27, '2026-12-10T17:00:00.000Z'], 'new-a': [28, '2026-12-10T18:00:00.000Z'],
+      'new-b': [29, '2026-12-10T18:00:00.000Z']};
+    for (const run of order) {
+      const [estimate, generated] = runs[run];
+      addRun(db, run, EARLY);
+      addPrediction(db, {run, player: 'hot', cutoff: EARLY, estimate, recent, actual: {points: 31}});
+      db.prepare('UPDATE player_predictions SET generated_at = ? WHERE run_id = ?').run(generated, run);
+    }
+    addLine(db, {player: 'hot', line: 20.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+    assert.equal(runPropBacktest(db, {side: 'over'}).candidates[0].estimate, 29, order.join());
+    db.close();
+  }
+});
+
+test('breaks tied prices and tied picks the same way whatever order they come in', () => {
+  for (const lines of [[19.5, 21.5], [21.5, 19.5]]) {
+    const db = slate();
+    for (const line of lines) addLine(db, {player: 'hot', line, over: 1.9, under: 1.9, capturedAt: LATE});
+    assert.equal(runPropBacktest(db, {side: 'over'}).candidates.find(item => item.playerId === 'hot').line, 19.5);
+    db.close();
+  }
+  const tied = ['b', 'a'].map(playerId => ({gameId: 'g1', playerId, market: 'points', tier: 'A', expectedValue: 0.1}));
+  assert.equal(pickPerGame(tied, {perGame: 1})[0].playerId, 'a');
+});
+
 test('lines-as-of ignores later captures', () => {
   const db = slate();
   const {candidates} = runPropBacktest(db, {side: 'over', linesAsOf: '2026-12-10T12:00:00.000Z'});
