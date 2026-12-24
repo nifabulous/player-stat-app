@@ -193,7 +193,9 @@ test('parses Flashscore football import options without changing the live datase
     competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
-      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa'],
+      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa',
+      'fa-cup', 'efl-cup', 'copa-del-rey', 'coppa-italia', 'dfb-pokal', 'coupe-de-france', 'copa-libertadores', 'copa-sudamericana',
+      'afc-champions-league-elite', 'caf-champions-league', 'uefa-euro', 'africa-cup-of-nations'],
     maxMatches: undefined, includePlayerStats: true, migrate: true,
   });
 });
@@ -303,7 +305,9 @@ test('parses daily Flashscore refresh options with a bounded correction window',
     competitions: ['champions-league', 'europa-league', 'conference-league', 'nations-league', 'premier-league', 'la-liga', 'serie-a', 'bundesliga', 'ligue-1',
       'brasileirao', 'eredivisie', 'primeira-liga', 'argentina-liga-profesional', 'belgian-pro-league',
       'turkish-super-lig', 'saudi-pro-league', 'mls', 'liga-mx', 'j1-league', 'k-league-1', 'chinese-super-league',
-      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa'], refreshDays: 3, lineupLeadHours: 4,
+      'scottish-premiership', 'austrian-bundesliga', 'swiss-super-league', 'efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa',
+      'fa-cup', 'efl-cup', 'copa-del-rey', 'coppa-italia', 'dfb-pokal', 'coupe-de-france', 'copa-libertadores', 'copa-sudamericana',
+      'afc-champions-league-elite', 'caf-champions-league', 'uefa-euro', 'africa-cup-of-nations'], refreshDays: 3, lineupLeadHours: 4,
   });
 });
 

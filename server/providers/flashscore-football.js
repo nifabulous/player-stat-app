@@ -96,7 +96,7 @@ const OPT_IN_COMPETITIONS = Object.freeze([
   {key: 'dfb-pokal', label: 'DFB-Pokal', season: '2026/27', path: '/football/germany/dfb-pokal/results/', countryId: 81, tournamentId: 'MNEDyOlF'},
   {key: 'coupe-de-france', label: 'Coupe de France', season: '2026/27', path: '/football/france/coupe-de-france/results/', countryId: 77, tournamentId: 'AaHxMIcd'},
   {key: 'uefa-euro', label: 'UEFA Euro', season: '2028', path: '/football/europe/euro/results/', countryId: 6, tournamentId: 'KQMVOQ0g'},
-  {key: 'fifa-world-cup', label: 'FIFA World Cup', season: '2026', path: '/football/world/world-cup/results/', countryId: 8, tournamentId: 'lvUBR5F8'},
+  {key: 'fifa-world-cup', label: 'FIFA World Cup', season: '2026', path: '/football/world/world-championship/results/', countryId: 8, tournamentId: 'lvUBR5F8'},
   {key: 'africa-cup-of-nations', label: 'African Cup of Nations', season: '2027', path: '/football/africa/africa-cup-of-nations/results/', countryId: 1, tournamentId: '8bP2bXmH'},
   {key: 'copa-america', label: 'Copa America', season: '2024', path: '/football/south-america/copa-america/results/', countryId: 3, tournamentId: '02x8YFgF'},
   // Expanded daily slate and English U21 competitions (Flashscore IDs verified 2026-12-23).
@@ -118,7 +118,10 @@ const OPT_IN_COMPETITIONS = Object.freeze([
 // Opt-in competitions that have had a reviewed import into the live database, so the scheduled refresh keeps them
 // current. A competition joins this list only after its first import has been reviewed (team linking, held matches,
 // data completeness) and run live. The EFL Championship and 2. Bundesliga were imported on 2026-12-19.
-const SCHEDULED_OPT_IN_KEYS = Object.freeze(['efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa']);
+const SCHEDULED_OPT_IN_KEYS = Object.freeze(['efl-championship', '2-bundesliga', 'serie-b', 'la-liga-2', 'ligue-2', 'danish-superliga', 'greek-super-league', 'norwegian-eliteserien', 'allsvenskan', 'polish-ekstraklasa',
+  // Cups and tournaments still being played. The World Cup, Copa America and Club World Cup are over.
+  'fa-cup', 'efl-cup', 'copa-del-rey', 'coppa-italia', 'dfb-pokal', 'coupe-de-france', 'copa-libertadores', 'copa-sudamericana',
+  'afc-champions-league-elite', 'caf-champions-league', 'uefa-euro', 'africa-cup-of-nations']);
 
 const DEFAULT_COMPETITION_KEYS = Object.freeze([
   ...[...INTERNATIONAL_COMPETITIONS, ...TOP_DOMESTIC_COMPETITIONS].map(config => config.key),
