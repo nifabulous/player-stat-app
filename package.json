@@ -67,6 +67,7 @@
     "refresh-basketball-results": "node --disable-warning=ExperimentalWarning server/refresh-basketball-results.js",
     "import-basketball-results": "node --disable-warning=ExperimentalWarning server/import-basketball-results.js",
     "replay-predictions": "node --disable-warning=ExperimentalWarning server/replay-predictions.js",
+    "backtest:props": "node --disable-warning=ExperimentalWarning server/run-prop-backtest.js",
     "replay-football": "node --disable-warning=ExperimentalWarning server/replay-football-predictions.js",
     "repair-player-identity": "node --disable-warning=ExperimentalWarning scripts/repair-player-identity.js",
     "export-prediction-training": "node --disable-warning=ExperimentalWarning server/export-prediction-training.js",

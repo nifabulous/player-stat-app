@@ -1,0 +1,137 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {openDb} = require('../server/db');
+const {runPropBacktest, scoreSide, pickPerGame, summarize} = require('../server/prop-screen');
+const {parseArgs} = require('../server/run-prop-backtest');
+
+const TIP = '2026-12-11T00:00:00.000Z';
+const EARLY = '2026-12-10T17:00:00.000Z';
+const LATE = '2026-12-10T22:00:00.000Z';
+const AFTER = '2026-12-11T00:10:00.000Z';
+
+function fixture() {
+  const db = openDb(':memory:');
+  db.exec(`
+    INSERT INTO canonical_teams (id, sport, league, name, active) VALUES
+      ('home', 'basketball', 'NBA', 'Home Club', 1), ('away', 'basketball', 'NBA', 'Away Club', 1);
+    INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+      VALUES ('g1', 'basketball', 'NBA', '2026/27', '${TIP}', 'final', 'home', 'away', 'fixture', '${TIP}');
+  `);
+  for (const id of ['hot', 'warm', 'cold', 'sat']) {
+    db.prepare('INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES (?, ?, ?, ?)')
+      .run(id, 'basketball', `Player ${id}`, EARLY);
+  }
+  return db;
+}
+
+function addRun(db, id, cutoff) {
+  db.prepare(`INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json)
+    VALUES (?, 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, ?, ?, 'succeeded', '{}')`).run(id, cutoff, cutoff);
+}
+
+function addPrediction(db, {run, player, cutoff, estimate, recent, actual, usageFactor = 1, minutes = 34, status = 'unknown'}) {
+  const feature = {availability: {effectiveStatus: status}, teammateAbsence: {usageFactor}, recent: recent.map(points => ({points}))};
+  db.prepare(`INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at,
+      feature_snapshot_json, minutes_json, production_json, probabilities_json, actual_json, actual_recorded_at)
+    VALUES (?, ?, 'g1', ?, ?, ?, ?, ?, ?, '{}', ?, ?)`)
+    .run(`${run}:${player}`, run, player, cutoff, cutoff, JSON.stringify(feature), JSON.stringify({estimate: minutes}),
+      JSON.stringify({points: {estimate, deviation: 5}}), JSON.stringify(actual), AFTER);
+}
+
+function addLine(db, {player, line, over, under, capturedAt, provider = 'stake-sportsbook'}) {
+  db.prepare(`INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line, over_odds, under_odds, payload_json, imported_at)
+    VALUES (?, ?, ?, 'g1', ?, 'player', 'points', ?, ?, ?, '{}', ?)`)
+    .run(`${provider}:${player}:${capturedAt}:${line}`, provider, capturedAt, player, line, over, under, capturedAt);
+}
+
+// hot clears the market on model and history, warm only mildly, cold not at all, sat did not play.
+function slate() {
+  const db = fixture();
+  addRun(db, 'pre', EARLY);
+  addRun(db, 'post', AFTER);
+  const nines = [30, 30, 30, 30, 30, 30, 30, 30, 30, 10];
+  addPrediction(db, {run: 'pre', player: 'hot', cutoff: EARLY, estimate: 28, recent: nines, actual: {points: 31}});
+  addPrediction(db, {run: 'post', player: 'hot', cutoff: AFTER, estimate: 5, recent: nines, actual: {points: 31}});
+  const sixes = [22, 22, 22, 22, 22, 22, 15, 15, 15, 15];
+  addPrediction(db, {run: 'pre', player: 'warm', cutoff: EARLY, estimate: 21, recent: sixes, actual: {points: 12}});
+  const low = [18, 18, 18, 18, 18, 18, 18, 18, 18, 18];
+  addPrediction(db, {run: 'pre', player: 'cold', cutoff: EARLY, estimate: 18, recent: low, actual: {points: 25}, usageFactor: 1.1});
+  addPrediction(db, {run: 'pre', player: 'sat', cutoff: EARLY, estimate: 28, recent: nines, actual: {played: false}});
+  addLine(db, {player: 'hot', line: 18.5, over: 1.9, under: 1.9, capturedAt: '2026-12-10T12:00:00.000Z'});
+  addLine(db, {player: 'hot', line: 20.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+  addLine(db, {player: 'hot', line: 40.5, over: 1.9, under: 1.9, capturedAt: AFTER});
+  addLine(db, {player: 'warm', line: 19.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+  addLine(db, {player: 'cold', line: 20.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+  addLine(db, {player: 'sat', line: 20.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+  return db;
+}
+
+test('uses only the line and forecast that existed before the decision time', () => {
+  const db = slate();
+  const {candidates} = runPropBacktest(db, {side: 'over'});
+  const hot = candidates.find(item => item.playerId === 'hot');
+  assert.equal(hot.line, 20.5);
+  assert.equal(hot.estimate, 28);
+  db.close();
+});
+
+test('lines-as-of ignores later captures', () => {
+  const db = slate();
+  const {candidates} = runPropBacktest(db, {side: 'over', linesAsOf: '2026-12-10T12:00:00.000Z'});
+  assert.deepEqual(candidates.map(item => [item.playerId, item.line]), [['hot', 18.5]]);
+  db.close();
+});
+
+test('scores a side and assigns the strict tier only when model and history both clear the market', () => {
+  const base = {side: 'over', line: 20.5, marketProbability: 0.5, minutes: 34, deviation: 5};
+  assert.equal(scoreSide({...base, estimate: 28, hits: 9}).tier, 'A');
+  assert.equal(scoreSide({...base, estimate: 22, hits: 5}).tier, 'B');
+  assert.equal(scoreSide({...base, estimate: 18, hits: 3}).tier, 'C');
+  assert.equal(scoreSide({...base, estimate: 28, hits: 9, minutes: 26}).tier, 'B');
+});
+
+test('picks distinct players per game, strict tier first, and grades wins, losses and voids', () => {
+  const db = slate();
+  const result = runPropBacktest(db, {side: 'over', perGame: 4});
+  const byPlayer = Object.fromEntries(result.picks.map(item => [item.playerId, item]));
+  assert.equal(result.picks[0].tier, 'A');
+  assert.equal(byPlayer.hot.status, 'won');
+  assert.equal(byPlayer.warm.status, 'lost');
+  assert.equal(byPlayer.sat.status, 'void');
+  assert.equal(result.summary.picks.wins, 2);
+  assert.equal(result.summary.picks.settled, 3);
+  assert.equal(result.summary.picks.voids, 1);
+  assert.equal(result.summary.picks.roi, 0.267);
+  assert.equal(runPropBacktest(db, {side: 'over', perGame: 1}).picks.length, 1);
+  db.close();
+});
+
+test('skips Unders when a teammate absence raises usage', () => {
+  const db = slate();
+  const {candidates} = runPropBacktest(db, {side: 'under'});
+  assert.equal(candidates.some(item => item.playerId === 'cold'), false);
+  assert.equal(candidates.some(item => item.playerId === 'warm'), true);
+  db.close();
+});
+
+test('summary excludes pushes and voids from hit rate and reports an interval', () => {
+  const summary = summarize([
+    {status: 'won', profit: 0.9, probability: 0.6}, {status: 'lost', profit: -1, probability: 0.6},
+    {status: 'push', profit: 0, probability: 0.6}, {status: 'void', profit: 0, probability: 0.6},
+  ]);
+  assert.equal(summary.settled, 2);
+  assert.equal(summary.hitRate, 0.5);
+  assert.equal(summary.expectedWins, 1.2);
+  assert.ok(summary.interval[0] < 0.5 && summary.interval[1] > 0.5);
+  assert.deepEqual(pickPerGame([], {perGame: 2}), []);
+});
+
+test('command line options are validated', () => {
+  assert.equal(parseArgs(['--side', 'under', '--per-game', '3', '--lead-minutes', '0']).perGame, 3);
+  assert.throws(() => parseArgs(['--side', 'sideways']), /--side/);
+  assert.throws(() => parseArgs(['--from', 'yesterday']), /--from/);
+  assert.throws(() => parseArgs(['--per-game', '0']), /--per-game/);
+  assert.throws(() => parseArgs(['--nope']), /unknown argument/);
+});
