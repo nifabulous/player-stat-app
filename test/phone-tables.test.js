@@ -112,18 +112,23 @@ test('the forecasts table asks for its own layout and offers the other markets',
   assert.match(panels, /data-forecast-more aria-expanded="false">All markets</);
 });
 
-test('a page change looks only at new tables, and the full pass looks at all of them', () => {
+test('a page change looks only inside what it added, and the full pass looks at every table', () => {
+  let searches = 0;
   const tables = [];
-  const window = {document: {addEventListener: () => {}, querySelectorAll: () => tables}};
+  const window = {document: {addEventListener: () => {}, querySelectorAll: () => { searches++; return tables; }}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'phone-tables.js'), 'utf8'), {window, WeakSet});
   const rows = [[cell('a')]];
-  tables.push(table({headers: ['A'], rows}));
-  window.PSLPhoneTables.apply({onlyNew: true});
+  const found = table({headers: ['A'], rows});
+  const records = nodes => [{addedNodes: nodes}];
+  const holder = {nodeType: 1, matches: () => false, querySelectorAll: () => [found]};
+  window.PSLPhoneTables.apply(records([{nodeType: 3}, holder]));
   assert.equal(rows[0][0].getAttribute('data-label'), 'A');
+  assert.equal(searches, 0, 'a page change never searches the whole document');
   const added = cell('b');
-  tables[0].body.rows.push(node({cells: [added]}));
-  window.PSLPhoneTables.apply({onlyNew: true});
+  found.body.rows.push(node({cells: [added]}));
+  window.PSLPhoneTables.apply(records([holder]));
   assert.equal(added.getAttribute('data-label'), null, 'a known table is not walked again on a page change');
+  tables.push(found);
   window.PSLPhoneTables.apply();
   assert.equal(added.getAttribute('data-label'), 'A');
 });

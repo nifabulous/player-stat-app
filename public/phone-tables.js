@@ -86,16 +86,23 @@
     if (cell && row.scrollWidth > row.clientWidth) row.scrollLeft = cell.offsetLeft - row.offsetLeft - 4;
   }
 
-  // Every page change asks for new tables only, which costs one query. A table whose rows changed in place is caught
-  // by the full pass that follows.
   const seen = new WeakSet();
-  function apply({onlyNew = false} = {}) {
-    for (const table of doc.querySelectorAll('.tableWrap table')) {
-      if (onlyNew && seen.has(table)) continue;
-      const first = !seen.has(table);
-      seen.add(table);
-      if (labelCards(table) && first) showSorted(table);
-    }
+  function layOut(table) {
+    const first = !seen.has(table);
+    seen.add(table);
+    if (labelCards(table) && first) showSorted(table);
+  }
+
+  // The tables inside what a page change added, so an unrelated change searches only its own nodes.
+  const addedTables = records => records.flatMap(record => [...record.addedNodes])
+    .filter(node => node.nodeType === 1)
+    .flatMap(node => (node.matches('table') ? [node] : [...node.querySelectorAll('table')]));
+
+  // With the change records, only new tables are laid out. Without them, every table is, which catches rows that
+  // changed in place.
+  function apply(records) {
+    if (!records) doc.querySelectorAll('.tableWrap table').forEach(layOut);
+    else addedTables(records).filter(table => !seen.has(table) && table.closest('.tableWrap')).forEach(layOut);
   }
   return {...pure, apply};
 });
