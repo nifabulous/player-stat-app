@@ -54,10 +54,9 @@ function runPlayers(db, runId) {
 }
 
 // Runs over the whole slate, oldest first. A run limited to one game says nothing about the other games.
-function slateRuns(db, agentName, season) {
-  return completedRuns(db, {agentName, season, limit: RUNS_READ}).filter(run => {
-    try { return !JSON.parse(run.scopeJson || '{}').gameId; } catch (error) { return true; }
-  }).reverse();
+function slateRuns(db, agentName, season, nowMs) {
+  return completedRuns(db, {agentName, season, limit: RUNS_READ, slateOnly: true, completedBy: new Date(nowMs).toISOString()})
+    .reverse().map(run => ({...run, players: runPlayers(db, run.id)}));
 }
 
 // The player's forecasts in each run, oldest run first. A run that finished after tip-off is not a forecast of that game.
@@ -189,8 +188,7 @@ function nextGame(db, teamId, season, nowMs) {
 function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().toISOString(), days = DEFAULT_DAYS}) {
   const nowMs = Date.parse(now);
   const agents = Object.keys(AGENTS);
-  const runs = Object.fromEntries(agents.map(agent => [agent, slateRuns(db, AGENTS[agent].agentName, season)
-    .filter(run => Date.parse(run.completedAt) <= nowMs).map(run => ({...run, players: runPlayers(db, run.id)}))]));
+  const runs = Object.fromEntries(agents.map(agent => [agent, slateRuns(db, AGENTS[agent].agentName, season, nowMs)]));
   const injuries = injurySpans(db, season, nowMs);
   const findPlayer = db.prepare("SELECT id, COALESCE(preferred_name, display_name) AS name FROM canonical_players WHERE id = ? AND sport = 'basketball'");
   const missing = [];

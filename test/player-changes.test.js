@@ -77,6 +77,15 @@ test('a new version, a new game and a one-game run are not changes', () => {
   assert.deepEqual(only(read(db)).changes, []);
 });
 
+test('many one-game runs and later runs do not crowd out the slate runs', () => {
+  const db = fixture();
+  addRun(db, 'r1', '2026-12-24T06:00:00.000Z', [threePm('a')]);
+  addRun(db, 'r2', '2026-12-24T07:00:00.000Z', [threePm('a', {expectedTpm: 2.4})]);
+  for (let i = 0; i < 20; i++) addRun(db, `one${i}`, `2026-12-24T08:${10 + i}:00.000Z`, [], {gameId: 'g9'});
+  for (let i = 0; i < 20; i++) addRun(db, `later${i}`, `2026-12-24T13:${10 + i}:00.000Z`, []);
+  assert.deepEqual(only(read(db)).changes.map(change => change.expected.to), [2.4]);
+});
+
 test('a player dropped before tip-off is reported, and a game that has started is not', () => {
   const db = fixture();
   const played = {gameId: 'g0', scheduledAt: '2026-12-24T09:00:00.000Z'};

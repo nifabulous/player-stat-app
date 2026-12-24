@@ -113,15 +113,20 @@ function loadProjections(db, runId) {
   }
 }
 
-// Newest first. A run counts only once it has completed.
-function completedRuns(db, {agentName, sport = 'basketball', season, limit = RUN_WINDOW}) {
+// Newest first. A run counts only once it has completed. slateOnly leaves out runs limited to one game, and
+// completedBy leaves out runs that finished after that time. Both apply before the limit.
+function completedRuns(db, {agentName, sport = 'basketball', season, limit = RUN_WINDOW, slateOnly = false, completedBy = null}) {
+  const args = [agentName, sport, season];
+  if (completedBy) args.push(completedBy);
   return db.prepare(`
-    SELECT id, agent_version AS agentVersion, completed_at AS completedAt, scope_json AS scopeJson
+    SELECT id, agent_version AS agentVersion, completed_at AS completedAt
     FROM agent_runs
     WHERE agent_name = ? AND sport = ? AND season = ? AND status = 'completed' AND completed_at IS NOT NULL
+      ${slateOnly ? "AND CASE WHEN json_valid(scope_json) THEN json_extract(scope_json, '$.gameId') END IS NULL" : ''}
+      ${completedBy ? 'AND julianday(completed_at) <= julianday(?)' : ''}
     ORDER BY started_at DESC, id DESC
     LIMIT ?
-  `).all(agentName, sport, season, limit);
+  `).all(...args, limit);
 }
 
 function getSpecialistChanges(db, {agent, sport = 'basketball', season = '2026/27', baseRunId = null} = {}) {
