@@ -7,6 +7,7 @@ const {openDb} = require('../server/db');
 const {importMarketLines} = require('../server/market-lines');
 const {marketLineHistory, closingLineValue} = require('../server/market-history');
 const {movement} = require('../server/performance-report');
+const {closingQuote} = require('../server/market-math');
 
 function fixture(db) {
   db.exec(`
@@ -24,6 +25,17 @@ function snapshot(db, capturedAt, line, overOdds = 1.91, underOdds = 1.91) {
   importMarketLines(db, {provider: 'stake-sportsbook', capturedAt, now: capturedAt, rows: [{
     gameId: 'hist-game', playerId: 'hist-player', market: 'points', line, overOdds, underOdds,
   }]});
+}
+
+// One capture as SportyBet returns it: the main line, alternate lines priced for both sides, and a ladder of
+// one-sided "over" prices. IDs are random in production, so here the highest line gets the highest ID.
+function ladderCapture(db, capturedAt, main) {
+  const both = (line, overOdds, underOdds) => ({gameId: 'hist-game', playerId: 'hist-player', market: 'points', line, overOdds, underOdds});
+  const rung = (line, odds) => ({gameId: 'hist-game', playerId: 'hist-player', market: 'points', selection: 'over', line, odds});
+  importMarketLines(db, {provider: 'sportybet', capturedAt, now: capturedAt, rows: [
+    rung(main - 5, 1.1), both(main - 2, 1.45, 2.6), both(main, 1.88, 1.86), both(main + 2, 2.7, 1.42), rung(main + 5, 4.2),
+  ]});
+  db.exec("UPDATE market_lines SET id = printf('%s %06.1f', captured_at, line)");
 }
 
 test('builds opening, latest, and pre-tip closing market snapshots', () => {
@@ -102,4 +114,83 @@ test('history uses the true opening capture even when response rows are limited'
   assert.equal(history.opening.line, 20.5);
   assert.equal(history.rows.length, 2);
   db.close();
+});
+
+test('a missing closing price is never read as odds of 0', () => {
+  const unavailable = {available: false, lineValue: null, priceValue: null, favorable: null};
+  for (const missing of [null, undefined, '']) {
+    for (const side of ['over', 'under']) {
+      for (const line of [19.5, 20.5, 21.5]) {
+        const closing = {line, overOdds: 1.9, underOdds: 1.9, [`${side}Odds`]: missing};
+        assert.deepEqual(closingLineValue({recommendation: {side, line: 20.5, odds: 1.91}, closing}), unavailable, `${side}, close ${line} at ${missing}`);
+      }
+    }
+  }
+});
+
+test('a missing line or entry price is never read as 0', () => {
+  const recommendation = {side: 'over', line: 20.5, odds: 1.91};
+  const closing = {line: 20.5, overOdds: 1.8, underOdds: 2};
+  for (const missing of [null, undefined, '']) {
+    assert.equal(closingLineValue({recommendation, closing: {...closing, line: missing}}).available, false, `closing line ${missing}`);
+    assert.equal(closingLineValue({recommendation: {...recommendation, line: missing}, closing}).available, false, `entry line ${missing}`);
+    assert.equal(closingLineValue({recommendation: {...recommendation, odds: missing}, closing}).available, false, `entry odds ${missing}`);
+  }
+});
+
+test('each snapshot is the main line of its capture, not an arbitrary alternate line', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  ladderCapture(db, '2026-12-02T08:00:00.000Z', 20.5);
+  ladderCapture(db, '2026-12-02T10:00:00.000Z', 21.5);
+  ladderCapture(db, '2026-12-02T11:05:00.000Z', 23.5);
+  const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points'});
+  assert.deepEqual([history.opening.line, history.closing.line, history.latest.line], [20.5, 21.5, 23.5]);
+  assert.equal(history.lineMovement, 1);
+  assert.equal(history.overOddsMovement, 0);
+  assert.equal(history.closingForLine, null, 'no pick was given');
+  db.close();
+});
+
+test('a pick is compared with its own line while the closing capture still offers it for both sides', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  ladderCapture(db, '2026-12-02T10:00:00.000Z', 21.5);
+  const closingFor = line => marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line}).closingForLine;
+  assert.deepEqual([closingFor(19.5).line, closingFor(19.5).overOdds], [19.5, 1.45]);
+  assert.equal(closingFor(20.5).line, 21.5, 'the line is gone, so the main line stands in');
+  assert.equal(closingFor(16.5).line, 21.5, 'a one-sided ladder price is not a closing price');
+  assert.equal(marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 19.5}).closing.line, 21.5,
+    'the market history does not depend on the pick');
+  db.close();
+});
+
+test('the row limit never hides the closing capture or part of it', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  ladderCapture(db, '2026-12-02T10:00:00.000Z', 21.5);
+  ladderCapture(db, '2026-12-02T11:05:00.000Z', 23.5);
+  const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', limit: 2});
+  assert.equal(history.rows.length, 2);
+  assert.equal(history.closing.line, 21.5);
+  db.close();
+});
+
+test('a market without over and under prices still reports its last row', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  for (const [capturedAt, odds] of [['2026-12-02T08:00:00.000Z', 1.7], ['2026-12-02T10:00:00.000Z', 1.6]]) {
+    importMarketLines(db, {provider: 'fixture', capturedAt, now: capturedAt, rows: [{gameId: 'hist-game', teamId: 'hist-home', market: 'moneyline', odds}]});
+  }
+  const history = marketLineHistory(db, {gameId: 'hist-game', teamId: 'hist-home', market: 'moneyline'});
+  assert.deepEqual([history.opening.odds, history.closing.odds, history.latest.odds], [1.7, 1.6, 1.6]);
+  db.close();
+});
+
+test('the main line does not depend on the order of the rows', () => {
+  const rows = [{line: 21.5, overOdds: 2, underOdds: 1.8}, {line: 19.5, overOdds: 1.8, underOdds: 2}, {line: null, overOdds: 1.9, underOdds: 1.9}];
+  assert.equal(closingQuote(rows, 20.5).row.line, 19.5, 'equally close to even, so the lower line');
+  assert.equal(closingQuote([...rows].reverse(), 20.5).row.line, 19.5);
+  assert.equal(closingQuote(rows, 21.5).row.line, 21.5);
+  assert.equal(closingQuote([rows[2]]), null, 'a row without a line is never used');
 });

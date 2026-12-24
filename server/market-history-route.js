@@ -36,8 +36,9 @@ function handleMarketHistoryRequest(db, url, {send}) {
   if (entryLine !== null && (!Number.isFinite(Number(entryLine)) || !Number.isFinite(Number(entryOdds)) || Number(entryOdds) <= 1)) {
     return send(400, {error: 'line and odds must be valid decimal values'});
   }
-  const history = marketLineHistory(db, {gameId, playerId, teamId, scope, market, selection, provider, scheduledAt, limit: Number(limitText)});
-  const clv = side ? closingLineValue({recommendation: {side, line: Number(entryLine), odds: Number(entryOdds)}, closing: history.closing}) : null;
+  const history = marketLineHistory(db, {gameId, playerId, teamId, scope, market, selection, provider, scheduledAt,
+    line: entryLine === null ? null : Number(entryLine), limit: Number(limitText)});
+  const clv = side ? closingLineValue({recommendation: {side, line: Number(entryLine), odds: Number(entryOdds)}, closing: history.closingForLine}) : null;
   return send(200, {researchOnly: true, history, closingLineValue: clv});
 }
 
