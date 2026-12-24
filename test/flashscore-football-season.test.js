@@ -34,6 +34,7 @@ test('reads the season from the page heading in both formats', () => {
   assert.ok(pageShowsSeason('2026/27', '2026'), 'J1 League is configured by its start year');
   assert.ok(pageShowsSeason('2026/27', '2026/2027'));
   assert.ok(!pageShowsSeason('2027', '2026'));
+  assert.ok(!pageShowsSeason(null, '2026'));
 });
 
 test('a rolled over season page is filed under the season it shows, not the configured one', async () => {
@@ -57,6 +58,18 @@ test('asking for a season the default page no longer shows reads that season fro
   await assert.rejects(() => fetchFlashscoreFootballCompetition({
     competition: 'allsvenskan', season: '2025', fetchImpl: fakeFetch({results: page('2027')}), includePlayerStats: false,
   }), /season 2025 shows 2027/);
+});
+
+test('a named season is never taken on trust from a page that does not say which season it is', async () => {
+  const silent = page('');
+  const data = await fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', season: '2026', includePlayerStats: false,
+    fetchImpl: fakeFetch({'/allsvenskan/results/': silent, '/allsvenskan-2026/results/': page('2026')}),
+  });
+  assert.equal(data.season, '2026');
+  await assert.rejects(() => fetchFlashscoreFootballCompetition({
+    competition: 'allsvenskan', season: '2026', fetchImpl: fakeFetch({results: silent}), includePlayerStats: false,
+  }), /season 2026 shows no season/);
 });
 
 test('re-importing a misfiled fixture moves the match to its season, and finds what was left overdue', async () => {

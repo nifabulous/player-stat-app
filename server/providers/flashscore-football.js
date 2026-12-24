@@ -458,7 +458,7 @@ async function fetchFlashscoreFootballCompetition({
     pageHtml = await fetchText(`https://www.flashscore.com${pagePath}`, fetchImpl);
     shown = parseFlashscorePageSeason(pageHtml);
   }
-  if (wanted && !pageShowsSeason(shown, wanted)) throw new Error(`Flashscore page for ${configured.key} season ${wanted} shows ${shown}`);
+  if (wanted && !pageShowsSeason(shown, wanted)) throw new Error(`Flashscore page for ${configured.key} season ${wanted} shows ${shown || 'no season'}`);
   const requestedSeason = wanted || shown || configured.season;
   const initial = parseFlashscoreResultsPage(pageHtml);
   const pageConfig = parseFlashscoreTournamentPage(pageHtml);

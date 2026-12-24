@@ -8,10 +8,11 @@ function parseFlashscorePageSeason(html = '') {
   return label ? label.replace(/\/\d{2}(\d{2})$/, '/$1') : null;
 }
 
-// Whether a page showing `shown` is the season that was asked for. A calendar-style "2026" also names the split season
-// that starts that year, which is how J1 League is configured.
+// Whether a page showing `shown` is confirmed to be the season that was asked for. A page that does not say is not
+// confirmation. A calendar-style "2026" also names the split season that starts that year, which is how J1 League is
+// configured.
 function pageShowsSeason(shown, wanted) {
-  if (!shown) return true;
+  if (!shown) return false;
   const asked = String(wanted).trim().replace(/\/\d{2}(\d{2})$/, '/$1');
   return shown === asked || (/^\d{4}$/.test(asked) && shown.startsWith(`${asked}/`));
 }
