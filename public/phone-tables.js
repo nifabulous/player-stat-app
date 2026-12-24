@@ -30,15 +30,18 @@
     role(table, 'table');
     head.forEach(cell => { role(cell, 'columnheader'); if (!cell.querySelector('button')) cell.setAttribute('data-plain', ''); });
     role(table.tHead.rows[0], 'row');
-    for (const body of table.tBodies) {
-      for (const row of body.rows) {
+    for (const section of [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])]) {
+      for (const row of section.rows) {
         role(row, 'row');
-        [...row.cells].forEach((cell, index) => {
+        let column = 0; // A cell that spans moves every later cell along.
+        for (const cell of row.cells) {
+          const label = labels[column] || '';
+          column += cell.colSpan;
           role(cell, cell.tagName === 'TH' ? 'rowheader' : 'cell');
-          if (cell.hasAttribute('data-label')) return;
-          cell.setAttribute('data-label', cell.colSpan > 1 ? '' : labels[index] || '');
+          if (cell.hasAttribute('data-label')) continue;
+          cell.setAttribute('data-label', cell.colSpan > 1 ? '' : label);
           if (cell.colSpan > 1 || text(cell).length > WIDE_TEXT) cell.setAttribute('data-wide', '');
-        });
+        }
       }
     }
     return true;

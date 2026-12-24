@@ -13,14 +13,14 @@ function node(extra = {}) {
     setAttribute: (name, value) => map.set(name, String(value)), ...extra};
 }
 const cell = (textContent, extra = {}) => node({tagName: 'TD', textContent, ...extra});
-function table({headers, rows, classes = [], heat = false}) {
+function table({headers, rows, classes = [], heat = false, foot = null}) {
   const wrap = node();
   const head = {cells: headers.map(header => (typeof header === 'string' ? cell(header, {tagName: 'TH'}) : header))};
   head.setAttribute = node().setAttribute;
   head.hasAttribute = () => false;
   const body = {rows: rows.map(cells => node({cells}))};
   return {...node(), wrap, head, body, closest: () => wrap, matches: selector => selector.split(',').some(one => classes.includes(one.slice(1))),
-    querySelector: selector => (selector === '.perf-heat' && heat ? {} : null), tHead: {rows: [head]}, tBodies: [body]};
+    querySelector: selector => (selector === '.perf-heat' && heat ? {} : null), tHead: {rows: [head]}, tBodies: [body], tFoot: foot && {rows: foot.map(cells => node({cells}))}};
 }
 
 test('each cell is labelled with its column, long values take a full row and roles are written out', () => {
@@ -31,6 +31,15 @@ test('each cell is labelled with its column, long values take a full row and rol
   assert.deepEqual(rows[0].map(item => item.getAttribute('data-label')), ['Date', 'Home', 'Score']);
   assert.deepEqual(rows[0].map(item => item.hasAttribute('data-wide')), [false, true, false]);
   assert.deepEqual([found.getAttribute('role'), rows[0][0].getAttribute('role'), found.head.cells[0].getAttribute('role')], ['table', 'cell', 'columnheader']);
+});
+
+test('a spanning cell does not shift the labels after it, and footer rows are labelled too', () => {
+  const rows = [[cell('Total', {colSpan: 2}), cell('12')]];
+  const foot = [[cell('All'), cell('3'), cell('12')]];
+  const found = table({headers: ['Team', 'Games', 'Points'], rows, foot});
+  assert.equal(labelCards(found), true);
+  assert.deepEqual(rows[0].map(item => item.getAttribute('data-label')), ['', 'Points']);
+  assert.deepEqual(foot[0].map(item => [item.getAttribute('data-label'), item.getAttribute('role')]), [['Team', 'cell'], ['Games', 'cell'], ['Points', 'cell']]);
 });
 
 test('a header that sorts stays as a row of buttons, and a hidden header label is not repeated', () => {
