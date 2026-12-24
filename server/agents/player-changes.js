@@ -11,8 +11,8 @@ const {AGENTS, completedRuns, diffProjections, snapshot} = require('./specialist
 const MAX_PLAYERS = 60;
 const MAX_DAYS = 30;
 const DEFAULT_DAYS = 7;
-const RUNS_READ = 16;
-const RUNS_CACHED = 40;
+const MAX_RUNS = 48; // Per specialist. A week holds about 20.
+const RUNS_CACHED = 100;
 const GAMES_PER_SPECIALIST = 3;
 const CHANGES_PER_PLAYER = 40;
 const DAY_MS = 86_400_000;
@@ -56,10 +56,14 @@ function runPlayers(db, runId) {
   return players;
 }
 
-// Runs over the whole slate, in the order they finished. A run limited to one game says nothing about the other games.
-function slateRuns(db, agentName, season, nowMs) {
-  return completedRuns(db, {agentName, season, limit: RUNS_READ, slateOnly: true, byFinish: true, completedBy: new Date(nowMs).toISOString()})
-    .reverse().map(run => ({...run, players: runPlayers(db, run.id)}));
+// Runs over the whole slate, in the order they finished: every run since `fromMs`, and the one before it to compare
+// with. A run limited to one game says nothing about the other games. `complete` is false when there were too many to read.
+function slateRuns(db, agentName, season, nowMs, fromMs) {
+  const stored = completedRuns(db, {agentName, season, limit: MAX_RUNS + 1, slateOnly: true, byFinish: true, completedBy: new Date(nowMs).toISOString()});
+  const before = stored.findIndex(run => Date.parse(run.completedAt) < fromMs);
+  const wanted = before === -1 ? stored : stored.slice(0, before + 1);
+  const runs = wanted.slice(0, MAX_RUNS).reverse().map(run => ({...run, players: runPlayers(db, run.id)}));
+  return {runs, complete: wanted.length <= MAX_RUNS};
 }
 
 // The player's forecasts in each run, oldest run first. A run that finished after tip-off is not a forecast of that game.
@@ -195,8 +199,9 @@ function nextGame(db, teamId, season, nowMs) {
 
 function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().toISOString(), days = DEFAULT_DAYS}) {
   const nowMs = Date.parse(now);
+  const fromMs = nowMs - days * DAY_MS;
   const agents = Object.keys(AGENTS);
-  const runs = Object.fromEntries(agents.map(agent => [agent, slateRuns(db, AGENTS[agent].agentName, season, nowMs)]));
+  const history = Object.fromEntries(agents.map(agent => [agent, slateRuns(db, AGENTS[agent].agentName, season, nowMs, fromMs)]));
   const injuries = injurySpans(db, season, nowMs);
   const findPlayer = db.prepare("SELECT id, COALESCE(preferred_name, display_name) AS name FROM canonical_players WHERE id = ? AND sport = 'basketball'");
   const missing = [];
@@ -206,21 +211,24 @@ function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().t
     if (!player) { missing.push(playerId); continue; }
     const team = playerTeam(db, playerId, season, nowMs, injuries.teams.get(playerId));
     const availability = availabilityOf(injuries, playerId);
-    const forecasts = Object.fromEntries(agents.map(agent => [agent, playerForecasts(runs[agent], playerId)]));
+    const forecasts = Object.fromEntries(agents.map(agent => [agent, playerForecasts(history[agent].runs, playerId)]));
     const changes = [...availability.changes, ...agents.flatMap(agent => projectionChanges(agent, forecasts[agent], playerId))]
-      .filter(change => Date.parse(change.at) >= nowMs - days * DAY_MS)
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id)).slice(0, CHANGES_PER_PLAYER);
+      .filter(change => Date.parse(change.at) >= fromMs)
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
     players.push({
       playerId, name: player.name, team: team?.name || null, availability: availability.current, nextGame: nextGame(db, team?.id, season, nowMs),
-      games: Object.fromEntries(agents.map(agent => [agent, gameHistory(agent, forecasts[agent])])), changes,
+      games: Object.fromEntries(agents.map(agent => [agent, gameHistory(agent, forecasts[agent])])),
+      changes: changes.slice(0, CHANGES_PER_PLAYER), changesOmitted: Math.max(0, changes.length - CHANGES_PER_PLAYER),
     });
   }
   const checkedAt = injuries.snapshots.at(-1);
   return {
     season, generatedAt: new Date(nowMs).toISOString(), days, injuriesCheckedAt: checkedAt ? new Date(checkedAt).toISOString() : null,
     specialists: Object.fromEntries(agents.map(agent => {
-      const latest = runs[agent].at(-1);
-      return [agent, latest ? {completedAt: latest.completedAt, agentVersion: latest.agentVersion} : null];
+      const {runs, complete} = history[agent];
+      const latest = runs.at(-1);
+      // When complete is false, changes before comparedFrom are not in the answer.
+      return [agent, latest ? {completedAt: latest.completedAt, agentVersion: latest.agentVersion, comparedFrom: runs[0].completedAt, complete} : null];
     })),
     players, missing,
   };

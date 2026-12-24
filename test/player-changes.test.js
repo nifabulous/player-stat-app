@@ -95,6 +95,24 @@ test('overlapping runs are compared in the order they finished', () => {
   assert.equal(result.specialists['three-pm'].completedAt, '2026-12-24T07:30:00.000Z');
 });
 
+test('every run in the window is read with the one before it, and anything left out is counted', () => {
+  const minutesAgo = count => new Date(Date.parse(NOW) - count * 60_000).toISOString();
+  const db = fixture();
+  addRun(db, 'first', '2026-12-10T07:00:00.000Z', [threePm('a', {expectedTpm: 9})]);
+  addRun(db, 'baseline', '2026-12-16T07:00:00.000Z', [threePm('a', {expectedTpm: 1})]);
+  for (let i = 0; i < 45; i++) addRun(db, `r${i}`, minutesAgo(1000 - i), [threePm('a', {expectedTpm: i < 44 ? 2 : 3})]);
+  const result = read(db);
+  assert.deepEqual(only(result).changes.map(change => [change.expected.from, change.expected.to]), [[2, 3], [1, 2]]);
+  assert.deepEqual([result.specialists['three-pm'].complete, result.specialists['three-pm'].comparedFrom, only(result).changesOmitted], [true, '2026-12-16T07:00:00.000Z', 0]);
+
+  for (let i = 0; i < 10; i++) addRun(db, `more${i}`, minutesAgo(900 - i), [threePm('a', {expectedTpm: 3})]);
+  for (let i = 0; i < 46; i++) addRun(db, `flip${i}`, minutesAgo(800 - i), [threePm('a', {expectedTpm: i % 2 ? 1 : 2})]);
+  const crowded = read(db);
+  assert.equal(crowded.specialists['three-pm'].complete, false);
+  assert.equal(only(crowded).changes.length, 40);
+  assert.equal(only(crowded).changesOmitted, 6);
+});
+
 test('a player dropped before tip-off is reported, and a game that has started is not', () => {
   const db = fixture();
   const played = {gameId: 'g0', scheduledAt: '2026-12-24T09:00:00.000Z'};
@@ -133,7 +151,7 @@ test('failed and skipped runs are ignored, and both specialists are read', () =>
   addRun(db, 'r3', '2026-12-24T10:00:00.000Z', [pf('a', {expectedPersonalFouls: 3, probabilities: {p3Plus: 0.5, p4Plus: 0.2}})], {agent: 'pf-specialist', version: '1'});
   const result = read(db);
   assert.deepEqual(only(result).changes.map(change => [change.agent, change.expected.from, change.expected.to]), [['pf', 2.5, 3]]);
-  assert.deepEqual(result.specialists, {'three-pm': null, pf: {completedAt: '2026-12-24T10:00:00.000Z', agentVersion: '1'}});
+  assert.deepEqual(result.specialists, {'three-pm': null, pf: {completedAt: '2026-12-24T10:00:00.000Z', agentVersion: '1', comparedFrom: '2026-12-24T07:00:00.000Z', complete: true}});
 });
 
 test('availability changes come from injury snapshots, not from specialist runs', () => {
