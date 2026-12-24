@@ -89,6 +89,12 @@ main[aria-busy="true"]{opacity:.55;pointer-events:none}
 .phone-bar button,.more-sheet .nav-item{font:inherit}
 .more-sheet{position:fixed;left:12px;right:12px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:45;padding:6px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-card);max-height:60vh;overflow-y:auto}
 
+/* Small controls reach the 24px target size, and comfortable phone controls 36px. */
+.pname,.why-btn,.sortbtn,.spec-name,summary{min-height:24px}
+input[type="range"]{min-height:24px}
+[data-a11y-scroll]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media (max-width:639px){.range-seg button,input.field,input[data-slip-price]{min-height:36px}}
+
 /* Shared primitives (loading, empty and status states) */
 .skeleton{display:block;height:14px;border-radius:6px;background:var(--surface-2)}
 .skeleton+.skeleton{margin-top:10px}

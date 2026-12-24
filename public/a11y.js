@@ -1,0 +1,66 @@
+'use strict';
+
+/* Semantics that every view needs and that many templates share: header scope on tables, keyboard access to tables that
+   scroll, and heading levels without gaps. Applied to whatever is on the page after each render, so a new view gets
+   them too. Plan: docs/superpowers/plans/2026-12-24-ui-08-audit.md */
+(function exposeA11y(root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else if (root) root.PSLA11y = api;
+})(typeof window === 'object' ? window : null, function factory(root) {
+  const SCROLLERS = '.tableWrap,.drawer-table,.spec-table-wrap,.highlights';
+  const HEADINGS = 'h1,h2,h3,h4,h5,h6';
+
+  function scopeHeaders(cells) {
+    for (const cell of cells) if (!cell.hasAttribute('scope')) cell.setAttribute('scope', cell.closest('thead') ? 'col' : 'row');
+  }
+
+  // A region that scrolls must be reachable from the keyboard. The attributes are removed again when it no longer scrolls.
+  function scrollRegions(regions) {
+    for (const region of regions) {
+      const scrolls = region.scrollWidth > region.clientWidth + 1 || region.scrollHeight > region.clientHeight + 1;
+      if (!scrolls) {
+        if (!region.hasAttribute('data-a11y-scroll')) continue;
+        for (const name of ['data-a11y-scroll', 'tabindex', 'role', 'aria-label']) region.removeAttribute(name);
+      } else if (!region.hasAttribute('tabindex')) {
+        const heading = region.closest('section,.card,.drawer-block')?.querySelector(HEADINGS)?.textContent.trim().replace(/\s+/g, ' ');
+        region.setAttribute('data-a11y-scroll', '');
+        region.setAttribute('tabindex', '0');
+        region.setAttribute('role', 'region');
+        region.setAttribute('aria-label', `${heading || 'Data'} table`);
+      }
+    }
+  }
+
+  // Given headings in page order, each may go at most one level below the one before it.
+  function levelHeadings(headings) {
+    let last = 0;
+    for (const heading of headings) {
+      const tag = Number(heading.tagName[1]);
+      const level = last ? Math.min(tag, last + 1) : tag;
+      if (level !== tag) heading.setAttribute('aria-level', String(level));
+      else heading.removeAttribute('aria-level');
+      last = level;
+    }
+  }
+
+  const pure = {scopeHeaders, scrollRegions, levelHeadings};
+  if (!root) return pure;
+
+  const doc = root.document;
+  const shown = element => element.getClientRects().length > 0;
+  let timer = null;
+  function apply() {
+    timer = null;
+    scopeHeaders(doc.querySelectorAll('th:not([scope])'));
+    for (const area of doc.querySelectorAll('main,.drawer')) levelHeadings([...area.querySelectorAll(HEADINGS)].filter(shown));
+    scrollRegions([...doc.querySelectorAll(SCROLLERS)].filter(shown));
+  }
+  // A timer, not an animation frame: a hidden tab does not paint but still renders.
+  function schedule() { if (timer === null) timer = root.setTimeout(apply, 120); }
+
+  new root.MutationObserver(schedule).observe(doc.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
+  root.addEventListener('resize', schedule);
+  schedule();
+  return {...pure, apply};
+});

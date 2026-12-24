@@ -37,7 +37,7 @@
 .spec-more{margin-left:auto;min-width:32px;min-height:32px;border:0;border-radius:var(--radius-control);background:none;color:var(--text-2);font-size:14px;cursor:pointer}
 .spec-more:hover{background:var(--surface-2);color:var(--text)}
 .spec-more[aria-expanded="true"]{transform:rotate(180deg)}
-.spec-row.is-out td{opacity:.65}
+.spec-row.is-out td,.spec-row.is-out .spec-name{color:var(--text-2)}
 .spec-chip{display:inline-block;min-width:22px;margin-right:4px;padding:1px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:12px;text-align:center}
 
 /* Neutral probability heat. Colour never means good or bad here. */
