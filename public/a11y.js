@@ -30,7 +30,7 @@
         if (!region.hasAttribute('aria-label')) {
           const heading = region.closest('section,.card,.drawer-block')?.querySelector(HEADINGS)?.textContent.trim().replace(/\s+/g, ' ');
           region.setAttribute('role', 'region');
-          region.setAttribute('aria-label', `${heading || 'Data'} table`);
+          region.setAttribute('aria-label', `${heading || 'Data'} ${region.querySelector('table') ? 'table' : 'list'}`);
           added.push('role', 'aria-label');
         }
         region.setAttribute('data-a11y-scroll', added.join(' '));

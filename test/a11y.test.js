@@ -7,13 +7,14 @@ const path = require('node:path');
 const {scopeHeaders, scrollRegions, levelHeadings} = require('../public/a11y');
 
 // The smallest element the helper needs: attributes, closest, querySelector and scroll sizes.
-function element(tag, {attributes = {}, inHead = false, scrollWidth = 100, clientWidth = 100, heading = null} = {}) {
+function element(tag, {attributes = {}, inHead = false, scrollWidth = 100, clientWidth = 100, heading = null, noTable = false} = {}) {
   const map = new Map(Object.entries(attributes));
   return {
     tagName: tag.toUpperCase(), scrollWidth, clientWidth, scrollHeight: 50, clientHeight: 50,
     hasAttribute: name => map.has(name), getAttribute: name => map.get(name) ?? null,
     setAttribute: (name, value) => map.set(name, String(value)), removeAttribute: name => map.delete(name),
     closest: selector => (selector === 'thead' ? (inHead ? {} : null) : {querySelector: () => (heading === null ? null : {textContent: heading})}),
+    querySelector: selector => (selector === 'table' && !noTable ? {} : null),
   };
 }
 
@@ -41,6 +42,9 @@ test('a region that never scrolled is left alone, and one without a heading stil
   scrollRegions([fits, unnamed]);
   assert.equal(fits.getAttribute('tabindex'), '-1');
   assert.equal(unnamed.getAttribute('aria-label'), 'Data table');
+  const cards = element('div', {scrollWidth: 400, noTable: true});
+  scrollRegions([cards]);
+  assert.equal(cards.getAttribute('aria-label'), 'Data list', 'only a region holding a table is called one');
 });
 
 test('a region the page already named keeps that name, before and after it scrolls', () => {
