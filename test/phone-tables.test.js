@@ -10,7 +10,7 @@ const {labelCards, MAX_COLUMNS} = require('../public/phone-tables');
 function node(extra = {}) {
   const map = new Map();
   return {colSpan: 1, textContent: '', querySelector: () => null, hasAttribute: name => map.has(name), getAttribute: name => map.get(name) ?? null,
-    setAttribute: (name, value) => map.set(name, String(value)), ...extra};
+    setAttribute: (name, value) => map.set(name, String(value)), removeAttribute: name => map.delete(name), ...extra};
 }
 const cell = (textContent, extra = {}) => node({tagName: 'TD', textContent, ...extra});
 function table({headers, rows, classes = [], heat = false, foot = null}) {
@@ -62,6 +62,16 @@ test('tables that cards cannot hold keep scrolling', () => {
     assert.equal(labelCards(found), false);
     assert.equal(found.wrap.hasAttribute('data-cards'), false);
   }
+});
+
+test('a wrapper stops being cards when its table no longer fits one', () => {
+  const found = table({headers: ['A'], rows: [[cell('a')]]});
+  labelCards(found);
+  assert.equal(found.wrap.hasAttribute('data-cards'), true);
+  const wide = table({headers: ['A'], rows: [[cell('a')]], classes: ['prediction-table']});
+  wide.closest = () => found.wrap;
+  assert.equal(labelCards(wide), false);
+  assert.equal(found.wrap.hasAttribute('data-cards'), false);
 });
 
 test('the helper and its styles are served, loaded and run with the other page semantics', () => {

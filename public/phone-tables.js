@@ -20,7 +20,9 @@
 
   function labelCards(table) {
     const wrap = table.closest('.tableWrap');
-    if (!wrap || table.matches(SKIP) || table.querySelector('.perf-heat')) return false;
+    if (!wrap) return false;
+    wrap.removeAttribute('data-cards'); // A wrapper can be reused for a table that cards cannot hold.
+    if (table.matches(SKIP) || table.querySelector('.perf-heat')) return false;
     const head = table.tHead?.rows.length === 1 ? [...table.tHead.rows[0].cells] : [];
     if (!head.length || head.length > MAX_COLUMNS || head.some(cell => cell.colSpan > 1)) return false;
     const sections = [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])];
