@@ -2,6 +2,7 @@
 
 const {resolveTeam, resolvePlayer} = require('./identity');
 const {putAvailabilityEvidence} = require('./predictions');
+const {compactPayloadObject} = require('./payload-compact');
 
 function runTransaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -82,7 +83,7 @@ function importEspnInjuryReport(db, report, {season = report.season, now = new D
       if (player.created) newPlayers++;
       insert.run(season, injury.providerInjuryId, injury.providerPlayerId, injury.providerTeamId, player.id, team.id,
         injury.providerName, injury.providerTeamName, injury.reportedStatus, injury.availabilityStatus, injury.injuryDate,
-        injury.shortComment, injury.longComment, injury.detail, injury.returnDate, injury.sourceUrl, observedAt, JSON.stringify(injury.payload || {}));
+        injury.shortComment, injury.longComment, injury.detail, injury.returnDate, injury.sourceUrl, observedAt, JSON.stringify(compactPayloadObject(injury.payload || {})));
       rows++;
       const upcoming = db.prepare(`SELECT id FROM games
         WHERE sport = 'basketball' AND league = 'NBA' AND season = ? AND (home_team_id = ? OR away_team_id = ?)
