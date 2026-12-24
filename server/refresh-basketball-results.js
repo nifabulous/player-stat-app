@@ -97,6 +97,7 @@ async function runBasketballResultsRefresh({
         dryRun: options.dryRun === true,
         refreshFinal: options.refreshFinal === true,
         now,
+        isolateGameErrors: true,
       });
       const result = {...imported, fetchedEvents: batch.fetchedEvents, finishedGames: batch.finishedGames, scheduledGames: batch.scheduledGames, skippedGames: batch.skippedGames || 0, skippedIdentityGames: imported.skippedIdentityGames || 0, quarantinedIdentityGames: imported.quarantinedIdentityGames || 0};
       results.push(result);
@@ -108,7 +109,8 @@ async function runBasketballResultsRefresh({
       log(result);
     }
   }
-  return {dryRun: options.dryRun === true, status: failures === 0 ? 'succeeded' : (results.length > failures ? 'completed-with-warnings' : 'failed'), results};
+  const clean = failures === 0 && !results.some(item => item.failedGames > 0);
+  return {dryRun: options.dryRun === true, status: clean ? 'succeeded' : (results.length > failures ? 'completed-with-warnings' : 'failed'), results};
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
