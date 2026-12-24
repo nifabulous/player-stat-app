@@ -32,8 +32,8 @@ function addRun(db, id, cutoff) {
     VALUES (?, 'basketball', 'NBA', '2026/27', 'rolling-form', '7', 1, ?, ?, 'succeeded', '{}')`).run(id, cutoff, cutoff);
 }
 
-function addPrediction(db, {run, player, cutoff, estimate, recent, actual, usageFactor = 1, minutes = 34, status = 'unknown'}) {
-  const feature = {availability: {effectiveStatus: status}, teammateAbsence: {usageFactor}, recent: recent.map(points => ({points}))};
+function addPrediction(db, {run, player, cutoff, estimate, recent, actual, usageFactor = 1, minutes = 34, status = 'unknown', playProbability = 1}) {
+  const feature = {availability: {effectiveStatus: status}, playProbability, teammateAbsence: {usageFactor}, recent: recent.map(points => ({points}))};
   db.prepare(`INSERT INTO player_predictions (id, run_id, game_id, player_id, generated_at, cutoff_at,
       feature_snapshot_json, minutes_json, production_json, probabilities_json, actual_json, actual_recorded_at)
     VALUES (?, ?, 'g1', ?, ?, ?, ?, ?, ?, '{}', ?, ?)`)
@@ -177,6 +177,17 @@ test('splits an off-centre forecast into win, loss and push around a whole-numbe
   assert.ok(Math.abs(scored.modelProbability - over / (over + under)) < 0.001);
   assert.ok(Math.abs(scored.pushProbability - (1 - over - under)) < 0.001);
   assert.ok(Math.abs(scored.modelProbability + scoreSide({...base, side: 'under'}).modelProbability - 1) < 0.001);
+});
+
+test('needs a recorded play probability and an estimate that matches the recent average', () => {
+  const db = fixture();
+  addRun(db, 'pre', EARLY);
+  const recent = [30, 30, 30, 30, 30, 30, 30, 30, 30, 30];
+  addPrediction(db, {run: 'pre', player: 'hot', cutoff: EARLY, estimate: 28, recent, actual: {points: 31}, playProbability: null});
+  addPrediction(db, {run: 'pre', player: 'warm', cutoff: EARLY, estimate: 4, recent: recent.map(() => 0), actual: {points: 0}});
+  for (const player of ['hot', 'warm']) addLine(db, {player, line: 2.5, over: 1.9, under: 1.9, capturedAt: EARLY});
+  assert.deepEqual(runPropBacktest(db, {side: 'over'}).candidates, []);
+  db.close();
 });
 
 test('skips Unders when a teammate absence raises usage', () => {

@@ -32,7 +32,8 @@ To read a database outside the checkout, set `PSL_DB` or pass `--db <path>`.
 The screen reads points, rebounds, assists, and their combined markets. A player qualifies when all of these hold:
 
 - The forecast status is available, probable, or unknown, and the play probability is at least 0.9. Unknown means no
-  injury report lists the player, which is the usual case, so it does not confirm that they play.
+  injury report lists the player, which is the usual case, so it does not confirm that they play. A forecast without a
+  recorded play probability does not qualify.
 - The forecast expects at least 25 minutes.
 - The forecast holds 10 recent games and estimates within 25% of their average.
 
@@ -49,7 +50,7 @@ The score is `0.4 * market + 0.3 * history + 0.3 * model`:
 On a whole-number line, an exact hit is a push, so all three probabilities describe a decided bet.
 
 Tier A needs at least 28 minutes, with `model` at least 0.08 and `history` at least 0.05 above `market`. Tier B needs
-the score at least 0.02 above `market`. Tier C fills the remaining places.
+the score at least 0.02 above `market` and `model` no lower than `market`. Tier C fills the remaining places.
 
 ## Read the results with care
 

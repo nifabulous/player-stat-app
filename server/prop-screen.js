@@ -80,7 +80,7 @@ function forecastsAt(db, {gameId, season, decision, runId}) {
 function candidateFor(line, forecast, side) {
   const {feature, minutes, production, actual} = forecast;
   if (!HEALTHY.has(feature.availability?.effectiveStatus)) return null;
-  if ((feature.playProbability ?? 1) < 0.9) return null;
+  if (!(finite(feature.playProbability) >= 0.9)) return null;
   if (side === 'under' && (feature.teammateAbsence?.usageFactor ?? 1) > 1.03) return null;
   const expectedMinutes = finite(minutes.estimate);
   const estimate = finite(production[line.market]?.estimate);
@@ -89,7 +89,7 @@ function candidateFor(line, forecast, side) {
   if (expectedMinutes === null || expectedMinutes < 25 || estimate === null || !deviation) return null;
   if (recent.length < 10 || recent.includes(null)) return null;
   const average = recent.reduce((sum, value) => sum + value, 0) / recent.length;
-  if (average > 0 && Math.abs(estimate - average) / average > 0.25) return null;
+  if (Math.abs(estimate - average) > 0.25 * average) return null;
   const fair = normalizeTwoWayOdds(line.overOdds, line.underOdds);
   if (!fair) return null;
   const marketProbability = side === 'over' ? fair.overProbability : fair.underProbability;
