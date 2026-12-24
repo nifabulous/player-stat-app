@@ -290,3 +290,32 @@ test('a failed run does not start the six hour wait', () => {
   assert.equal(calls.length, 1);
   db.close();
 });
+
+test('a price move seen in one capture window makes the other windows due', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  const currentGames = new Set();
+  const refreshPredictions = recordingRefresh(db, calls);
+  // The last pass carries the t1 label and no new price: the move was seen while capturing t24.
+  for (const [changed, at, window] of [[5, '2026-12-20T02:00:00.000Z', 't1'], [3, '2026-12-21T02:00:00.000Z', 't24'],
+    [0, '2026-12-21T23:00:00.000Z', 't1']]) {
+    runSportyBetPredictionRefresh({db, season: '2026/27', currentGames, refreshPredictions, now: at,
+      sportyBetResult: captureOf(changed, at, window)});
+  }
+  assert.equal(calls.length, 3);
+  db.close();
+});
+
+test('another game whose id starts the same way does not hold a game back', () => {
+  const db = openDb(':memory:');
+  seedGames(db);
+  const calls = [];
+  db.exec(`INSERT INTO prediction_runs (id, sport, league, season, model_name, model_version, horizon, generated_at, cutoff_at, status, config_json, cycle_key)
+    VALUES ('other', 'basketball', 'NBA', '2026/27', 'm', '1', 2, '2026-12-21T11:00:00.000Z', '2026-12-21T11:00:00.000Z', 'succeeded', '{}',
+    'sportybet-refresh:2026/27:bootstrap:2026-12-21T11:00:00.000Z:g-nba-ok-2')`);
+  runSportyBetPredictionRefresh({db, season: '2026/27', currentGames: new Set(), refreshPredictions: recordingRefresh(db, calls),
+    now: '2026-12-21T12:00:00.000Z', sportyBetResult: captureOf(5, '2026-12-21T12:00:00.000Z')});
+  assert.equal(calls.length, 1);
+  db.close();
+});

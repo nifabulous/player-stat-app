@@ -115,8 +115,10 @@ function alreadyRefreshedInDb(db, season, cycleKey) {
 }
 
 function lastRefresh(db, season, gameId, window = null) {
+  // A cycle key ends in its comma separated game ids, so the id is matched between separators, never inside another.
   return db.prepare(`SELECT MAX(generated_at) AS at FROM prediction_runs
-    WHERE sport = 'basketball' AND season = ? AND status = 'succeeded' AND cycle_key LIKE ? AND instr(cycle_key, ?) > 0`)
+    WHERE sport = 'basketball' AND season = ? AND status = 'succeeded' AND cycle_key LIKE ?
+      AND instr(replace(cycle_key, ':', ',') || ',', ',' || ? || ',') > 0`)
     .get(season, `sportybet-refresh:${season}:${window || '%'}:%`, gameId).at;
 }
 
@@ -124,6 +126,8 @@ const currentKey = (gameId, window) => `${gameId}|${window}`;
 
 // Why a game is left alone for now, or null when it is due. `currentGames` holds each game and capture window rebuilt
 // since the last price change. A restart empties it, so a change that was held back is never forgotten.
+// A price belongs to the game, not to the window that happened to capture it: a move seen in any window makes the
+// predictions of every window stale.
 function holdReason(db, season, gameId, window, nowMs, currentGames) {
   if (currentGames.has(currentKey(gameId, window))) return 'no-price-change';
   const last = Date.parse(lastRefresh(db, season, gameId, window));
