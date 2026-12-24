@@ -199,6 +199,16 @@ function findEvent(payload) {
   return payload.findEventPMSById || payload.data?.findEventPMSById || null;
 }
 
+// When a match is decided on penalties (AC 11), the feed's score (AG, AH) credits the shootout winner with one extra goal
+// and reports the shootout itself in RPA and RPB. That goal was never scored, and markets and ratings settle on the match
+// score, so it is removed. Extra-time goals stay. AT and AU are not used: on two-legged ties they do not hold the score.
+function withoutShootout(status, homeScore, awayScore, homePenalties, awayPenalties) {
+  const home = numberOrNull(homePenalties);
+  const away = numberOrNull(awayPenalties);
+  if (status !== '11' || homeScore === null || awayScore === null || home === null || away === null || home === away) return [homeScore, awayScore];
+  return home > away ? [homeScore - 1, awayScore] : [homeScore, awayScore - 1];
+}
+
 function parseFlashscoreFeed(feed = '') {
   const output = [];
   const seen = new Set();
@@ -218,8 +228,7 @@ function parseFlashscoreFeed(feed = '') {
     const date = timestamp === null ? null : new Date(timestamp * 1000).toISOString().slice(0, 10);
     const kickoffTime = timestamp === null ? null : new Date(timestamp * 1000).toISOString();
     const statusCode = field('AB');
-    const homeScore = numberOrNull(field('AG'));
-    const awayScore = numberOrNull(field('AH'));
+    const [homeScore, awayScore] = withoutShootout(field('AC'), numberOrNull(field('AG')), numberOrNull(field('AH')), field('RPA'), field('RPB'));
     const finished = statusCode === '3' || (homeScore !== null && awayScore !== null);
     output.push({
       id,
