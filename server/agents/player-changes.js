@@ -134,7 +134,7 @@ function injurySpans(db, season, nowMs) {
   const endUnlisted = (spans, upTo) => {
     const span = spans.at(-1);
     if (!span || span.status === null || span.seen >= upTo) return;
-    spans.push({status: null, cleared: true, comment: null, source: span.source, from: snapshots[span.seen + 1], seen: upTo});
+    spans.push({status: null, cleared: true, source: span.source, from: snapshots[span.seen + 1], seen: upTo});
   };
   // A cleared row sorts before a real status from the same snapshot, so that the real status wins.
   const rows = db.prepare(`SELECT canonical_player_id AS playerId, canonical_team_id AS teamId, observed_at AS observedAt, reported_status AS status, short_comment AS comment, provider AS source,
@@ -156,7 +156,7 @@ function injurySpans(db, season, nowMs) {
     const span = spans.at(-1);
     const status = row.cleared ? null : row.status;
     if (span && span.status === status) Object.assign(span, {seen: index, comment: row.comment});
-    else spans.push({status, cleared: Boolean(row.cleared), comment: row.comment, source: row.source, from: at, seen: index});
+    else spans.push({status, comment: row.comment, firstComment: row.cleared ? null : row.comment, cleared: Boolean(row.cleared), source: row.source, from: at, seen: index});
   }
   for (const spans of players.values()) endUnlisted(spans, snapshots.length - 1);
   const value = {season, newestId, players, teams, snapshots};
@@ -172,7 +172,7 @@ function availabilityOf({players, snapshots}, playerId) {
     // Nothing is stored before the first snapshot of the season, so a player listed in it did not change then.
     if (!i && (span.from === snapshots[0] || span.status === null)) return [];
     if (from === 'available' && span.status === null) return []; // Available before, and still not injured.
-    return [{id: `injury:${span.from}:${playerId}`, at: iso(span.from), kind: 'availability', from, to: span.status, comment: span.cleared ? null : span.comment}];
+    return [{id: `injury:${span.from}:${playerId}`, at: iso(span.from), kind: 'availability', from, to: span.status, comment: span.firstComment ?? null}]; // What the report said then, not since.
   });
   const current = spans.at(-1);
   return {changes, current: current?.status ? {status: current.status, comment: current.comment, source: current.source, observedAt: iso(snapshots.at(-1))} : null};

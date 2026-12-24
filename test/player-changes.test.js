@@ -158,7 +158,7 @@ test('availability changes come from injury snapshots, not from specialist runs'
   const db = fixture();
   addInjury(db, 'b', '2026-12-18T07:00:00.000Z', 'out');
   addInjury(db, 'a', '2026-12-23T07:00:00.000Z', 'day-to-day', {comment: 'Sore knee.'});
-  addInjury(db, 'a', '2026-12-23T08:00:00.000Z', 'day-to-day');
+  addInjury(db, 'a', '2026-12-23T08:00:00.000Z', 'day-to-day', {comment: 'Written later.'});
   addInjury(db, 'a', '2026-12-24T09:00:00.000Z', 'out', {comment: 'Ruled out.'});
   addRun(db, 'r1', '2026-12-24T07:00:00.000Z', [threePm('a')]);
   addRun(db, 'r2', '2026-12-24T10:00:00.000Z', [threePm('a', {injuryStatus: 'out'})]);
@@ -167,6 +167,7 @@ test('availability changes come from injury snapshots, not from specialist runs'
     ['availability', '2026-12-24T09:00:00.000Z', 'day-to-day', 'out'],
     ['availability', '2026-12-23T07:00:00.000Z', null, 'day-to-day'],
   ]);
+  assert.deepEqual(only(result).changes.map(change => change.comment), ['Ruled out.', 'Sore knee.'], 'a change keeps the comment it came with');
   assert.deepEqual(only(result).availability, {status: 'out', comment: 'Ruled out.', source: 'espn-injuries', observedAt: '2026-12-24T09:00:00.000Z'});
   assert.equal(only(result, 'b').availability, null, 'a player missing from the latest snapshot has no current report');
   assert.deepEqual(only(result, 'b').changes.map(change => [change.at, change.from, change.to]), [['2026-12-23T07:00:00.000Z', 'out', null]], 'being listed in the first snapshot is not a change, dropping out of the next one is');
