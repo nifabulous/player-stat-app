@@ -102,6 +102,7 @@ line if it does not. `closingLineValue` compares the pick with that row.
 these cases, and the summary leaves the selection out:
 
 - No price for both sides was captured after the entry quote and before tip-off. The entry quote is not a closing price.
+  A price imported after tip-off doesn't count, whatever its capture time says.
 - The closing row has no price for the picked side, even if its line differs from the pick.
 
 Settled evaluation exposes flat-stake `profit`, `turnover`, `roi`, and `yield` by market side. These are descriptive

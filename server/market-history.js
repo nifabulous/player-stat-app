@@ -8,13 +8,22 @@ function round(value) {
   return Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : null;
 }
 
-// The row that stands for the first or last capture that has a price for both sides. Markets that never do, such as
-// moneylines, keep their first or last row.
-function snapshotRow(rows, {first = false, line = null} = {}) {
-  const at = first ? 0 : -1;
+// The row that stands for the first (0) or last (-1) capture that has a price for both sides.
+function pricedRow(rows, at, line = null) {
   const priced = rows.filter(row => row.line !== null && normalizeTwoWayOdds(row.overOdds, row.underOdds));
   const capturedAt = priced.at(at)?.capturedAt;
-  return closingQuote(priced.filter(row => row.capturedAt === capturedAt), line)?.row ?? rows.at(at) ?? null;
+  return closingQuote(priced.filter(row => row.capturedAt === capturedAt), line)?.row ?? null;
+}
+
+// Markets that never have a price for both sides, such as moneylines, show their first or last row. A pick is never
+// compared with such a row.
+const snapshotRow = (rows, at = -1) => pricedRow(rows, at) ?? rows.at(at) ?? null;
+
+// Prices imported after tip-off. A backdated capture time could otherwise rewrite the closing price.
+function importedAfter(db, tipoff, {gameId, playerId, market}) {
+  const scope = [['game_id', gameId], ['player_id', playerId], ['market', market]].filter(([, id]) => id);
+  return new Set(db.prepare(`SELECT id FROM market_lines WHERE ${scope.map(([column]) => `${column} = ? AND `).join('')}
+    julianday(imported_at) > julianday(?)`).all(...scope.map(([, id]) => id), tipoff).map(row => row.id));
 }
 
 // `line` is the line of a pick. It only selects `closingForLine`, the closing row that pick is compared with.
@@ -36,10 +45,12 @@ function marketLineHistory(db, {
   const rows = allRows.slice(-safeLimit);
   const game = gameId ? db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id = ?').get(gameId) : null;
   const tipoff = scheduledAt || game?.scheduledAt || null;
-  const preTip = tipoff && Number.isFinite(Date.parse(tipoff))
-    ? allRows.filter(row => Date.parse(row.capturedAt) <= Date.parse(tipoff))
-    : allRows;
-  const opening = snapshotRow(allRows, {first: true});
+  let preTip = allRows;
+  if (tipoff && Number.isFinite(Date.parse(tipoff))) {
+    const late = importedAfter(db, new Date(tipoff).toISOString(), {gameId, playerId, market});
+    preTip = allRows.filter(row => Date.parse(row.capturedAt) <= Date.parse(tipoff) && !late.has(row.id));
+  }
+  const opening = snapshotRow(allRows, 0);
   const latest = snapshotRow(allRows);
   const closing = snapshotRow(preTip);
   const windows = Object.fromEntries(['t24', 't1', 'closing']
@@ -49,7 +60,7 @@ function marketLineHistory(db, {
     opening,
     latest,
     closing,
-    closingForLine: line === null ? null : snapshotRow(preTip, {line}),
+    closingForLine: line === null ? null : pricedRow(preTip, -1, line),
     windows,
     lineMovement: opening && closing && opening.line !== null && closing.line !== null ? round(closing.line - opening.line) : null,
     overOddsMovement: opening && closing && opening.overOdds !== null && closing.overOdds !== null ? round(closing.overOdds - opening.overOdds) : null,

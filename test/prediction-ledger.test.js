@@ -242,8 +242,8 @@ const twoWay = (line, overOdds, underOdds) => ({gameId: 'ledger-game', playerId:
 const rung = (line, odds) => ({gameId: 'ledger-game', playerId: 'ledger-player', market: 'points', selection: 'over', line, odds});
 
 // IDs are random in production. Here the highest line gets the highest ID, so the choice of row cannot pass by luck.
-function capture(db, capturedAt, rows) {
-  importMarketLines(db, {provider: 'fixture', capturedAt, now: capturedAt, rows});
+function capture(db, capturedAt, rows, now = capturedAt) {
+  importMarketLines(db, {provider: 'fixture', capturedAt, now, rows});
   db.exec("UPDATE market_lines SET id = printf('%s %06.1f', captured_at, line)");
 }
 
@@ -290,6 +290,16 @@ test('the entry quote of a pick is not its closing price', () => {
   assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), UNAVAILABLE, 'no capture after the entry');
   capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.9, 1.9)]);
   assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: 0, priceValue: 0, favorable: false});
+  db.close();
+});
+
+test('a price imported after tip-off never becomes the closing price', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T22:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.5, 2.5)], '2026-12-17T03:00:00.000Z');
+  const pick = {...selection(), ...PRE_TIP, id: 'pick'};
+  assert.equal(selectionClvBatch(db, [pick]).get('pick').priceValue, -0.1);
   db.close();
 });
 

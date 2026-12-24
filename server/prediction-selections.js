@@ -68,7 +68,8 @@ function mapSelection(row) {
 }
 
 // Compares each selection with the last capture before its tip-off that has a price for both sides. The entry quote is
-// not a closing price, so a selection with no later capture has no closing-line value.
+// not a closing price, so a selection with no later capture has no closing-line value. A price imported after tip-off is
+// ignored, because a backdated capture time could rewrite the result.
 function selectionClvBatch(db, selections) {
   const groups = Map.groupBy(selections.filter(selection => selection.provider && selection.provider !== 'unknown'),
     selection => JSON.stringify([selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]));
@@ -82,6 +83,7 @@ function selectionClvBatch(db, selections) {
         DENSE_RANK() OVER (PARTITION BY w.position ORDER BY julianday(ml.captured_at) DESC) AS age
       FROM wanted w CROSS JOIN market_lines ml ON ml.game_id = w.gameId AND ml.player_id IS w.playerId AND ml.market = w.market
       WHERE ml.provider = w.provider AND julianday(ml.captured_at) <= julianday(w.tip)
+        AND julianday(ml.imported_at) <= julianday(w.tip)
         AND ml.over_odds IS NOT NULL AND ml.under_odds IS NOT NULL AND ml.line IS NOT NULL)
     SELECT * FROM priced WHERE age = 1`);
   const result = new Map();

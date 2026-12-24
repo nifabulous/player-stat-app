@@ -176,6 +176,30 @@ test('the row limit never hides the closing capture or part of it', () => {
   db.close();
 });
 
+test('a price imported after tip-off is history, but never the closing price', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  snapshot(db, '2026-12-02T08:00:00.000Z', 20.5);
+  importMarketLines(db, {provider: 'stake-sportsbook', captureWindow: 'closing', capturedAt: '2026-12-02T10:55:00.000Z', now: '2026-12-02T15:00:00.000Z', rows: [
+    {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 18.5, overOdds: 1.91, underOdds: 1.91},
+  ]});
+  const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 18.5});
+  assert.deepEqual([history.latest.line, history.closing.line, history.closingForLine.line, history.windows.closing], [18.5, 20.5, 20.5, null]);
+  db.close();
+});
+
+test('a pick has no closing row when only one side was ever priced', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  importMarketLines(db, {provider: 'fixture', capturedAt: '2026-12-02T10:00:00.000Z', now: '2026-12-02T10:00:00.000Z', rows: [
+    {gameId: 'hist-game', playerId: 'hist-player', market: 'points', selection: 'over', line: 20.5, odds: 1.7, overOdds: 1.7},
+  ]});
+  const history = marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 20.5});
+  assert.equal(history.closing.line, 20.5);
+  assert.equal(history.closingForLine, null);
+  db.close();
+});
+
 test('a market without over and under prices still reports its last row', () => {
   const db = openDb(':memory:');
   fixture(db);
