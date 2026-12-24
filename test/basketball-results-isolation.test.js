@@ -95,14 +95,14 @@ test('the scheduler logs which competition and provider event failed', async () 
     env: {PSL_BASKETBALL_RESULTS_DIRECT: 'true'},
     runCycle: async () => ({status: 'succeeded'}),
     runBasketballResultsCycle: async () => ({status: 'completed-with-warnings', results: [
-      {status: 'failed', league: 'EuroCup', error: 'HTTP 500'},
+      {status: 'failed', league: 'EuroCup', error: 'HTTP 500\r\nStake market capture: succeeded'},
       {league: LEAGUE, gameErrors: [{providerGameId: 'event-9', error: 'ambiguous game identity'}]},
     ]}),
     setIntervalFn: () => 'timer', clearIntervalFn() {}, logger: {info() {}, error() {}, warn: line => warnings.push(line)},
   });
   await scheduler.start();
   assert.deepEqual(warnings, [
-    'Basketball results refresh failed for EuroCup: HTTP 500',
+    'Basketball results refresh failed for EuroCup: HTTP 500 Stake market capture: succeeded',
     `Basketball results skipped event-9 (${LEAGUE}): ambiguous game identity`,
   ]);
   scheduler.stop();
