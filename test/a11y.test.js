@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {scopeHeaders, scrollRegions, levelHeadings} = require('../public/a11y');
+const {scopeHeaders, scrollRegions, levelHeadings, focusKey} = require('../public/a11y');
 
 // The smallest element the helper needs: attributes, closest, querySelector and scroll sizes.
 function element(tag, {attributes = {}, inHead = false, scrollWidth = 100, clientWidth = 100, heading = null, noTable = false} = {}) {
@@ -63,6 +63,11 @@ test('headings never skip a level, and a fixed level is removed once it is not n
   const section = element('h2');
   levelHeadings([title, section, card]);
   assert.equal(card.getAttribute('aria-level'), null);
+});
+
+test('a redrawn sort or filter button can be found again, and other controls are left alone', () => {
+  assert.equal(focusKey(element('button', {attributes: {'data-tk': 't_rpg'}}), value => value), '[data-tk="t_rpg"]');
+  assert.equal(focusKey(element('button', {attributes: {'data-open': 'p1'}}), value => value), null);
 });
 
 test('the helper is served and loaded on the page', () => {

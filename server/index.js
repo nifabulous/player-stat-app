@@ -42,7 +42,7 @@ const {runBasketballResultsRefresh} = require('./refresh-basketball-results');
 const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {cachedHistoricalDatasets, ensureCompetitionRegistry, handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
-const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css', 'shell.css', 'today.css', 'performance.css', 'specialists.css', 'drawer.css', 'watchlist.css']);
+const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css', 'shell.css', 'today.css', 'performance.css', 'specialists.css', 'drawer.css', 'watchlist.css', 'phone-tables.css']);
 const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'ai-three-pm.js', 'ai-pf.js', 'today-model.js', 'today.js', 'performance-charts.js', 'performance.js', 'watchlist-view.js', 'specialist-model.js', 'specialist-table.js', 'specialist-workspace.js', 'player-drawer-model.js', 'player-drawer.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js', 'basketball/workload-card.js', 'basketball/competition-profile.js', 'basketball/rotation-predictions.js', 'basketball/index.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
@@ -93,7 +93,7 @@ const PAGE_HEADERS = {'content-security-policy': contentSecurityPolicy(PAGE_HTML
 
 const JS = 'application/javascript; charset=utf-8';
 const STATIC_ASSETS = new Map([
-  ...['prediction-sort.js', 'view-state.js', 'interaction-scheduler.js', 'controls.js', 'motion-adapter.js', 'player-views.js', 'shell-nav.js', 'shell.js', 'watchlist.js', 'saved-views.js', 'a11y.js']
+  ...['prediction-sort.js', 'view-state.js', 'interaction-scheduler.js', 'controls.js', 'motion-adapter.js', 'player-views.js', 'shell-nav.js', 'shell.js', 'watchlist.js', 'saved-views.js', 'a11y.js', 'phone-tables.js']
     .map(name => [`/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, name), 'utf8'), type: JS}]),
   ...[...STYLESHEETS].map(name => [`/styles/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, 'styles', name), 'utf8'), type: 'text/css; charset=utf-8'}]),
   ...[...APP_MODULES].map(name => [`/app/${name}`, {body: fs.readFileSync(path.join(PUBLIC_DIR, 'app', name), 'utf8'), type: JS}]),

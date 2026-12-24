@@ -1,0 +1,23 @@
+/* Data tables as cards below 640px. phone-tables.js labels the cells. Colours come from the tokens in theme.css. */
+@media (max-width:639px){
+  .tableWrap[data-cards]{overflow:visible;max-height:none;border:0;background:none}
+  .tableWrap[data-cards]>table{display:block;width:100%;min-width:0}
+  .tableWrap[data-cards]>table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot){display:block}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;margin-bottom:10px;padding:6px 14px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card)}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>*{position:static;display:block;min-width:0;max-width:none;padding:6px 0;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>:first-child{grid-column:1/-1;border-bottom:1px solid var(--line);font-weight:700}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>[data-wide]{grid-column:1/-1}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>[data-label]:not([data-label=""]):not(:first-child)::before{content:attr(data-label);display:block;color:var(--text-2);font-size:12px;font-weight:600}
+
+  /* A shaded cell keeps its colour, and its label takes the text colour that goes with it. */
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>[class*="heat-"]{margin:3px 0;padding:6px 10px;border-radius:var(--radius-control)}
+  .tableWrap[data-cards]>table>:is(tbody,tfoot)>tr>[class*="heat-"][data-label]:not([data-label=""]):not(:first-child)::before{color:inherit}
+
+  /* A sortable table keeps its header as a row of sort buttons. */
+  .tableWrap[data-cards="sortable"]>table>thead{position:static;display:block;width:auto;height:auto;overflow:visible;clip:auto}
+  .tableWrap[data-cards="sortable"]>table>thead>tr{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .tableWrap[data-cards="sortable"]>table>thead>tr>*{position:static;display:block;padding:0;border:0;background:none}
+  .tableWrap[data-cards="sortable"]>table>thead>tr>[data-plain]{display:none}
+  .tableWrap[data-cards="sortable"]>table>thead .sortbtn{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface)}
+}
