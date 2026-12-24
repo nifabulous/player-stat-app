@@ -88,7 +88,8 @@ change the forecast cutoff, which remains the actual cycle timestamp.
 
 Every imported line remains an immutable `market_lines` row. Use
 `GET /api/markets/history?gameId=<id>&playerId=<id>&market=points` to compare opening, latest, and pre-tip closing
-lines and prices. For an over, a lower closing line is favorable; for an under, a higher closing line is favorable.
+lines and prices. For an over, a higher closing line is favorable, because the entry needs fewer points than
+the market asks for at the close. For an under, a lower closing line is favorable.
 Price movement is reported separately so a line move and an odds move cannot be conflated.
 
 Settled evaluation exposes flat-stake `profit`, `turnover`, `roi`, and `yield` by market side. These are descriptive

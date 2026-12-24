@@ -57,7 +57,9 @@ function closingLineValue({recommendation, closing} = {}) {
   if (!side || !Number.isFinite(entryLine) || !Number.isFinite(entryOdds) || !Number.isFinite(closeLine) || !Number.isFinite(closeOdds)) {
     return {available: false, lineValue: null, priceValue: null, favorable: null};
   }
-  const lineValue = side === 'over' ? entryLine - closeLine : closeLine - entryLine;
+  // Positive when the entry line is easier to win than the closing line: an over beats the close when the line rises,
+  // and an under beats it when the line falls. performance-report.js calls the same moves "toward" the pick.
+  const lineValue = side === 'over' ? closeLine - entryLine : entryLine - closeLine;
   // Decimal odds shorten when the market moves toward the selected side. A
   // bettor who entered before that move received the better price.
   const priceValue = closeOdds - entryOdds;

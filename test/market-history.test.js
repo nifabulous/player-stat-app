@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {importMarketLines} = require('../server/market-lines');
 const {marketLineHistory, closingLineValue} = require('../server/market-history');
+const {movement} = require('../server/performance-report');
 
 function fixture(db) {
   db.exec(`
@@ -60,9 +61,30 @@ test('exposes the latest immutable snapshot for each scheduled capture window', 
   db.close();
 });
 
-test('calculates favorable closing-line value for an over recommendation', () => {
-  const value = closingLineValue({recommendation: {side: 'over', line: 20.5, odds: 1.91}, closing: {line: 19.5, overOdds: 1.84}});
-  assert.deepEqual(value, {available: true, lineValue: 1, priceValue: -0.07, favorable: true});
+// Each case enters at 20.5. The pick beat the close when its own line is easier to win than the closing line.
+const LINE_MOVES = [
+  {side: 'over', closeLine: 21.5, lineValue: 1, favorable: true, movement: 'toward'},
+  {side: 'over', closeLine: 19.5, lineValue: -1, favorable: false, movement: 'away'},
+  {side: 'under', closeLine: 21.5, lineValue: -1, favorable: false, movement: 'away'},
+  {side: 'under', closeLine: 19.5, lineValue: 1, favorable: true, movement: 'toward'},
+];
+
+test('a line that moves toward the pick is favorable, for both sides and both directions', () => {
+  for (const {side, closeLine, lineValue, favorable} of LINE_MOVES) {
+    // The closing price moves the other way each time, so only the line can decide the result.
+    const closeOdds = favorable ? 2 : 1.8;
+    const value = closingLineValue({recommendation: {side, line: 20.5, odds: 1.91}, closing: {line: closeLine, overOdds: closeOdds, underOdds: closeOdds}});
+    assert.deepEqual(value, {available: true, lineValue, priceValue: favorable ? 0.09 : -0.11, favorable}, `${side} 20.5, close ${closeLine}`);
+  }
+});
+
+test('closing-line value agrees with the movement shown on the Performance page', () => {
+  for (const {side, closeLine, favorable, movement: expected} of LINE_MOVES) {
+    const entry = {side, line: 20.5, product: 'standalone', marketProbability: 0.5, capturedAt: '2026-12-01T10:00:00.000Z', scheduledAt: '2026-12-02T11:00:00.000Z'};
+    const closing = {line: closeLine, overOdds: 1.91, underOdds: 1.91, product: 'standalone', capturedAt: '2026-12-02T10:00:00.000Z', importedAt: '2026-12-02T10:01:00.000Z'};
+    assert.equal(movement(entry, [closing]), expected, `${side} 20.5, close ${closeLine}`);
+    assert.equal(closingLineValue({recommendation: {side, line: 20.5, odds: 1.91}, closing}).favorable, favorable, `${side} 20.5, close ${closeLine}`);
+  }
 });
 
 test('same-line price improvement is favorable when closing odds shorten', () => {

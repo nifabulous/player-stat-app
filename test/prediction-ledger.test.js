@@ -206,7 +206,8 @@ test('reports pre-tip closing-line value alongside recorded selection ROI', () =
   const ledger = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 1});
   const pointsSelection = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', limit: 2}).selections.find(selection => selection.market === 'points');
   assert.equal(pointsSelection.clv.available, true);
-  assert.equal(pointsSelection.clv.favorable, true);
+  assert.equal(pointsSelection.clv.lineValue, -1);
+  assert.equal(pointsSelection.clv.favorable, false);
   assert.equal(ledger.clv.scope, 'returned-page');
   assert.equal(ledger.clv.available, 1);
   assert.equal(ledger.clv.favorableRate, ledger.selections[0].clv.favorable ? 1 : 0);
@@ -230,7 +231,7 @@ test('keeps closing-line value tied to each selection cutoff', () => {
   const clv = selectionClvBatch(db, [early, late]);
   assert.equal(clv.get(early.id).lineValue, 0);
   assert.equal(clv.get(early.id).priceValue, 0);
-  assert.equal(clv.get(late.id).lineValue, 1);
+  assert.equal(clv.get(late.id).lineValue, -1);
   assert.equal(clv.get(late.id).priceValue, -0.1);
   db.close();
 });
