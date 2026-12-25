@@ -251,6 +251,8 @@ test('command line options are validated', () => {
   assert.equal(parseArgs(['--include-late-imports']).lateImports, true);
   assert.throws(() => parseArgs(['--side', 'sideways']), /--side/);
   assert.throws(() => parseArgs(['--quotes', 'sgm']), /--quotes/);
+  assert.throws(() => parseArgs(['--side']), /--side needs a value/);
+  assert.throws(() => parseArgs(['--from', '--picks']), /--from needs a value/);
   assert.throws(() => parseArgs(['--from', 'yesterday']), /--from/);
   assert.throws(() => parseArgs(['--per-game', '0']), /--per-game/);
   assert.throws(() => parseArgs(['--nope']), /unknown argument/);

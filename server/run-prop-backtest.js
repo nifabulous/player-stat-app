@@ -18,7 +18,11 @@ function parseArgs(argv = []) {
     if (arg === '--json') out.json = true;
     else if (arg === '--picks') out.showPicks = true;
     else if (arg === '--include-late-imports') out.lateImports = true;
-    else if (text[arg]) out[text[arg]] = argv[++index];
+    else if (text[arg]) {
+      const value = argv[++index];
+      if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+      out[text[arg]] = value;
+    }
     else if (numbers[arg]) {
       const value = Number(argv[++index]);
       if (!Number.isFinite(value) || value < 0 || (arg === '--per-game' && !(Number.isInteger(value) && value > 0))) {
