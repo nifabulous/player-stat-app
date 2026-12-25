@@ -108,6 +108,14 @@ test('leaves unplayed games alone and asks for the current season', () => withDb
   assert.equal(count(db, 'games'), 0);
 }));
 
+test('skips a final whose tipoff is still ahead of the run', () => withDb(async db => {
+  const api = fakeApi([{...realOlympiacos(), date: '2026-12-23T08:00:01.000Z'}], {1: boxscore(1)});
+  const result = await refresh(db, api);
+  assert.equal(result.status, 'succeeded');
+  assert.deepEqual(api.boxscoreRequests, []);
+  assert.equal(count(db, 'games'), 0);
+}));
+
 for (const [label, badBoxscore, expected] of [
   ['a box score whose points do not match the score', boxscore(2, 1, 1), /do not reconcile/],
   ['an empty box score', {local: {players: []}, road: {players: []}}, /no player boxscore/],

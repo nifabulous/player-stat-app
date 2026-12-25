@@ -14,7 +14,9 @@ async function runEuroLeagueLinesRefresh({db, env = process.env, now = new Date(
     season: env.PSL_BASKETBALL_RESULTS_SEASON || COMPETITIONS.euroleague.season,
     fetchImpl,
     now: () => new Date(now),
-    gameFilter: game => game.status === 'final' && !hasLines.get(game.providerGameId),
+    // A "final" that has not tipped off yet is a provider error, not a result.
+    gameFilter: game => game.status === 'final' && Date.parse(game.scheduledAt) <= Date.parse(now)
+      && !hasLines.get(game.providerGameId),
     isolateBoxscoreErrors: true,
   });
   const imported = batch.games.length
