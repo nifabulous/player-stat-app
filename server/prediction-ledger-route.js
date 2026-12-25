@@ -19,7 +19,8 @@ function handlePredictionLedgerRequest({db, url, send, validId}) {
   return send(200, memoByDbVersion(db, `prediction-ledger|${JSON.stringify([sport, season, runId, status, limitText])}`, () => ({
     season, ...listPredictionLedger(db, {sport, season, runId, status, limit: Number(limitText)}),
     backtests: listBacktestRuns(db, {sport, season}),
-  })));
+    // A selection gets its closing-line value when its game starts, which writes nothing to the database.
+  }), {maxAgeMs: 60_000}));
 }
 
 module.exports = {handlePredictionLedgerRequest};

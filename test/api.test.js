@@ -266,6 +266,10 @@ test('GET /api/markets/history compares a pick with its own closing line, and re
   assert.deepEqual(same.closingLineValue, {available: true, lineValue: 0, priceValue: -0.15, favorable: true});
   const moved = await read('market=points&side=over&line=24.5&odds=3.6');
   assert.deepEqual(moved.closingLineValue, {available: true, lineValue: -5, priceValue: -1.7, favorable: false});
+  const upcoming = await read('market=points&side=over&line=17.5&odds=1.6&scheduledAt=2099-01-01T00:00:00.000Z');
+  assert.equal(upcoming.history.closing.line, 19.5, 'the history still shows the latest price so far');
+  assert.equal(upcoming.history.closingForLine, null);
+  assert.equal(upcoming.closingLineValue.available, false, 'a game that has not started has no closing price');
   const unpriced = await read('market=threes&side=over&line=1.5&odds=1.4');
   assert.deepEqual(unpriced.closingLineValue, {available: false, lineValue: null, priceValue: null, favorable: null});
 }));
