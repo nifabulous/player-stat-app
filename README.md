@@ -224,6 +224,32 @@ free disk space, and it refuses to run from 07:30 to 08:30 WAT:
 node scripts/repair-basketball-school-identity.js --db data/app.db --apply
 ```
 
+#### One game per fixture
+
+SportyBet fixtures attach to the game that the results source lists, so the final score reaches the SportyBet prices.
+The fixture sync matches in this order:
+
+1. A SportyBet match ID that is already bound keeps its game.
+2. Both club names match, after the reviewed names in `server/basketball/reviewed-team-names.js`.
+3. One club name matches a results-source game with a tip time within 15 minutes. NCAA games skip this step.
+
+A SportyBet club ID applies only within its competition. SportyBet `LNB Elite 2` is the French second division, so the
+sync skips it. When a game stays `scheduled` because two names differ, add the pair to the reviewed names.
+
+To repair games that were already split, start with a dry run, which opens the database read-only:
+
+```sh
+node scripts/repair-basketball-fixture-duplicates.js --db data/app.db
+```
+
+The repair moves the duplicate's sources and prices to the results game and marks the duplicate `cancelled`. It deletes
+nothing. `--apply` backs up the whole database first, so check free disk space, and it refuses to run from 07:30 to
+08:30 WAT:
+
+```sh
+node scripts/repair-basketball-fixture-duplicates.js --db data/app.db --apply
+```
+
 ## Over 3PM Specialist and AI Insights
 
 The Over 3PM Specialist (`v6`) generates odds-free, shadow-only `3PM` projections for upcoming NBA games with

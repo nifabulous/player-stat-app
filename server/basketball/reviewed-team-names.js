@@ -38,6 +38,7 @@ const REVIEWED_TEAM_NAMES = Object.freeze({
     ['Tofas SK Bursa', 'Tofas'],
   ],
   EuroLeague: [
+    ['ASVEL Lyon-Villeurbanne', 'LDLC ASVEL Villeurbanne'],
     ['Lyon-Villeurbanne', 'LDLC ASVEL Villeurbanne'],
   ],
   'French LNB Élite': [
