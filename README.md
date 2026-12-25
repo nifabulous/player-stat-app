@@ -184,6 +184,11 @@ npm run import-basketball-results -- --file ./basketball-capture.json \
 npm run import-basketball-results -- --provider euroleague --season 2026/27
 ```
 
+A default import never rewrites a stored final result. If a final game has no player lines, the import adds the player
+lines and period scores from a source whose teams and score match the stored game. If they differ, the import adds
+nothing and lists the game under `playerLineConflicts`. Use `--refresh-final` only when you want the incoming source to
+overwrite final results.
+
 Flashscore also exposes results and upcoming fixtures for the configured non-NBA competitions. Use the automated
 results refresh for historical backfills and repeatable daily updates:
 

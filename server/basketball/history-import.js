@@ -27,6 +27,14 @@ function runTransaction(db, fn) {
   }
 }
 
+// A provider can add box score detail to a stored final that has no player lines,
+// but only when it agrees with the stored teams and score.
+function playerLineConflict(stored, incoming, homeTeamId, awayTeamId) {
+  if (stored.homeTeamId !== homeTeamId || stored.awayTeamId !== awayTeamId) return 'team-mismatch';
+  if (stored.homeScore !== incoming.homeScore || stored.awayScore !== incoming.awayScore) return 'score-mismatch';
+  return null;
+}
+
 function importBasketballBatch(db, batch, {
   dryRun = false,
   refreshFinal = false,
@@ -86,14 +94,88 @@ function importBasketballBatch(db, batch, {
         skippedFinalGames: 0,
         skippedIdentityGames: 0,
         quarantinedIdentityGames: 0,
+        backfilledLineGames: 0,
       };
       let finalGamesSeen = 0;
       const gameErrors = [];
+      const playerLineConflicts = [];
 
       const deleteLines = db.prepare('DELETE FROM player_game_lines WHERE game_id = ? AND provider = ?');
       const insertLine = db.prepare(`INSERT INTO player_game_lines
         (game_id, player_id, team_id, provider, played, availability_status, started, position, minutes, points, counts_json, rating, source_url, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const hasPlayerLines = db.prepare('SELECT 1 AS found FROM player_game_lines WHERE game_id = ? LIMIT 1');
+      const carriesPlayerLines = game => game.status === 'final' && game.playerLines?.length > 0;
+
+      const writeGameDetail = (game, gameId) => {
+        if (game.periodScores) {
+          replaceBasketballPeriodScores(db, {
+            gameId,
+            provider: batch.provider,
+            periodScores: game.periodScores,
+            updatedAt: fetchedAt,
+            sourceUrl: game.sourceUrl || null,
+            payload: game.periodScores,
+          });
+        }
+
+        if (Array.isArray(game.playerLines) && game.playerLines.length > 0) {
+          deleteLines.run(gameId, batch.provider);
+        }
+        for (const line of game.playerLines || []) {
+          const lineTeam = teamMap.get(String(line.providerTeamId));
+          if (!lineTeam) {
+            throw new Error(`Player line ${line.providerPlayerId} references unknown team ${line.providerTeamId}`);
+          }
+          const resolvedPlayer = resolveBasketballPlayer(db, {
+            provider: batch.provider,
+            providerPlayerId: String(line.providerPlayerId),
+            providerName: line.providerName,
+            season: batch.season,
+            league: competition.league,
+            canonicalTeamId: lineTeam.teamId,
+            clubId: lineTeam.clubId,
+            birthDate: line.birthDate || null,
+            observedAt: game.scheduledAt,
+            knowledgeAt: fetchedAt,
+            sourceUrl: line.sourceUrl || game.sourceUrl || null,
+          });
+          const minutes = typeof line.minutes === 'number' && Number.isFinite(line.minutes) ? line.minutes : null;
+          const points = typeof line.points === 'number' && Number.isFinite(line.points) ? line.points : null;
+          const hasPositiveParticipation = (minutes !== null && minutes > 0) || (points !== null && points > 0);
+          const playedFlag = line.played === true
+            ? 1
+            : line.played === false
+              ? 0
+              : (game.status === 'final' && hasPositiveParticipation) ? 1 : 0;
+          const availabilityStatus = line.availabilityStatus || (
+            line.played === true
+              ? 'played'
+              : line.played === false
+                ? 'did-not-play'
+                : (game.status === 'final' && minutes === 0 && (points === 0 || points === null))
+                  ? 'did-not-play'
+                  : playedFlag === 1 ? 'played' : 'unknown'
+          );
+          insertLine.run(
+            gameId,
+            resolvedPlayer.id,
+            lineTeam.teamId,
+            batch.provider,
+            playedFlag,
+            availabilityStatus,
+            line.started === true ? 1 : line.started === false ? 0 : null,
+            line.rawPosition || null,
+            minutes,
+            points,
+            JSON.stringify(line.counts || {}),
+            line.rating ?? null,
+            line.sourceUrl || game.sourceUrl || null,
+            fetchedAt,
+          );
+          counts.playerLinesChanged += 1;
+        }
+      };
 
       const importGame = game => {
         const homeTeam = teamMap.get(String(game.homeProviderTeamId));
@@ -132,7 +214,8 @@ function importBasketballBatch(db, batch, {
           return;
         }
 
-        if (existingSource?.status === 'final' && !refreshFinal) {
+        const mayBackfillLines = existingSource && carriesPlayerLines(game) && !hasPlayerLines.get(existingSource.gameId);
+        if (existingSource?.status === 'final' && !refreshFinal && !mayBackfillLines) {
           counts.skippedFinalGames += 1;
           return;
         }
@@ -146,7 +229,8 @@ function importBasketballBatch(db, batch, {
           provider: batch.provider,
           providerGameId: String(game.providerGameId),
         });
-        const canonicalGame = db.prepare('SELECT id, status FROM games WHERE id = ?').get(resolvedGame.id);
+        const canonicalGame = db.prepare(`SELECT status, home_team_id AS homeTeamId, away_team_id AS awayTeamId,
+          home_score AS homeScore, away_score AS awayScore FROM games WHERE id = ?`).get(resolvedGame.id);
         const canonicalIsFinal = canonicalGame?.status === 'final';
         const incomingHasScores = Number.isFinite(game.homeScore) && Number.isFinite(game.awayScore);
         const incomingIsDowngrade = canonicalIsFinal && (game.status !== 'final' || !incomingHasScores);
@@ -168,6 +252,21 @@ function importBasketballBatch(db, batch, {
             payload: game.payload || game,
             sourceUrl: game.sourceUrl || null,
           });
+          if (canonicalIsFinal && carriesPlayerLines(game) && !hasPlayerLines.get(resolvedGame.id)) {
+            const reason = playerLineConflict(canonicalGame, game, homeTeam.teamId, awayTeam.teamId);
+            if (!reason) {
+              writeGameDetail(game, resolvedGame.id);
+              counts.backfilledLineGames += 1;
+              return;
+            }
+            playerLineConflicts.push({
+              providerGameId: String(game.providerGameId),
+              gameId: resolvedGame.id,
+              reason,
+              stored: {homeScore: canonicalGame.homeScore, awayScore: canonicalGame.awayScore},
+              incoming: {homeScore: game.homeScore ?? null, awayScore: game.awayScore ?? null},
+            });
+          }
           counts.skippedFinalGames += 1;
           return;
         }
@@ -210,73 +309,7 @@ function importBasketballBatch(db, batch, {
           sourceUrl: game.sourceUrl || null,
         });
 
-        if (game.periodScores) {
-          replaceBasketballPeriodScores(db, {
-            gameId: resolvedGame.id,
-            provider: batch.provider,
-            periodScores: game.periodScores,
-            updatedAt: fetchedAt,
-            sourceUrl: game.sourceUrl || null,
-            payload: game.periodScores,
-          });
-        }
-
-        if (Array.isArray(game.playerLines) && game.playerLines.length > 0) {
-          deleteLines.run(resolvedGame.id, batch.provider);
-        }
-        for (const line of game.playerLines || []) {
-          const lineTeam = teamMap.get(String(line.providerTeamId));
-          if (!lineTeam) {
-            throw new Error(`Player line ${line.providerPlayerId} references unknown team ${line.providerTeamId}`);
-          }
-          const resolvedPlayer = resolveBasketballPlayer(db, {
-            provider: batch.provider,
-            providerPlayerId: String(line.providerPlayerId),
-            providerName: line.providerName,
-            season: batch.season,
-            league: competition.league,
-            canonicalTeamId: lineTeam.teamId,
-            clubId: lineTeam.clubId,
-            birthDate: line.birthDate || null,
-            observedAt: game.scheduledAt,
-            knowledgeAt: fetchedAt,
-            sourceUrl: line.sourceUrl || game.sourceUrl || null,
-          });
-          const minutes = typeof line.minutes === 'number' && Number.isFinite(line.minutes) ? line.minutes : null;
-          const points = typeof line.points === 'number' && Number.isFinite(line.points) ? line.points : null;
-          const hasPositiveParticipation = (minutes !== null && minutes > 0) || (points !== null && points > 0);
-          const playedFlag = line.played === true
-            ? 1
-            : line.played === false
-              ? 0
-              : (game.status === 'final' && hasPositiveParticipation) ? 1 : 0;
-          const availabilityStatus = line.availabilityStatus || (
-            line.played === true
-              ? 'played'
-              : line.played === false
-                ? 'did-not-play'
-                : (game.status === 'final' && minutes === 0 && (points === 0 || points === null))
-                  ? 'did-not-play'
-                  : playedFlag === 1 ? 'played' : 'unknown'
-          );
-          insertLine.run(
-            resolvedGame.id,
-            resolvedPlayer.id,
-            lineTeam.teamId,
-            batch.provider,
-            playedFlag,
-            availabilityStatus,
-            line.started === true ? 1 : line.started === false ? 0 : null,
-            line.rawPosition || null,
-            minutes,
-            points,
-            JSON.stringify(line.counts || {}),
-            line.rating ?? null,
-            line.sourceUrl || game.sourceUrl || null,
-            fetchedAt,
-          );
-          counts.playerLinesChanged += 1;
-        }
+        writeGameDetail(game, resolvedGame.id);
       };
 
       for (const game of batch.games) {
@@ -286,6 +319,7 @@ function importBasketballBatch(db, batch, {
           continue;
         }
         const countsBefore = {...counts};
+        const conflictsBefore = playerLineConflicts.length;
         db.exec('SAVEPOINT basketball_game');
         try {
           importGame(game);
@@ -295,6 +329,7 @@ function importBasketballBatch(db, batch, {
           if (db.isTransaction === false) throw error;
           db.exec('ROLLBACK TO basketball_game; RELEASE basketball_game');
           Object.assign(counts, countsBefore);
+          playerLineConflicts.length = conflictsBefore;
           gameErrors.push({providerGameId: String(game.providerGameId), error: error.message});
         }
       }
@@ -305,14 +340,15 @@ function importBasketballBatch(db, batch, {
         ...counts,
         failedGames: gameErrors.length,
         gameErrors,
+        playerLineConflicts,
       };
     });
 
     finishImportRun(db, run.id, {
       status: 'succeeded',
       finishedAt: runNow,
-      counters: {...counters, warningCount: counters.failedGames},
-      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames, quarantinedIdentityGames: counters.quarantinedIdentityGames, gameErrors: counters.gameErrors.slice(0, 20)},
+      counters: {...counters, warningCount: counters.failedGames + counters.playerLineConflicts.length},
+      summary: {league: competition.league, competitionId: competition.id, skippedFinalGames: counters.skippedFinalGames, skippedIdentityGames: counters.skippedIdentityGames, quarantinedIdentityGames: counters.quarantinedIdentityGames, gameErrors: counters.gameErrors.slice(0, 20), playerLineConflicts: counters.playerLineConflicts.slice(0, 20)},
     });
 
     return {
