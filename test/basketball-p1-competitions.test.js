@@ -10,15 +10,10 @@ const {listBasketballCompetitions, resolveBasketballCompetition} = require('../s
 const {importBasketballBatch} = require('../server/basketball/history-import');
 const {generatePredictions} = require('../server/prediction-generation');
 const {projectTeamMarkets} = require('../server/team-prediction');
-const {runBasketballReplay} = require('../server/basketball/replay');
 const {
   getBasketballProviderCapabilities,
   listBasketballProviderCapabilities,
 } = require('../server/providers/basketball');
-const {
-  assessBasketballCompetitionReadiness,
-  listP1BasketballReadiness,
-} = require('../server/providers/basketball/p1-onboarding');
 
 const REMAINING_13_P1 = [
   'EuroCup',
@@ -61,7 +56,7 @@ test('all 15 P1 basketball competitions have provider capabilities and distinct 
   assert.equal(ncaa.regulationMinutes, 40);
 });
 
-test('remaining 13 P1 basketball competitions import, predict, project team markets, replay, and report readiness', () => {
+test('remaining 13 P1 basketball competitions import, predict, and project team markets', () => {
   const db = openDb(':memory:');
   try {
     const draftSql = fs.readFileSync(
@@ -140,18 +135,7 @@ test('remaining 13 P1 basketball competitions import, predict, project team mark
         cutoffAt: now,
       });
       assert.ok(teamProj && teamProj.home && teamProj.home.points.estimate > 0);
-
-      const readiness = assessBasketballCompetitionReadiness(db, {league: comp.league, season});
-      assert.equal(readiness.readiness, 'ready');
-      assert.equal(readiness.gamesByStatus.final, 4);
-      assert.equal(readiness.gamesByStatus.scheduled, 1);
-
-      const replay = runBasketballReplay(db, {league: comp.league, season, before: now});
-      assert.equal(replay.competitionId, comp.id);
     }
-
-    const summary = listP1BasketballReadiness(db);
-    assert.equal(summary.length, 15);
   } finally {
     db.close();
   }

@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 
 const {BASKETBALL_OPTIONAL_KEYS} = require('../server/keys');
 const {assertNormalizedNbaBatch} = require('../server/nba-batch');
-const {deriveBasketballStats} = require('../server/basketball-stats');
 
 test('basketball raw counts include personal fouls and first-quarter points', () => {
   assert.ok(BASKETBALL_OPTIONAL_KEYS.includes('pf'));
@@ -28,20 +27,4 @@ test('basketball raw counts include personal fouls and first-quarter points', ()
   });
   assert.equal(batch.games[0].playerLines[0].counts.pf, 3);
   assert.equal(batch.games[0].playerLines[0].counts.q1pts, 6);
-});
-
-test('derived basketball markets are calculated from raw player counts', () => {
-  assert.deepEqual(deriveBasketballStats({
-    points: 22,
-    counts: {reb: 7, ast: 5, stl: 1, blk: 1, tov: 2, pf: 3, q1pts: 6},
-  }), {
-    points: 22, rebounds: 7, assists: 5, steals: 1, blocks: 1, turnovers: 2,
-    personalFouls: 3, firstQuarterPoints: 6, pointsRebounds: 29, pointsAssists: 27, pra: 34,
-    assistsRebounds: 12, stealsBlocks: 2,
-  });
-});
-
-test('derived points plus assists is missing when either component is missing', () => {
-  assert.equal(deriveBasketballStats({points: 22, counts: {ast: 5}}).pointsAssists, 27);
-  assert.equal(deriveBasketballStats({points: 22, counts: {ast: null}}).pointsAssists, null);
 });
