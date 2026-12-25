@@ -17,6 +17,7 @@ class SportyBetRequestError extends Error {
     super(message, {cause});
     this.name = 'SportyBetRequestError';
     this.unanswered = unanswered;
+    this.answeredBefore = 0; // Pages of the same list that SportyBet did answer.
   }
 }
 
@@ -185,7 +186,13 @@ async function fetchSportyBetEvents({
       timeline,
       _t: cacheBust,
     });
-    const result = await fetchPage({label: `games list page ${pageNum}`, fetchImpl, url, headers, db, now});
+    let result;
+    try {
+      result = await fetchPage({label: `games list page ${pageNum}`, fetchImpl, url, headers, db, now});
+    } catch (error) {
+      if (error instanceof SportyBetRequestError) error.answeredBefore = requests;
+      throw error;
+    }
     if (result.fromCache) cacheHits += 1; else requests += 1;
     const pageEvents = flattenEvents(result.body);
     events.push(...pageEvents);

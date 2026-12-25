@@ -181,6 +181,20 @@ test('stops after three unanswered games list requests across windows', async ()
   db.close();
 });
 
+test('an answered list page resets the count before a later page fails', async () => {
+  const db = openDb(':memory:');
+  const events = seed(db, hours(0, 0.25, 1, 24));
+  const down = () => { throw new TypeError('fetch failed'); };
+  const pageOne = () => response({bizCode: 10000, data: {totalNum: 99, tournaments: [{id: 'sr:tournament:138', name: 'Euroleague', events}]}});
+  // Two windows fail on page 1. The third gets page 1 and fails on page 2, which is one failure in a row.
+  const {fetchImpl} = feed(events, {onList: attempt => ([down, down, pageOne, down][attempt - 1] || (() => null))()});
+  const result = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, fetchImpl});
+  assert.equal(result.failures.at(-1).error, 'SportyBet games list page 2 request failed: fetch failed');
+  assert.deepEqual(result.skippedWindows, []);
+  assert.equal(priced(db, 'g4'), 1);
+  db.close();
+});
+
 test('counts unanswered requests across windows', async () => {
   const db = openDb(':memory:');
   const {fetchImpl, calls} = feed(seed(db, hours(1, 1, 24, 24)), {onEvent: () => { throw new TypeError('fetch failed'); }});

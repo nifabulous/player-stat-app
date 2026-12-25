@@ -27,7 +27,10 @@ async function countUnanswered(outage, request) {
     if (result.requests > 0) outage.unanswered = 0;
     return result;
   } catch (error) {
-    if (error instanceof SportyBetRequestError) outage.unanswered = error.unanswered ? outage.unanswered + 1 : 0;
+    if (error instanceof SportyBetRequestError) {
+      const before = error.answeredBefore ? 0 : outage.unanswered;
+      outage.unanswered = error.unanswered ? before + 1 : 0;
+    }
     throw error;
   }
 }
