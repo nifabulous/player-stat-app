@@ -271,30 +271,43 @@ function parseEuroLeagueRoster(payload, {providerTeamId} = {}) {
   });
 }
 
-function buildEuroLeagueBatch({schedulePayload, boxscoresByGameCode = {}, season, fetchedAt = new Date().toISOString()} = {}) {
-  const parsedSchedule = parseEuroLeagueSchedule(schedulePayload, {season});
-  const games = parsedSchedule.games.map(game => {
-    const boxPayload = boxscoresByGameCode[game.gameCode] || boxscoresByGameCode[game.providerGameId] || null;
-    const playerLines = boxPayload
-      ? parseEuroLeagueBoxscore(boxPayload, {
-        homeProviderTeamId: game.homeProviderTeamId,
-        awayProviderTeamId: game.awayProviderTeamId,
-        sourceUrl: game.sourceUrl,
-      })
-      : [];
-    if (game.status === 'final') {
-      if (!playerLines.length) {
-        throw new HistoryImportError(`EuroLeague final game ${game.providerGameId} has no player boxscore`);
-      }
-      const homeSum = playerLines.filter(line => line.providerTeamId === game.homeProviderTeamId && line.played !== false)
-        .reduce((sum, line) => sum + (line.points ?? 0), 0);
-      const awaySum = playerLines.filter(line => line.providerTeamId === game.awayProviderTeamId && line.played !== false)
-        .reduce((sum, line) => sum + (line.points ?? 0), 0);
-      if (homeSum !== game.homeScore || awaySum !== game.awayScore) {
-        throw new HistoryImportError(`EuroLeague final game ${game.providerGameId} player points do not reconcile to team score`);
-      }
+// Attaches one game's player lines. Throws when a final has no usable box score.
+function buildEuroLeagueGame(game, boxscoresByGameCode) {
+  const boxPayload = boxscoresByGameCode[game.gameCode] || boxscoresByGameCode[game.providerGameId] || null;
+  const playerLines = boxPayload
+    ? parseEuroLeagueBoxscore(boxPayload, {
+      homeProviderTeamId: game.homeProviderTeamId,
+      awayProviderTeamId: game.awayProviderTeamId,
+      sourceUrl: game.sourceUrl,
+    })
+    : [];
+  if (game.status === 'final') {
+    if (!playerLines.length) {
+      throw new HistoryImportError(`EuroLeague final game ${game.providerGameId} has no player boxscore`);
     }
-    return {...game, playerLines};
+    const homeSum = playerLines.filter(line => line.providerTeamId === game.homeProviderTeamId && line.played !== false)
+      .reduce((sum, line) => sum + (line.points ?? 0), 0);
+    const awaySum = playerLines.filter(line => line.providerTeamId === game.awayProviderTeamId && line.played !== false)
+      .reduce((sum, line) => sum + (line.points ?? 0), 0);
+    if (homeSum !== game.homeScore || awaySum !== game.awayScore) {
+      throw new HistoryImportError(`EuroLeague final game ${game.providerGameId} player points do not reconcile to team score`);
+    }
+  }
+  return {...game, playerLines};
+}
+
+// isolateBoxscoreErrors drops a bad game into failedGames instead of rejecting the whole batch.
+function buildEuroLeagueBatch({schedulePayload, boxscoresByGameCode = {}, season, fetchedAt = new Date().toISOString(), isolateBoxscoreErrors = false} = {}) {
+  const parsedSchedule = parseEuroLeagueSchedule(schedulePayload, {season});
+  const failedGames = [];
+  const games = parsedSchedule.games.flatMap(game => {
+    try {
+      return [buildEuroLeagueGame(game, boxscoresByGameCode)];
+    } catch (error) {
+      if (!isolateBoxscoreErrors) throw error;
+      failedGames.push({gameCode: game.gameCode, providerGameId: game.providerGameId, error: error.message});
+      return [];
+    }
   });
 
   return {
@@ -306,6 +319,7 @@ function buildEuroLeagueBatch({schedulePayload, boxscoresByGameCode = {}, season
     fetchedAt,
     teams: parsedSchedule.teams,
     games,
+    ...(isolateBoxscoreErrors ? {failedGames} : {}),
   };
 }
 
@@ -367,6 +381,8 @@ async function fetchEuroLeagueBatch({
   retryDelayMs = DEFAULT_RETRY_DELAY_MS,
   sleep = defaultSleep,
   failFast = false,
+  gameFilter = null,
+  isolateBoxscoreErrors = false,
 } = {}) {
   const schedulePayload = await fetchEuroLeagueSchedule({season, baseUrl, fetchImpl, maxRetries, retryDelayMs, sleep});
   const parsed = parseEuroLeagueSchedule(schedulePayload, {season});
@@ -379,7 +395,7 @@ async function fetchEuroLeagueBatch({
     const gameMs = Date.parse(game.scheduledAt);
     if (Number.isFinite(fromMs) && gameMs < fromMs) return false;
     if (Number.isFinite(toMs) && gameMs > toMs) return false;
-    return true;
+    return !gameFilter || gameFilter(game);
   });
 
   let finalGames = filteredGames.filter(game => game.status === 'final');
@@ -413,8 +429,13 @@ async function fetchEuroLeagueBatch({
     boxscoresByGameCode,
     season,
     fetchedAt: now().toISOString(),
+    isolateBoxscoreErrors,
   });
-  return {...batch, failedGames};
+  return {
+    ...batch,
+    ...(gameFilter ? {teams: parsed.teams} : {}),
+    failedGames: [...failedGames, ...(batch.failedGames || [])],
+  };
 }
 
 module.exports = {

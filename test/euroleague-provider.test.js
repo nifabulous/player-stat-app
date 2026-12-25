@@ -356,3 +356,43 @@ test('parses the current EuroLeague API team and stats shapes', () => {
   }, {homeProviderTeamId: 'home', awayProviderTeamId: 'away'});
   assert.equal(fallbackMinuteLines[0].minutes, 16);
 });
+
+test('buildEuroLeagueBatch can drop a bad game and keep the rest', () => {
+  const schedulePayload = [
+    ...sampleSchedule(),
+    {
+      gameCode: 3,
+      date: '2026-12-11T19:00:00.000Z',
+      played: true,
+      home: {code: 'RMB', name: 'Real Madrid', score: 86},
+      away: {code: 'OLY', name: 'Olympiacos', score: 80},
+    },
+  ];
+  const input = {schedulePayload, boxscoresByGameCode: {'1': sampleBoxscore()}, season: '2026/27'};
+  assert.throws(() => euroleague.buildEuroLeagueBatch(input), /has no player boxscore/);
+
+  const batch = euroleague.buildEuroLeagueBatch({...input, isolateBoxscoreErrors: true});
+  assert.deepEqual(batch.games.map(game => game.gameCode), ['1', '2']);
+  assert.deepEqual(batch.failedGames.map(game => game.providerGameId), ['euroleague-E2026-3']);
+});
+
+test('a game filter limits games and box scores but keeps every scheduled team', async () => {
+  const schedule = [
+    ...sampleSchedule(),
+    {
+      gameCode: 3,
+      date: '2026-12-11T19:00:00.000Z',
+      played: false,
+      home: {code: 'BAR', name: 'FC Barcelona'},
+      away: {code: 'MCO', name: 'AS Monaco'},
+    },
+  ];
+  const batch = await euroleague.fetchEuroLeagueBatch({
+    season: '2026/27',
+    gameFilter: game => game.gameCode === '1',
+    fetchImpl: async url => ({ok: true, status: 200, json: async () => (url.endsWith('/games') ? schedule : sampleBoxscore())}),
+  });
+  assert.deepEqual(batch.games.map(game => game.gameCode), ['1']);
+  // Team matching reads the other names in the batch, so a filtered run must match like a full one.
+  assert.deepEqual(batch.teams.map(team => team.name), ['Real Madrid', 'Olympiacos', 'FC Barcelona', 'AS Monaco']);
+});

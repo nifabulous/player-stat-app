@@ -189,6 +189,21 @@ lines and period scores from a source whose teams and score match the stored gam
 nothing and lists the game under `playerLineConflicts`. Use `--refresh-final` only when you want the incoming source to
 overwrite final results.
 
+The server can also add EuroLeague player lines on a schedule. Set `PSL_EUROLEAGUE_LINES_DIRECT=true` and restart the
+server. The import runs at startup and then every six hours. Set `PSL_EUROLEAGUE_LINES_INTERVAL_MS` to change the
+interval. The season is `2026/27` unless you set `PSL_BASKETBALL_RESULTS_SEASON`.
+
+Each scheduled run reads the season schedule and fetches box scores only for finals that have no player lines. It does
+not import upcoming games, and it never overwrites a stored final result. A game with a missing, unreadable, or
+inconsistent box score does not stop the other games. The server log names these problems, and the next run tries the
+affected games again:
+
+- `EuroLeague player-line import skipped`: the box score request or the game failed.
+- `EuroLeague player lines not added`: the box score disagrees with the stored teams or score.
+- `EuroLeague player-line import failed`: the whole run failed, for example because the schedule request failed.
+
+The `npm run import-basketball-results` command still stops when one box score is unusable.
+
 Flashscore also exposes results and upcoming fixtures for the configured non-NBA competitions. Use the automated
 results refresh for historical backfills and repeatable daily updates:
 
@@ -1001,6 +1016,8 @@ pattern used by the adapter.
 | `PSL_BASKETBALL_RESULTS_DIRECT` | `false` | Enable the six-hour Flashscore basketball results refresh |
 | `PSL_BASKETBALL_RESULTS_INTERVAL_MS` | `21600000` | Interval for the optional basketball results refresh |
 | `PSL_BASKETBALL_RESULTS_COMPETITIONS` | all non-NBA P1 | Comma-separated Flashscore basketball competition keys |
+| `PSL_EUROLEAGUE_LINES_DIRECT` | `false` | Enable the scheduled EuroLeague player-line import |
+| `PSL_EUROLEAGUE_LINES_INTERVAL_MS` | `21600000` | Interval for the scheduled EuroLeague player-line import |
 | `PSL_SPORTYBET_BASE_URL` | `https://www.sportybet.com/api/ng` | SportyBet public feed base URL |
 | `PSL_SPORTYBET_COUNTRY` | `NG` | Country header used for the SportyBet feed |
 | `PSL_SPORTYBET_OPER_ID` | `2` | Public web client operation id |
