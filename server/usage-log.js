@@ -8,6 +8,7 @@ const PARAMS = ['view', 'psec', 'isec', 'ssec'];
 const SAFE = /^[a-z0-9-]{1,40}$/i;
 const seen = new Set();
 let seenHour = null;
+let warnedHour = null;
 
 function screenFrom(referer) {
   let params;
@@ -27,7 +28,13 @@ function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
   const row = JSON.stringify({hour, screen: screenFrom(req.headers.referer), endpoint: endpointFrom(url.pathname)});
   if (seen.has(row)) return;
   seen.add(row);
-  fs.appendFile(file, `${row}\n`, () => {});
+  fs.appendFile(file, `${row}\n`, error => {
+    if (!error) return;
+    // Forget the row so the next request tries again, and warn once an hour instead of on every request.
+    seen.delete(row);
+    if (warnedHour !== hour) console.error(`Usage log not written to ${file}: ${error.message}`);
+    warnedHour = hour;
+  });
 }
 
 function summarize(text) {

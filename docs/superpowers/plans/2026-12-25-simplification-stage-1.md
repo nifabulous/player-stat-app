@@ -97,7 +97,7 @@ const url = pathname => new URL(pathname, 'http://localhost');
 
 test('usage log keeps one line per screen, endpoint and hour, without ids or free text', t => {
   let text = '';
-  t.mock.method(fs, 'appendFile', (file, line) => { assert.equal(file, 'usage.jsonl'); text += line; });
+  t.mock.method(fs, 'appendFile', (file, line, done) => { assert.equal(file, 'usage.jsonl'); text += line; done(null); });
   const at = hour => ({env: {PSL_USAGE_LOG: 'usage.jsonl'}, now: new Date(`2026-12-25T${hour}:10:00.000Z`)});
   const strategy = request('http://localhost:3000/?view=insights&isec=strategy&q=secret%20name');
   recordUsage(strategy, url('/api/agents/strategy?season=2026/27'), at('10'));
@@ -120,6 +120,23 @@ test('usage log does nothing when PSL_USAGE_LOG is not set', t => {
   recordUsage(request('http://localhost:3000/?view=today'), url('/api/slate'), {env: {}});
   assert.equal(append.mock.callCount(), 0);
 });
+
+test('usage log reports a failed write once an hour and tries the row again', t => {
+  let fail = true;
+  const append = t.mock.method(fs, 'appendFile', (file, line, done) => done(fail ? new Error('no such directory') : null));
+  const warn = t.mock.method(console, 'error', () => {});
+  const today = request('http://localhost:3000/?view=today');
+  const options = {env: {PSL_USAGE_LOG: 'missing/usage.jsonl'}, now: new Date('2026-12-26T09:00:00.000Z')};
+  recordUsage(today, url('/api/slate'), options);
+  recordUsage(today, url('/api/slate'), options);
+  assert.equal(append.mock.callCount(), 2);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /missing\/usage\.jsonl: no such directory/);
+  fail = false;
+  recordUsage(today, url('/api/slate'), options);
+  recordUsage(today, url('/api/slate'), options);
+  assert.equal(append.mock.callCount(), 3);
+});
 ```
 
 - [ ] **Step 3: Run it.** `node --test test/usage-log.test.js`. Expected: FAIL with `Cannot find module '../server/usage-log'`.
@@ -137,6 +154,7 @@ const PARAMS = ['view', 'psec', 'isec', 'ssec'];
 const SAFE = /^[a-z0-9-]{1,40}$/i;
 const seen = new Set();
 let seenHour = null;
+let warnedHour = null;
 
 function screenFrom(referer) {
   let params;
@@ -156,7 +174,13 @@ function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
   const row = JSON.stringify({hour, screen: screenFrom(req.headers.referer), endpoint: endpointFrom(url.pathname)});
   if (seen.has(row)) return;
   seen.add(row);
-  fs.appendFile(file, `${row}\n`, () => {});
+  fs.appendFile(file, `${row}\n`, error => {
+    if (!error) return;
+    // Forget the row so the next request tries again, and warn once an hour instead of on every request.
+    seen.delete(row);
+    if (warnedHour !== hour) console.error(`Usage log not written to ${file}: ${error.message}`);
+    warnedHour = hour;
+  });
 }
 
 function summarize(text) {
