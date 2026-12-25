@@ -176,6 +176,11 @@ events as scheduled canonical games. This bootstrap keeps direct capture usable 
 fixture provider. The capture then matches events to canonical games by UTC tipoff and normalized home and away team
 names, and writes the resulting two-sided lines to `market_lines` so the existing market routes can read them.
 
+If SportyBet refuses one game, the capture skips that game and still saves prices for the others. The result has the
+status `completed-with-warnings` and lists each skipped game under `failures`, and the command exits with code `1`. The
+server log names the request that failed with the SportyBet code and message. After three requests in a row without an
+answer, the capture stops and tries again on the next scheduled run.
+
 Historical basketball imports focus on results. A Flashscore basketball capture can be imported without odds:
 
 ```sh

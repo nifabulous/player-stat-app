@@ -7,6 +7,7 @@ const {runEuroLeagueLinesRefresh} = require('./basketball/euroleague-lines-refre
 const DEFAULT_MARKET_CAPTURE_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_EUROLEAGUE_LINES_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const MAX_LOGGED_SPORTYBET_FAILURES = 5;
 
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
@@ -30,6 +31,20 @@ function euroLeagueLinesEnabled(env = process.env) {
 function credentialsConfigured(env = process.env) {
   const basketballResults = String(env.PSL_BASKETBALL_RESULTS_DIRECT || '').toLowerCase() === 'true';
   return marketCaptureCredentialsConfigured(env) || basketballResults || euroLeagueLinesEnabled(env);
+}
+
+// Log lines for the SportyBet games and windows that got no prices, capped because a bad spell can refuse every game.
+function sportyBetFailureLines({failures = [], notTried = 0, skippedWindows = []} = {}) {
+  const lines = failures.slice(0, MAX_LOGGED_SPORTYBET_FAILURES).map(item => {
+    const window = item.captureWindow ? ` (${item.captureWindow})` : '';
+    return `SportyBet basketball capture${window} ${item.gameId ? `skipped game ${item.gameId}` : 'failed'}: ${item.error}`;
+  });
+  if (failures.length > lines.length) lines.push(`SportyBet basketball capture had ${failures.length - lines.length} more failures`);
+  if (notTried || skippedWindows.length) {
+    lines.push(`SportyBet basketball capture stopped early: SportyBet did not answer, ${notTried} games`
+      + `${skippedWindows.length ? ` and windows ${skippedWindows.join(', ')}` : ''} not tried`);
+  }
+  return lines;
 }
 
 function createMarketCaptureScheduler({
@@ -116,9 +131,10 @@ function createMarketCaptureScheduler({
             db, env, now: typeof now === 'function' ? now() : now,
             toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
           });
+          for (const line of sportyBetFailureLines(sportyBetBasketball)) warnLine(line);
         } catch (error) {
           sportyBetBasketball = {status: 'failed', error: error.message};
-          logger.warn?.(`SportyBet basketball capture failed: ${error.message}`);
+          warnLine(`SportyBet basketball capture failed: ${error.message}`);
         }
         // Trigger prediction refreshes independently of Stake capture status whenever
         // SportyBet writes eligible pregame NBA prices.

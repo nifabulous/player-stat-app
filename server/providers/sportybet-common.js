@@ -11,6 +11,15 @@ const DEFAULT_MAX_PAGES = 32;
 const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36';
 
+// A failed SportyBet request. `unanswered` marks an outage or a block, where asking again straight away is pointless.
+class SportyBetRequestError extends Error {
+  constructor(message, {unanswered = false, cause} = {}) {
+    super(message, {cause});
+    this.name = 'SportyBetRequestError';
+    this.unanswered = unanswered;
+  }
+}
+
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
@@ -92,14 +101,42 @@ function cachePage(db, url, now, body, ttlMs = DEFAULT_CACHE_TTL_MS) {
     .run(key, String(now), JSON.stringify(body));
 }
 
-async function fetchPage({fetchImpl = globalThis.fetch, url, headers, db = null, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
+function providerMessage(body) {
+  const text = String(body?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return text ? ` (${text})` : '';
+}
+
+function noAnswer(label, error) {
+  const code = error?.cause?.code ? ` (${error.cause.code})` : '';
+  return new SportyBetRequestError(`SportyBet ${label} request failed: ${error?.message || error}${code}`, {unanswered: true, cause: error});
+}
+
+async function httpError(label, response) {
+  let body = null;
+  try { body = await response.json(); } catch { /* An error page has no SportyBet code to report. */ }
+  const status = Number(response?.status) || 0;
+  const bizCode = body?.bizCode === undefined ? '' : `, bizCode ${body.bizCode}`;
+  return new SportyBetRequestError(`SportyBet ${label} returned HTTP ${status || 'error'}${bizCode}${providerMessage(body)}`,
+    {unanswered: !status || status === 403 || status === 429 || status >= 500});
+}
+
+// `label` names the request in errors, such as "event sr:match:1" or "games list page 2".
+async function fetchPage({label, fetchImpl = globalThis.fetch, url, headers, db = null, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
   const cached = cachedPage(db, url, now, cacheTtlMs);
   if (cached) return {body: cached, fromCache: true};
-  const response = await fetchWithTimeout(fetchImpl, url, {headers}, {timeoutMs: configuredTimeoutMs()});
-  if (!response?.ok) throw new Error(`SportyBet feed returned HTTP ${response?.status || 'error'}`);
+  let response;
+  try {
+    response = await fetchWithTimeout(fetchImpl, url, {headers}, {timeoutMs: configuredTimeoutMs()});
+  } catch (error) { throw noAnswer(label, error); }
+  if (!response?.ok) throw await httpError(label, response);
   let body;
-  try { body = await response.json(); } catch { throw new Error('SportyBet feed did not return JSON'); }
-  if (Number(body?.bizCode) !== 10000) throw new Error(`SportyBet feed returned bizCode ${body?.bizCode ?? 'unknown'}`);
+  try { body = await response.json(); } catch (error) {
+    if (error instanceof SyntaxError) throw new SportyBetRequestError(`SportyBet ${label} did not return JSON`, {cause: error});
+    throw noAnswer(label, error);
+  }
+  if (Number(body?.bizCode) !== 10000) {
+    throw new SportyBetRequestError(`SportyBet ${label} returned bizCode ${body?.bizCode ?? 'unknown'}${providerMessage(body)}`);
+  }
   cachePage(db, url, now, body, cacheTtlMs);
   return {body, fromCache: false};
 }
@@ -148,7 +185,7 @@ async function fetchSportyBetEvents({
       timeline,
       _t: cacheBust,
     });
-    const result = await fetchPage({fetchImpl, url, headers, db, now});
+    const result = await fetchPage({label: `games list page ${pageNum}`, fetchImpl, url, headers, db, now});
     if (result.fromCache) cacheHits += 1; else requests += 1;
     const pageEvents = flattenEvents(result.body);
     events.push(...pageEvents);
@@ -172,7 +209,7 @@ async function fetchSportyBetEventMarkets({
 } = {}) {
   if (!eventId) throw new Error('SportyBet eventId is required');
   const url = eventEndpoint(baseUrl, eventId, productId);
-  const result = await fetchPage({fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: null, now});
+  const result = await fetchPage({label: `event ${eventId}`, fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: null, now});
   return {event: result.body?.data || null, requests: result.fromCache ? 0 : 1, cacheHits: result.fromCache ? 1 : 0};
 }
 
@@ -185,6 +222,7 @@ module.exports = {
   DEFAULT_PAGE_SIZE,
   DEFAULT_TIMELINE_HOURS,
   DEFAULT_USER_AGENT,
+  SportyBetRequestError,
   cacheKeyForUrl,
   endpoint,
   eventEndpoint,
