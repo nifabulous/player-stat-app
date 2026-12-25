@@ -13,8 +13,6 @@ const {evaluateFrozenThreePm} = require('./agents/three-pm-eval');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {handlePfRequest} = require('./agents/pf-route');
 const {handleBasketballStatRequest} = require('./agents/basketball-stat-route');
-const {handleBasketballGameRequest} = require('./agents/basketball-game-route');
-const {handleAlternateLinesRequest} = require('./alternate-lines-route');
 const {getSpecialistChanges, AGENTS: SPECIALIST_AGENTS} = require('./agents/specialist-changes');
 const {DEFAULT_DAYS, MAX_DAYS, getPlayerChanges, readPlayerIds} = require('./agents/player-changes');
 const {memoByDbVersion} = require('./read-cache');
@@ -59,12 +57,6 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   }
   if (url.pathname === '/api/agents/basketball-specialists') {
     return handleBasketballStatRequest({db, url, req, readJsonBody, send});
-  }
-  if (url.pathname === '/api/agents/basketball-games' || url.pathname === '/api/agents/basketball-games/backtest') {
-    return handleBasketballGameRequest({db, url, req, readJsonBody, send});
-  }
-  if (url.pathname === '/api/agents/alternate-lines') {
-    return handleAlternateLinesRequest({db, url, req, readJsonBody, send});
   }
   if (url.pathname === '/api/agents/three-pm') {
     if (req?.method === 'POST') {

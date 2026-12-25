@@ -29,8 +29,8 @@ probability.
 `PROVEN_MARKETS` starts empty, so the app shows no bets. The app still records
 every model candidate, which lets the evidence grow.
 
-The market check doesn't cover the specialist pages or
-`/api/agents/alternate-lines`. Those surfaces keep their own decision rules.
+The market check doesn't cover the specialist pages. They keep their own decision
+rules.
 
 ## Review the evidence
 

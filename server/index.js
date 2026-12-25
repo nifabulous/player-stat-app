@@ -43,7 +43,7 @@ const {handleFootballRequest} = require('./football-route');
 const {handleAgentInsightsRequest} = require('./agent-insights-route'); const {cachedHistoricalDatasets, ensureCompetitionRegistry, handleCompetitionRequest} = require('./competition-route'); const {handleDatasetRequest} = require('./dataset-route');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public'); const PAGE = path.join(PUBLIC_DIR, 'index.html');
 const MOTION_BUNDLE = path.join(__dirname, '..', 'node_modules', 'motion', 'dist', 'motion.js'); const STYLESHEETS = new Set(['theme.css', 'app.css', 'components.css', 'shell.css', 'today.css', 'performance.css', 'specialists.css', 'drawer.css', 'watchlist.css', 'phone-tables.css']);
-const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'ai-three-pm.js', 'ai-pf.js', 'ai-stat-specialists.js', 'today-model.js', 'today.js', 'performance-charts.js', 'performance.js', 'watchlist-view.js', 'specialist-model.js', 'specialist-table.js', 'specialist-workspace.js', 'player-drawer-model.js', 'player-drawer.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js', 'basketball/workload-card.js', 'basketball/competition-profile.js', 'basketball/rotation-predictions.js', 'basketball/index.js']);
+const APP_MODULES = new Set(['ai-insights.js', 'ai-postgame.js', 'ai-strategy.js', 'ai-analyst.js', 'ai-three-pm.js', 'ai-pf.js', 'ai-stat-specialists.js', 'today-model.js', 'today.js', 'performance-charts.js', 'performance.js', 'watchlist-view.js', 'specialist-model.js', 'specialist-table.js', 'specialist-workspace.js', 'player-drawer-model.js', 'player-drawer.js', 'core.js', 'competition-manager.js', 'history.js', 'prediction-core.js', 'prediction-ledger.js', 'prediction-panels.js', 'football-predictions.js', 'prediction-ticket.js', 'edges-panel.js', 'views.js', 'module-loader.js', 'profile.js', 'basketball-lineup.js', 'match.js', 'runtime.js', 'bootstrap.js']);
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 const SHORT_READ_CACHE = 'private, max-age=30, stale-while-revalidate=60';
 const STABLE_READ_CACHE = 'private, max-age=300, stale-while-revalidate=600';
@@ -187,7 +187,7 @@ function createHandler({db, env = process.env, reports = null}) {
       return send(res, 400, {error: 'malformed request target'});
     }
     try {
-      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists', '/api/agents/basketball-games', '/api/agents/alternate-lines'].includes(url.pathname);
+      const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists'].includes(url.pathname);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
       recordUsage(req, url, {env});
 
@@ -243,7 +243,7 @@ function createHandler({db, env = process.env, reports = null}) {
 
     if (handleMonitoringRequest({db, url, send: (status, body) => send(res, status, body)})) return;
 
-    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/specialist-changes' || url.pathname === '/api/agents/player-changes' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/three-pm' || url.pathname === '/api/agents/three-pm/eval' || url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/') || url.pathname === '/api/agents/basketball-specialists' || url.pathname === '/api/agents/basketball-games' || url.pathname === '/api/agents/basketball-games/backtest' || url.pathname === '/api/agents/alternate-lines' || url.pathname === '/api/agents/chat') {
+    if (url.pathname === '/api/agents/insights' || url.pathname === '/api/agents/effectiveness' || url.pathname === '/api/agents/selection-history' || url.pathname === '/api/agents/post-game' || url.pathname === '/api/agents/specialist-changes' || url.pathname === '/api/agents/player-changes' || url.pathname === '/api/agents/strategy' || url.pathname === '/api/agents/model-improvement' || url.pathname === '/api/agents/ticket-analysis' || url.pathname === '/api/agents/briefing' || url.pathname === '/api/agents/three-pm' || url.pathname === '/api/agents/three-pm/eval' || url.pathname === '/api/agents/pf' || url.pathname.startsWith('/api/agents/pf/') || url.pathname === '/api/agents/basketball-specialists' || url.pathname === '/api/agents/chat') {
       return await handleAgentInsightsRequest({db, url, req, readJsonBody, send: (status, body) => send(res, status, body)});
     }
 

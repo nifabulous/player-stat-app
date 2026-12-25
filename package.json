@@ -17,7 +17,6 @@
     "agents:analyse": "node --disable-warning=ExperimentalWarning server/agents/prediction-analyst.js",
     "agents:critic": "node --disable-warning=ExperimentalWarning server/agents/prediction-critic.js",
     "agents:daily": "node --disable-warning=ExperimentalWarning server/agents/head-analyst.js",
-    "agents:market": "node --disable-warning=ExperimentalWarning server/agents/market-intelligence.js",
     "agents:postgame": "node --disable-warning=ExperimentalWarning server/agents/post-game.js",
     "agents:model-improvement": "node --disable-warning=ExperimentalWarning server/agents/model-improvement.js",
     "agents:ticket-analysis": "node --disable-warning=ExperimentalWarning server/agents/ticket-analysis.js",
