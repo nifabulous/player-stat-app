@@ -10,7 +10,6 @@ const {runPlayingMinutesAgent} = require('./agents/playing-minutes');
 const {runPredictionAnalyst} = require('./agents/prediction-analyst');
 const {runPredictionCritic} = require('./agents/prediction-critic');
 const {runPostGameAnalyst} = require('./agents/post-game');
-const {runMarketIntelligenceAgent} = require('./agents/market-intelligence');
 const {runHeadAnalyst} = require('./agents/head-analyst');
 const {runStrategyResearch} = require('./agents/strategy-research');
 const {runModelImprovementAgent} = require('./agents/model-improvement');
@@ -23,7 +22,7 @@ const {BASKETBALL_STAT_SPECS, listSupportedStats} = require('./agents/basketball
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
-const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'pf', ...listSupportedStats(), 'conversational'];
+const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'pf', ...listSupportedStats(), 'conversational'];
 const AGENT_ALIASES = Object.freeze({'pf-specialist': 'pf', ...Object.fromEntries(Object.values(BASKETBALL_STAT_SPECS).map(spec => [spec.agentName, spec.key]))});
 
 function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
@@ -76,7 +75,6 @@ function runOne(db, name, options) {
       : latestRunId(db, {sport: normalizedSport, competition: adapter.competition, season, now});
     return runPostGameAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, runId: selectedRunId, gameId, now});
   }
-  if (name === 'market') return runMarketIntelligenceAgent(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'head') return runHeadAnalyst(db, {sport: normalizedSport, competition: adapter.competition, season, now, horizonHours});
   if (name === 'strategy') return runStrategyResearch(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'model-improvement') return runModelImprovementAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});

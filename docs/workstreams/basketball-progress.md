@@ -17,7 +17,7 @@
 | B07 | Basketball research & prediction agents | Removed, never connected | Merged in PR #83 (`server/agents/basketball/`) |
 | B08 | EuroLeague historical replay & calibration | Removed, never connected | Merged in PR #84 (`server/basketball/calibration.js`, `server/basketball/replay.js`) |
 | B09 | Remaining P1 basketball competitions | Done | Merged in PR #86 (`test/basketball-p1-competitions.test.js`). `p1-onboarding.js` was removed because only its test loaded it |
-| B10 | Basketball-specific UI | Wired, not surfaced | Scripts wired on demand in PR #136 (Issue #89). No view in `public/` requests `loadAppModule('basketball')` or defines `PSLSportUiRegistry` yet |
+| B10 | Basketball-specific UI | Removed, never surfaced | Scripts wired on demand in PR #136 (Issue #89), then removed because no view loaded them |
 | B11 | P2 basketball competition discovery | Removed, never connected | `server/providers/basketball/discovery.js`, `test/basketball-p2-discovery.test.js` |
 
 ## B01. Hardcoded NBA Assumptions Audit

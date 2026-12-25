@@ -13,7 +13,8 @@ test('agent control command exposes every runnable agent and validates horizons'
   assert.throws(() => parseArgs(['--hours', '0.5']), /between 1 and 72/);
   assert.throws(() => parseArgs(['--min-sample', '-1']), /positive number/);
   assert.throws(() => parseArgs(['--min-sample', 'nope']), /positive number/);
-  assert.equal(parseArgs(['--agent', 'market', '--hours', '2']).agent, 'market');
+  assert.equal(parseArgs(['--agent', 'critic', '--hours', '2']).agent, 'critic');
+  assert.throws(() => parseArgs(['--agent', 'market']), /agent must be one of/);
   assert.equal(parseArgs(['--sport', 'football', '--competition', 'epl']).sport, 'football');
   assert.equal(parseArgs(['--sport', 'football', '--competition', 'epl']).competition, 'epl');
 });

@@ -4,7 +4,7 @@ const {getCompetition, resolveCompetition} = require('../platform/competition-re
 const {listSupportedStats} = require('./basketball-stat-specs');
 
 const AGENT_CAPABILITIES = Object.freeze({
-  basketball: Object.freeze(['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational', 'three-pm', 'pf', ...listSupportedStats()]),
+  basketball: Object.freeze(['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'conversational', 'three-pm', 'pf', ...listSupportedStats()]),
   football: Object.freeze(['integrity', 'postgame']),
 });
 
