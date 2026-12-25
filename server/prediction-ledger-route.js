@@ -2,7 +2,7 @@
 
 const {readSport} = require('./db');
 const {memoByDbVersion} = require('./read-cache');
-const {listPredictionLedger, listBacktestRuns} = require('./prediction-selections');
+const {listPredictionLedger, listBacktestRuns, startedLedgerGames} = require('./prediction-selections');
 
 function handlePredictionLedgerRequest({db, url, send, validId}) {
   const sport = url.searchParams.get('sport') || 'basketball';
@@ -16,11 +16,12 @@ function handlePredictionLedgerRequest({db, url, send, validId}) {
   const limitText = url.searchParams.get('limit') || '500';
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 5000) return send(400, {error: 'limit must be between 1 and 5000'});
   const season = seasonText || readSport(db, sport).meta.season || '2026/27';
-  return send(200, memoByDbVersion(db, `prediction-ledger|${JSON.stringify([sport, season, runId, status, limitText])}`, () => ({
-    season, ...listPredictionLedger(db, {sport, season, runId, status, limit: Number(limitText)}),
+  // A tip-off gives selections a closing-line value but writes nothing, so the key also counts the games that have started.
+  const now = new Date().toISOString();
+  return send(200, memoByDbVersion(db, `prediction-ledger|${JSON.stringify([sport, season, runId, status, limitText, startedLedgerGames(db, now)])}`, () => ({
+    season, ...listPredictionLedger(db, {sport, season, runId, status, limit: Number(limitText), now}),
     backtests: listBacktestRuns(db, {sport, season}),
-    // A selection gets its closing-line value when its game starts, which writes nothing to the database.
-  }), {maxAgeMs: 60_000}));
+  })));
 }
 
 module.exports = {handlePredictionLedgerRequest};

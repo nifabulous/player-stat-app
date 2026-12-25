@@ -171,6 +171,12 @@ function listPredictionSelections(db, {runId = null, gameId = null, playerId = n
     ORDER BY created_at ASC, id ASC LIMIT ?`).all(...params, boundedLimit).map(mapSelection);
 }
 
+// How many games with a recorded selection have started by `now`.
+function startedLedgerGames(db, now) {
+  return db.prepare(`SELECT COUNT(DISTINCT s.game_id) AS started FROM prediction_selections s JOIN games g ON g.id = s.game_id
+    WHERE julianday(g.scheduled_at) <= julianday(?)`).get(now).started;
+}
+
 function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', runId = null, status = 'all', limit = 500,
   now = new Date().toISOString()} = {}) {
   const clauses = ['pr.sport = ?', 'pr.season = ?'];
@@ -299,5 +305,6 @@ module.exports = {
   createBacktestRun,
   completeBacktestRun,
   selectionClvBatch,
+  startedLedgerGames,
   stableSelectionKey,
 };

@@ -396,16 +396,16 @@ test('a pick has no closing-line value until its game starts', () => {
   db.close();
 });
 
-test('the ledger route picks up a tip-off even when nothing was written since the last request', t => {
+test('the ledger route picks up a tip-off at once, even when nothing was written since the last request', t => {
   const db = openDb(':memory:');
   seedPrediction(db);
   capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
   recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [{...selection(), provider: 'fixture'}]});
-  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-12-16T23:59:00.000Z')});
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-12-16T23:59:59.000Z')});
   const available = () => handlePredictionLedgerRequest({db, url: new URL('http://localhost/api/predictions/ledger?season=2026/27'),
     send: (status, body) => body, validId: () => true}).clv.available;
   assert.equal(available(), 0);
-  t.mock.timers.setTime(Date.parse('2026-12-17T00:01:00.000Z'));
+  t.mock.timers.setTime(Date.parse('2026-12-17T00:00:00.000Z'));
   assert.equal(available(), 1);
   db.close();
 });
