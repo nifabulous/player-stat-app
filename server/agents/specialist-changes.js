@@ -4,6 +4,8 @@
    so a change feed needs no new storage. Only runs of the same agent version are compared, because a new model
    version moves every number. Spec: docs/superpowers/specs/2026-12-20-ui-redesign-v2-design.md, section 9. */
 
+const {BASKETBALL_STAT_SPECS} = require('./basketball-stat-specs');
+
 const THRESHOLDS = Object.freeze({minutes: 1, expected: 0.1, probability: 0.03});
 const EPSILON = 1e-9;
 // Each kind is capped on its own, so a long list of changed rows can never push the added and removed players out.
@@ -13,6 +15,15 @@ const RUN_WINDOW = 12;
 // Number(null) and Number('') are 0, so missing values are ruled out before any conversion.
 const num = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 const pickProbabilities = (source, keys) => Object.fromEntries(keys.filter(key => num(source?.[key]) !== null).map(key => [key, num(source[key])]));
+
+// The six stat specialists share one result shape. Points move in whole numbers where steals move in tenths, so each stat
+// states how far its expected value has to move.
+const statConfig = spec => ({
+  agentName: spec.agentName,
+  thresholds: Object.freeze({...THRESHOLDS, expected: spec.expectedChange}),
+  expected: row => row.expectedValue,
+  probabilities: row => pickProbabilities(row.probabilities, spec.milestones.map(threshold => `p${threshold}Plus`)),
+});
 
 const AGENTS = Object.freeze({
   'three-pm': {
@@ -25,6 +36,7 @@ const AGENTS = Object.freeze({
     expected: row => row.expectedPersonalFouls,
     probabilities: row => pickProbabilities(row.probabilities, ['p1Plus', 'p2Plus', 'p3Plus', 'p4Plus', 'p5Plus', 'p6Plus']),
   },
+  ...Object.fromEntries(Object.values(BASKETBALL_STAT_SPECS).map(spec => [spec.key, statConfig(spec)])),
 });
 
 const keyOf = row => `${row.gameId || ''}:${row.playerId || ''}`;
@@ -53,6 +65,7 @@ const headline = snap => ({playerId: snap.playerId, playerName: snap.playerName,
 function diffProjections(baseRows, latestRows, agentKey) {
   const config = AGENTS[agentKey];
   if (!config) throw new Error(`unknown specialist: ${agentKey}`);
+  const thresholds = config.thresholds || THRESHOLDS;
   const base = new Map((Array.isArray(baseRows) ? baseRows : []).map(row => [keyOf(row), snapshot(row, config)]));
   const latest = new Map((Array.isArray(latestRows) ? latestRows : []).map(row => [keyOf(row), snapshot(row, config)]));
   const changed = [];
@@ -72,16 +85,16 @@ function diffProjections(baseRows, latestRows, agentKey) {
       moved.push(field);
       score = Math.max(score, Math.abs(to - from) / threshold);
     };
-    consider('minutes', before.minutes, now.minutes, THRESHOLDS.minutes);
-    consider('expected', before.expected, now.expected, THRESHOLDS.expected);
+    consider('minutes', before.minutes, now.minutes, thresholds.minutes);
+    consider('expected', before.expected, now.expected, thresholds.expected);
     const probabilities = {};
     for (const name of Object.keys(now.probabilities)) {
       const from = before.probabilities[name] ?? null;
       const to = now.probabilities[name];
-      if (!crosses(from, to, THRESHOLDS.probability)) continue;
+      if (!crosses(from, to, thresholds.probability)) continue;
       probabilities[name] = {from, to};
       moved.push(name);
-      score = Math.max(score, Math.abs(to - from) / THRESHOLDS.probability);
+      score = Math.max(score, Math.abs(to - from) / thresholds.probability);
     }
     const availabilityChanged = (before.availability || null) !== (now.availability || null);
     if (availabilityChanged) { moved.push('availability'); score = Math.max(score, 1); }
@@ -134,7 +147,7 @@ function completedRuns(db, {agentName, sport = 'basketball', season, limit = RUN
 function getSpecialistChanges(db, {agent, sport = 'basketball', season = '2026/27', baseRunId = null} = {}) {
   const config = AGENTS[agent];
   if (!config) throw new Error(`unknown specialist: ${agent}`);
-  const base = {agent, sport, season, thresholds: THRESHOLDS};
+  const base = {agent, sport, season, thresholds: config.thresholds || THRESHOLDS};
   const runs = completedRuns(db, {agentName: config.agentName, sport, season});
   if (!runs.length) return {...base, status: 'no-runs', latest: null, baseline: null};
 

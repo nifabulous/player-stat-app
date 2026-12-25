@@ -5,6 +5,8 @@ const {runPostGameAnalyst} = require('./agents/post-game');
 const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {runThreePmEval} = require('./agents/three-pm-eval');
 const {runPfSpecialist} = require('./agents/pf-specialist');
+const {runBasketballStatSpecialist} = require('./agents/basketball-stat-specialist');
+const {BASKETBALL_STAT_SPECS} = require('./agents/basketball-stat-specs');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
 function latestPredictionRun(db, {sport = 'basketball', competition = 'global', season = '2026/27', now} = {}) {
@@ -19,6 +21,27 @@ function latestPredictionRun(db, {sport = 'basketball', competition = 'global', 
   return row && Number.isFinite(Date.parse(row.generatedAt)) && Number.isFinite(Date.parse(row.cutoffAt))
     && Date.parse(row.cutoffAt) <= Date.parse(row.generatedAt) && Date.parse(row.generatedAt) <= nowMs && Date.parse(row.cutoffAt) <= nowMs
     ? row.id : null;
+}
+
+// Points, rebounds, assists, steals, blocks and turnovers. They follow the Personal Fouls rules: nothing runs when the head
+// analyst is blocked, and each run projects only games that have not started. A failure is reported for its own stat, so it
+// cannot stop the others or lose the head result that the shortlist is saved from. The answer is a summary, because the
+// daily job prints it and the stored run already holds every projection.
+function runStatSpecialists(db, adapter, head, options) {
+  return Object.fromEntries(Object.values(BASKETBALL_STAT_SPECS).map(({key, agentName}) => {
+    if (head.status === 'blocked') return [key, {status: 'skipped', reason: 'head-blocked', agentName}];
+    if (!supportsAgent(adapter, key)) return [key, skippedAgentResult(adapter, key)];
+    try {
+      const run = runBasketballStatSpecialist(db, {stat: key, ...options});
+      return [key, {
+        status: run.status, agentName, runId: run.id, analyzed: run.result?.analyzed ?? 0,
+        ...(run.result?.reason ? {reason: run.result.reason} : {}),
+        ...(run.errorMessage ? {error: run.errorMessage} : {}),
+      }];
+    } catch (error) {
+      return [key, {status: 'failed', agentName, error: error.message}];
+    }
+  }));
 }
 
 function runAgentShadowWorkflow(db, {sport = 'basketball', competition = 'global', season = '2026/27', now = new Date().toISOString(), horizonHours = 24} = {}) {
@@ -44,9 +67,10 @@ function runAgentShadowWorkflow(db, {sport = 'basketball', competition = 'global
     : head.status === 'blocked'
       ? {status: 'skipped', reason: 'head-blocked', agentName: 'pf-specialist'}
       : skippedAgentResult(adapter, 'pf');
-  const status = [head.status, postgame.status, threePm.status, threePmEval.status, pf.status].includes('failed') ? 'failed'
+  const stats = runStatSpecialists(db, adapter, head, {sport: adapter.sport, competition: adapter.competition, season, now, horizonHours});
+  const status = [head.status, postgame.status, threePm.status, threePmEval.status, pf.status, ...Object.values(stats).map(run => run.status)].includes('failed') ? 'failed'
     : [head.status, postgame.status].includes('blocked') ? 'blocked' : 'completed';
-  return {status, head, postgame, threePm, threePmEval, pf, shadowMode: true};
+  return {status, head, postgame, threePm, threePmEval, pf, stats, shadowMode: true};
 }
 
 module.exports = {latestPredictionRun, runAgentShadowWorkflow};

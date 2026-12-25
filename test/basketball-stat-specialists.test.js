@@ -200,6 +200,16 @@ test('runs all five specialists end-to-end with injury exclusions and strict run
   db.close();
 });
 
+test('each run names the matchup, its horizon and where its rosters come from, as the other specialists do', () => {
+  const db = seedFixtureDb();
+  try {
+    const run = runBasketballStatSpecialist(db, {stat: 'points', season: '2026/27', now: '2026-12-21T18:30:00.000Z', horizonHours: 24});
+    for (const row of run.result.projections) assert.equal(row.matchup, 'Miami Heat @ Boston Celtics', row.playerName);
+    assert.equal(run.result.horizonHours, 24);
+    assert.equal(run.result.rosterSource, 'latest-pre-cutoff-game');
+  } finally { db.close(); }
+});
+
 test('HTTP route lists supported stats and runs requested specialist by stat', async () => {
   const db = seedFixtureDb();
   const send = (status, body) => ({status, body});

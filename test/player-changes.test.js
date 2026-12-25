@@ -162,6 +162,16 @@ test('failed and skipped runs are ignored, and both specialists are read', () =>
   assert.deepEqual(result.specialists, {'three-pm': null, pf: {completedAt: '2026-12-24T10:00:00.000Z', agentVersion: '1', comparedFrom: '2026-12-24T07:00:00.000Z', complete: true}});
 });
 
+test('runs of the six stat specialists do not reach the watchlist, which shows 3PM and Personal Fouls', () => {
+  const db = fixture();
+  const points = expectedValue => ({...pf('a'), expectedValue});
+  addRun(db, 's1', '2026-12-24T07:00:00.000Z', [points(20)], {agent: 'pts-specialist', version: '1'});
+  addRun(db, 's2', '2026-12-24T10:00:00.000Z', [points(30)], {agent: 'pts-specialist', version: '1'});
+  const result = read(db);
+  assert.deepEqual(Object.keys(result.specialists), ['three-pm', 'pf']);
+  assert.deepEqual(only(result).changes, []);
+});
+
 test('availability changes come from injury snapshots, not from specialist runs', () => {
   const db = fixture();
   addInjury(db, 'b', '2026-12-18T07:00:00.000Z', 'out');

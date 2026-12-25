@@ -4,6 +4,9 @@
 // All models are shadow-only, odds-free, and distinguish missing values from
 // genuine zeros. Each stat uses tailored half-lives, shrinkage priors, and
 // Negative Binomial overdispersion matching its empirical variance.
+// `milestones` are the thresholds the Specialists page and the change list show;
+// the model computes every rung in `thresholds`. `expectedChange` is the smallest
+// move in the expected value that counts as a change between two runs.
 
 function range(start, end) {
   return Object.freeze(Array.from({length: end - start + 1}, (_, i) => start + i));
@@ -26,6 +29,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 11.5 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(5, 40),
+    milestones: Object.freeze([10, 15, 20, 25, 30, 35]),
+    expectedChange: 1,
     shortlistThreshold: 20,
     shortlistMinProb: 0.5,
     highRateMultiplier: 1.25,
@@ -47,6 +52,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 4.5 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(1, 18),
+    milestones: Object.freeze([4, 6, 8, 10, 12, 14]),
+    expectedChange: 0.5,
     shortlistThreshold: 8,
     shortlistMinProb: 0.45,
     highRateMultiplier: 1.25,
@@ -68,6 +75,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 2.6 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(1, 15),
+    milestones: Object.freeze([2, 4, 6, 8, 10, 12]),
+    expectedChange: 0.3,
     shortlistThreshold: 6,
     shortlistMinProb: 0.45,
     highRateMultiplier: 1.3,
@@ -89,6 +98,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 0.8 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(1, 6),
+    milestones: Object.freeze([1, 2, 3, 4]),
+    expectedChange: 0.1,
     shortlistThreshold: 2,
     shortlistMinProb: 0.35,
     highRateMultiplier: 1.25,
@@ -110,6 +121,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 0.5 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(1, 6),
+    milestones: Object.freeze([1, 2, 3, 4]),
+    expectedChange: 0.1,
     shortlistThreshold: 2,
     shortlistMinProb: 0.35,
     highRateMultiplier: 1.35,
@@ -131,6 +144,8 @@ const BASKETBALL_STAT_SPECS = Object.freeze({
     fallbackLeagueRate: 1.4 / 24,
     fallbackLeagueMinutes: 24,
     thresholds: range(1, 8),
+    milestones: Object.freeze([1, 2, 3, 4, 5, 6]),
+    expectedChange: 0.1,
     shortlistThreshold: 3,
     shortlistMinProb: 0.4,
     highRateMultiplier: 1.25,
