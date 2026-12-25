@@ -203,3 +203,13 @@ test('captures prices for the bound results game even when another game matches 
   assert.deepEqual(db.prepare('SELECT DISTINCT game_id AS id FROM market_lines').all().map(row => row.id), ['results-game']);
   db.close();
 });
+
+test('prefers the results game over a SportyBet-only game that has the same names', () => {
+  const db = openDb(':memory:');
+  const league = 'German Basketball Bundesliga';
+  seed(db, {league, home: 'Weissenfels', away: 'Bayern', id: 'stub', source: 'sportybet'});
+  seed(db, {league, home: 'Syntainics MBC', away: 'Bayern'});
+  const result = sync(db, event(league, 'Weissenfels', 'Bayern'));
+  assert.deepEqual(result.gameIds, ['results-game']);
+  db.close();
+});

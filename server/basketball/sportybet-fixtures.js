@@ -89,7 +89,10 @@ function findExistingScheduledGame(db, {league, season, scheduledAt, homeName, a
   const options = schoolMatchOptions(league);
   const matching = scheduledGames(db, {league, season, scheduledAt, withinDays: 0.25})
     .filter(candidate => teamNamesMatch(candidate.homeName, home, options) && teamNamesMatch(candidate.awayName, away, options));
-  return matching.length === 1 ? matching[0] : null;
+  // A game the results source lists beats a SportyBet-only row, which may be an old duplicate.
+  const listed = matching.filter(candidate => candidate.selectedSource !== 'sportybet');
+  const pool = listed.length ? listed : matching;
+  return pool.length === 1 ? pool[0] : null;
 }
 
 // True when a source other than SportyBet has games for this club.
@@ -160,8 +163,9 @@ function resolveFixtureTeams(db, {event, resolved, season, scheduledAt, homeName
     return {providerTeamId: id, name, reviewed: name !== rawName, alias};
   };
   const sides = {home: side('home', homeName), away: side('away', awayName)};
-  const game = findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName})
-    || findGameByOneSide(db, {league, season, scheduledAt, ...sides});
+  const byNames = findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName});
+  const game = (byNames && byNames.selectedSource !== 'sportybet' ? byNames
+    : findGameByOneSide(db, {league, season, scheduledAt, ...sides})) || byNames;
   const attached = game && bindFixtureToGame(db, {season, game, sides});
   if (attached) return attached;
 
