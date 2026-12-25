@@ -4,6 +4,8 @@
 // id that the results source did not. The results row stays, gets the reviewed club, and receives
 // the duplicate's sources, prices and availability evidence. The duplicate becomes cancelled, which
 // settlement voids. Model outputs stay on the cancelled row. Nothing is deleted.
+// It also collapses a game that ended up final twice. There the row with the player lines stays,
+// and a different score or swapped home and away leaves both rows as a blocker.
 
 const {REVIEWED_TEAM_NAMES, reviewedTeamName} = require('./reviewed-team-names');
 const {resolveSportyBetCompetition} = require('./sportybet-fixtures');
@@ -28,7 +30,7 @@ function findDuplicateTeams(db) {
 
 function loadGames(db) {
   return db.prepare(`SELECT g.id, g.league, g.season, g.status, g.scheduled_at AS scheduledAt, g.selected_source AS selectedSource,
-      g.home_team_id AS homeId, g.away_team_id AS awayId, h.name AS homeName, a.name AS awayName
+      g.home_team_id AS homeId, g.away_team_id AS awayId, g.home_score AS homeScore, g.away_score AS awayScore, h.name AS homeName, a.name AS awayName
     FROM games g JOIN canonical_teams h ON h.id = g.home_team_id JOIN canonical_teams a ON a.id = g.away_team_id
     WHERE g.sport = 'basketball' AND g.status <> 'cancelled' ORDER BY g.scheduled_at, g.id`).all();
 }
@@ -37,6 +39,16 @@ function sameClubs(left, right) {
   const options = schoolMatchOptions(left.league);
   return ['homeName', 'awayName'].every(side => teamNamesMatch(
     reviewedTeamName(left.league, left[side]), reviewedTeamName(right.league, right[side]), options));
+}
+
+const nearTip = (left, right) => Math.abs(Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt)) <= MATCH_WINDOW_MS;
+const swapped = game => ({...game, homeName: game.awayName, awayName: game.homeName});
+
+// Why two final rows of one fixture cannot become one, or null when they can.
+function finalPairBlocker(row, twin, hasLines) {
+  if (!sameClubs(row, twin)) return 'home and away are swapped';
+  if (row.homeScore === null || row.awayScore === null || row.homeScore !== twin.homeScore || row.awayScore !== twin.awayScore) return 'final scores differ';
+  return hasLines.get(row.id) && hasLines.get(twin.id) ? 'both final rows hold player lines' : null;
 }
 
 // Labels that the old league hints filed under a top division.
@@ -65,6 +77,8 @@ function planFixtureDuplicateRepair(db, {now = new Date().toISOString()} = {}) {
   const linesUnder = db.prepare('SELECT COUNT(*) AS n FROM player_game_lines WHERE game_id = ? AND team_id IN (?, ?)');
   const priceRows = db.prepare('SELECT COUNT(*) AS n FROM market_lines WHERE game_id = ?');
 
+  const hasLines = db.prepare('SELECT 1 FROM player_game_lines WHERE game_id = ? LIMIT 1');
+
   const plan = {teams, merges: [], misfiled: [], retargets: [], ambiguous: [], unmatched: [], blockers: []};
   const retargeted = new Map();
   // Returns false when player lines already sit under a club that would be replaced.
@@ -81,6 +95,16 @@ function planFixtureDuplicateRepair(db, {now = new Date().toISOString()} = {}) {
     return true;
   };
 
+  const merge = (duplicate, kept) => ({
+    stubId: duplicate.id, twinId: kept.id, league: duplicate.league, scheduledAt: duplicate.scheduledAt,
+    duplicate: label(duplicate), keeps: label(kept), duplicateStatus: duplicate.status, keptStatus: kept.status,
+    stubHomeId: duplicate.homeId, stubAwayId: duplicate.awayId,
+    twinHomeId: replacement.get(kept.homeId) || kept.homeId, twinAwayId: replacement.get(kept.awayId) || kept.awayId,
+    marketLines: priceRows.get(duplicate.id).n,
+  });
+  const resultsRows = game => bySlot.get(`${game.league}|${game.season}`)
+    .filter(other => other.id !== game.id && RESULTS_SOURCES.has(other.selectedSource) && nearTip(game, other));
+
   for (const stub of games) {
     if (stub.status !== 'scheduled' || RESULTS_SOURCES.has(stub.selectedSource)) continue;
     const sources = sourcesOf.all(stub.id);
@@ -88,23 +112,31 @@ function planFixtureDuplicateRepair(db, {now = new Date().toISOString()} = {}) {
       plan.misfiled.push({...describe(stub), homeId: stub.homeId, awayId: stub.awayId});
       continue;
     }
-    const twins = bySlot.get(`${stub.league}|${stub.season}`).filter(game => game.id !== stub.id
-      && RESULTS_SOURCES.has(game.selectedSource)
-      && Math.abs(Date.parse(game.scheduledAt) - Date.parse(stub.scheduledAt)) <= MATCH_WINDOW_MS
-      && sameClubs(stub, game));
+    const twins = resultsRows(stub).filter(game => sameClubs(stub, game));
     if (twins.length > 1) plan.ambiguous.push({...describe(stub), candidates: twins.map(describe)});
     else if (!twins.length) {
       if (Date.parse(stub.scheduledAt) < Date.parse(now)) plan.unmatched.push(describe(stub));
-    } else if (retarget(twins[0])) {
-      const [twin] = twins;
-      plan.merges.push({
-        stubId: stub.id, twinId: twin.id, league: stub.league, scheduledAt: stub.scheduledAt,
-        duplicate: label(stub), keeps: label(twin), keptStatus: twin.status,
-        stubHomeId: stub.homeId, stubAwayId: stub.awayId,
-        twinHomeId: replacement.get(twin.homeId) || twin.homeId, twinAwayId: replacement.get(twin.awayId) || twin.awayId,
-        marketLines: priceRows.get(stub.id).n,
-      });
+    } else if (retarget(twins[0])) plan.merges.push(merge(stub, twins[0]));
+  }
+
+  for (const game of games) {
+    if (game.status !== 'final' || RESULTS_SOURCES.has(game.selectedSource)) continue;
+    const twins = resultsRows(game).filter(other => other.status === 'final'
+      && (sameClubs(game, other) || sameClubs(game, swapped(other))));
+    if (!twins.length) continue;
+    if (twins.length > 1) {
+      plan.ambiguous.push({...describe(game), candidates: twins.map(describe)});
+      continue;
     }
+    const [twin] = twins;
+    const reason = finalPairBlocker(game, twin, hasLines);
+    if (reason) {
+      plan.blockers.push({...describe(game), otherGameId: twin.id, reason});
+      continue;
+    }
+    // With no player lines on either side, the results row stays.
+    const [kept, duplicate] = hasLines.get(game.id) ? [game, twin] : [twin, game];
+    if (retarget(kept)) plan.merges.push(merge(duplicate, kept));
   }
 
   const cancelled = new Set([...plan.merges.map(merge => merge.stubId), ...plan.misfiled.map(item => item.gameId)]);
@@ -117,6 +149,7 @@ function planFixtureDuplicateRepair(db, {now = new Date().toISOString()} = {}) {
   plan.teams = teams.map(team => ({...team, aliases: aliasCount.get(team.fromId).n}));
   plan.summary = {
     merged: plan.merges.length,
+    mergedFinals: plan.merges.filter(item => item.duplicateStatus === 'final').length,
     cancelledMisfiled: plan.misfiled.length,
     retargeted: plan.retargets.length,
     aliasesMoved: plan.teams.reduce((sum, team) => sum + team.aliases, 0),
