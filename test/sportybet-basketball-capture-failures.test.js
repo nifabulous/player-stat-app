@@ -170,6 +170,26 @@ test('the cycle collects refused games from its windows and stops at an outage',
   db.close();
 });
 
+test('stops after three unanswered games list requests across windows', async () => {
+  const db = openDb(':memory:');
+  const {fetchImpl, calls} = feed(seed(db, hours(0, 0.25, 1, 24)), {onList: () => { throw new TypeError('fetch failed'); }});
+  const result = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, fetchImpl});
+  assert.equal(result.status, 'failed');
+  assert.equal(calls.list, 3);
+  assert.equal(result.failures.length, 3);
+  assert.deepEqual(result.skippedWindows, ['t24']);
+  db.close();
+});
+
+test('counts unanswered requests across windows', async () => {
+  const db = openDb(':memory:');
+  const {fetchImpl, calls} = feed(seed(db, hours(1, 1, 24, 24)), {onEvent: () => { throw new TypeError('fetch failed'); }});
+  const result = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, fetchImpl});
+  assert.equal(calls.events.length, 3, 'a games list read from the cache is not an answer');
+  assert.equal(result.notTried, 1);
+  db.close();
+});
+
 test('the scheduler logs each refused game on one line and still refreshes predictions', async () => {
   const warnings = [];
   let refreshed = 0;
