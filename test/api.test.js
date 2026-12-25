@@ -1442,7 +1442,7 @@ test('the page ships a script-locking Content-Security-Policy that still allows 
   assert.match(csp, /frame-ancestors 'none'/);
   assert.match(csp, /img-src 'self' data: https:\/\/a\.espncdn\.com/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('referrer-policy'), 'same-origin');
 }));
 
 test('API responses are not sniffed as another content type', () => withServer(seeded, async base => {
