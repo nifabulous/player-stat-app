@@ -6,6 +6,7 @@ const {normalizePersonName} = require('../identity');
 const {getTeamAlias, putTeamAlias, getPlayerAlias, putPlayerAlias} = require('../canonical-store');
 const {resolveBasketballCompetition} = require('./competitions');
 const {normalizeTeamName, schoolMatchOptions, teamNamesMatch} = require('./team-matching');
+const {reviewedTeamName} = require('./reviewed-team-names');
 
 function hasTable(db, tableName) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(tableName));
@@ -27,13 +28,14 @@ function resolveBasketballClubAndTeam(db, {
   providerTeamId,
   season,
   league = 'NBA',
-  name,
+  name: providerName,
   country = null,
   sourceUrl = null,
   observedTeamNames = [],
   now = new Date().toISOString(),
 }) {
   const competition = resolveBasketballCompetition(league);
+  const name = reviewedTeamName(competition.league, providerName);
   const matchOptions = schoolMatchOptions(competition.league);
   const alias = getTeamAlias(db, provider, providerTeamId, season);
 

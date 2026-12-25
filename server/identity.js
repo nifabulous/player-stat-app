@@ -97,8 +97,9 @@ function resolvePlayer(db, value) {
 function resolveGame(db, value) {
   const source = db.prepare('SELECT game_id AS gameId FROM game_sources WHERE provider = ? AND provider_game_id = ?').get(value.provider, value.providerGameId);
   if (source) return {id: source.gameId, created: false, resolution: 'provider-id', confidence: 1, issues: []};
+  // A cancelled row, such as a repaired duplicate, is never a match by teams and time.
   const candidates = db.prepare(`SELECT id FROM games WHERE league = ? AND season = ? AND home_team_id = ? AND away_team_id = ?
-    AND ABS(julianday(scheduled_at) - julianday(?)) <= 0.25`).all(value.league, value.season, value.homeTeamId, value.awayTeamId, value.scheduledAt);
+    AND status <> 'cancelled' AND ABS(julianday(scheduled_at) - julianday(?)) <= 0.25`).all(value.league, value.season, value.homeTeamId, value.awayTeamId, value.scheduledAt);
   if (candidates.length > 1) throw new Error(`ambiguous game identity for ${value.providerGameId}`);
   const id = candidates.length === 1 ? candidates[0].id : (value.idFactory || crypto.randomUUID)();
   return {id, created: candidates.length === 0, resolution: candidates.length === 1 ? 'schedule-teams' : 'provider-id', confidence: candidates.length === 1 ? 0.9 : 1, issues: []};

@@ -4,7 +4,8 @@ const {resolveBasketballCompetition} = require('./competitions');
 const {resolveBasketballClubAndTeam} = require('./identity');
 const {resolveGame} = require('../identity');
 const {getTeamAlias, putTeamAlias, putGameSource, startImportRun, finishImportRun} = require('../canonical-store');
-const {schoolMatchOptions, teamNamesMatch} = require('./team-matching');
+const {normalizeTeamName, schoolMatchOptions, teamNamesMatch} = require('./team-matching');
+const {reviewedTeamName} = require('./reviewed-team-names');
 
 const HINTS = Object.freeze([
   ['EuroLeague', /\beuroleague\b/],
@@ -17,7 +18,8 @@ const HINTS = Object.freeze([
   ['Turkish Basketball Super League', /\bsuper\s*lig\b|\bturkish\s*bsl\b|\bturkish\s*basketball\s*super\s*league\b/],
   ['German Basketball Bundesliga', /\bbbl\b|\bgerman\s*basketball\s*bundesliga\b/],
   ['Italian Lega Basket Serie A', /\bserie\s*a\b|\blega\s*basket\b/],
-  ['French LNB Élite', /\blnb\s*elite\b|\bbetclic\s*elite\b/],
+  // "LNB Elite 2" is the second division and is not a configured competition.
+  ['French LNB Élite', /\b(?:lnb|betclic)\s*elite\b(?!\s*2\b)/],
   ['Greek Basketball League', /\b(?:greece|greek|gbl|a1)\b/],
   ['Basketball Champions League', /\b(?:fiba\s*)?champions\s*league\b/],
   ['ABA League', /\bliga\s*aba\b|\baba\s*league\b/],
@@ -71,33 +73,110 @@ function providerTeamName(event, side) {
   return event?.[`${side}TeamName`] || event?.[`${side}Team`]?.name || '';
 }
 
-function findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName}) {
-  const candidates = db.prepare(`SELECT g.id AS gameId, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
-      home.name AS homeName, away.name AS awayName
+const SAME_TIP_DAYS = 15 / (24 * 60);
+
+function scheduledGames(db, {league, season, scheduledAt, withinDays}) {
+  return db.prepare(`SELECT g.id AS gameId, g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId,
+      g.selected_source AS selectedSource, home.name AS homeName, away.name AS awayName
     FROM games g JOIN canonical_teams home ON home.id = g.home_team_id JOIN canonical_teams away ON away.id = g.away_team_id
     WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ? AND g.status = 'scheduled'
-      AND ABS(julianday(g.scheduled_at) - julianday(?)) <= 0.25`).all(league, season, scheduledAt);
+      AND ABS(julianday(g.scheduled_at) - julianday(?)) <= ?`).all(league, season, scheduledAt, withinDays);
+}
+
+function findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName}) {
+  const home = reviewedTeamName(league, homeName);
+  const away = reviewedTeamName(league, awayName);
   const options = schoolMatchOptions(league);
-  const matching = candidates.filter(candidate => teamNamesMatch(candidate.homeName, homeName, options)
-    && teamNamesMatch(candidate.awayName, awayName, options));
+  const matching = scheduledGames(db, {league, season, scheduledAt, withinDays: 0.25})
+    .filter(candidate => teamNamesMatch(candidate.homeName, home, options) && teamNamesMatch(candidate.awayName, away, options));
+  // A game the results source lists beats a SportyBet-only row, which may be an old duplicate.
+  const listed = matching.filter(candidate => candidate.selectedSource !== 'sportybet');
+  const pool = listed.length ? listed : matching;
+  return pool.length === 1 ? pool[0] : null;
+}
+
+// True when a source other than SportyBet has games for this club.
+function hasResultsGames(db, teamId) {
+  return Boolean(db.prepare(`SELECT 1 FROM games WHERE home_team_id = ? AND selected_source <> 'sportybet'
+    UNION ALL SELECT 1 FROM games WHERE away_team_id = ? AND selected_source <> 'sportybet' LIMIT 1`).get(teamId, teamId));
+}
+
+function isOtherClub(db, {league, name, alias}, teamId) {
+  const named = db.prepare("SELECT id FROM canonical_teams WHERE sport = 'basketball' AND league = ? AND lower(name) = lower(?)")
+    .all(league, name).map(row => row.id);
+  return [...named, alias?.canonicalTeamId].some(id => id && id !== teamId && hasResultsGames(db, id));
+}
+
+// A club plays once per tip time, so one side that matches by name identifies a fixture that the
+// results source already lists, even when the other side uses a name nobody has reviewed yet.
+function findGameByOneSide(db, {league, season, scheduledAt, home, away}) {
+  // School names must match in full (see team-matching.js), so one side is not enough there.
+  if (schoolMatchOptions(league).league) return null;
+  const same = (left, right) => normalizeTeamName(left) === normalizeTeamName(right);
+  const matching = scheduledGames(db, {league, season, scheduledAt, withinDays: SAME_TIP_DAYS}).filter(game => {
+    if (game.selectedSource === 'sportybet') return false;
+    const homeSame = same(game.homeName, home.name);
+    const awaySame = same(game.awayName, away.name);
+    if (homeSame && awaySame) return true;
+    if (homeSame) return !isOtherClub(db, {league, ...away}, game.awayTeamId);
+    return awaySame && !isOtherClub(db, {league, ...home}, game.homeTeamId);
+  });
   return matching.length === 1 ? matching[0] : null;
 }
 
-function resolveFixtureTeams(db, {event, resolved, season, scheduledAt, homeName, awayName, now}) {
-  const homeProviderId = providerTeamId(event, 'home');
-  const awayProviderId = providerTeamId(event, 'away');
-  const existingGame = findExistingScheduledGame(db, {league: resolved.league, season, scheduledAt, homeName, awayName});
-  const homeAlias = getTeamAlias(db, 'sportybet', homeProviderId, season);
-  const awayAlias = getTeamAlias(db, 'sportybet', awayProviderId, season);
-  if (existingGame && (!homeAlias || homeAlias.canonicalTeamId === existingGame.homeTeamId)
-    && (!awayAlias || awayAlias.canonicalTeamId === existingGame.awayTeamId)) {
-    if (!homeAlias) putTeamAlias(db, {provider: 'sportybet', providerTeamId: homeProviderId, season, canonicalTeamId: existingGame.homeTeamId});
-    if (!awayAlias) putTeamAlias(db, {provider: 'sportybet', providerTeamId: awayProviderId, season, canonicalTeamId: existingGame.awayTeamId});
-    return {homeTeamId: existingGame.homeTeamId, awayTeamId: existingGame.awayTeamId};
+function rebindSportyBetAlias(db, {providerTeamId: id, season, canonicalTeamId}) {
+  db.prepare("UPDATE team_aliases SET canonical_team_id = ? WHERE provider = 'sportybet' AND provider_team_id = ? AND season = ?")
+    .run(canonicalTeamId, id, season);
+}
+
+// Binds both SportyBet team ids to the clubs of an existing game. Returns null, and writes nothing,
+// when either id already belongs to a different club that another source knows.
+function bindFixtureToGame(db, {season, game, sides}) {
+  const pairs = [[sides.home, game.homeTeamId], [sides.away, game.awayTeamId]];
+  if (pairs.some(([side, teamId]) => side.alias && side.alias.canonicalTeamId !== teamId
+    && !side.reviewed && hasResultsGames(db, side.alias.canonicalTeamId))) return null;
+  for (const [side, teamId] of pairs) {
+    if (!side.alias) putTeamAlias(db, {provider: 'sportybet', providerTeamId: side.providerTeamId, season, canonicalTeamId: teamId});
+    else if (side.alias.canonicalTeamId !== teamId) rebindSportyBetAlias(db, {providerTeamId: side.providerTeamId, season, canonicalTeamId: teamId});
   }
-  const home = resolveBasketballClubAndTeam(db, {provider: 'sportybet', providerTeamId: homeProviderId, season, league: resolved.league, name: homeName, now});
-  const away = resolveBasketballClubAndTeam(db, {provider: 'sportybet', providerTeamId: awayProviderId, season, league: resolved.league, name: awayName, now});
-  return {homeTeamId: home.teamId, awayTeamId: away.teamId};
+  return {homeTeamId: game.homeTeamId, awayTeamId: game.awayTeamId};
+}
+
+function resolveFixtureTeams(db, {event, resolved, season, scheduledAt, homeName, awayName, now}) {
+  const league = resolved.league;
+  // A match id names one fixture. Once it is bound, keep that game's clubs.
+  const bound = db.prepare(`SELECT g.home_team_id AS homeTeamId, g.away_team_id AS awayTeamId
+    FROM game_sources gs JOIN games g ON g.id = gs.game_id WHERE gs.provider = 'sportybet' AND gs.provider_game_id = ?`)
+    .get(String(providerEventId(event)));
+  if (bound) return bound;
+
+  const inLeague = teamId => Boolean(db.prepare('SELECT 1 FROM canonical_teams WHERE id = ? AND league = ?').get(teamId, league));
+  const side = (key, rawName) => {
+    let id = providerTeamId(event, key);
+    let alias = getTeamAlias(db, 'sportybet', id, season);
+    // SportyBet keeps one team id across competitions, but each competition has its own team row.
+    if (alias && !inLeague(alias.canonicalTeamId)) {
+      id = `${resolved.id}:${id}`;
+      alias = getTeamAlias(db, 'sportybet', id, season);
+    }
+    const name = reviewedTeamName(league, rawName);
+    return {providerTeamId: id, name, reviewed: name !== rawName, alias};
+  };
+  const sides = {home: side('home', homeName), away: side('away', awayName)};
+  const byNames = findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName});
+  const game = (byNames && byNames.selectedSource !== 'sportybet' ? byNames
+    : findGameByOneSide(db, {league, season, scheduledAt, ...sides})) || byNames;
+  const attached = game && bindFixtureToGame(db, {season, game, sides});
+  if (attached) return attached;
+
+  const teamId = ({providerTeamId: id, name, reviewed, alias}) => {
+    if (reviewed && alias) {
+      const target = db.prepare("SELECT id FROM canonical_teams WHERE sport = 'basketball' AND league = ? AND lower(name) = lower(?)").get(league, name);
+      if (target && target.id !== alias.canonicalTeamId) rebindSportyBetAlias(db, {providerTeamId: id, season, canonicalTeamId: target.id});
+    }
+    return resolveBasketballClubAndTeam(db, {provider: 'sportybet', providerTeamId: id, season, league, name, now}).teamId;
+  };
+  return {homeTeamId: teamId(sides.home), awayTeamId: teamId(sides.away)};
 }
 
 function syncSportyBetBasketballFixtures(db, {events = [], season = '2026/27', now = new Date().toISOString(), competition = null, dryRun = false} = {}) {
