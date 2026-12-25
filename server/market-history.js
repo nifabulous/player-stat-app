@@ -31,6 +31,9 @@ function importedAfter(db, tipoff, {gameId, playerId, market}) {
     julianday(imported_at) > julianday(?)`).all(...scope.map(([, id]) => id), tipoff).map(row => row.id));
 }
 
+// Until a game starts, its latest price can still be replaced, so no price is a closing price yet.
+const hasStarted = (tipoff, now) => Date.parse(tipoff) <= Date.parse(now);
+
 // `line` is the line of a pick. It only selects `closingForLine`, the closing row that pick is compared with.
 function marketLineHistory(db, {
   gameId,
@@ -40,9 +43,9 @@ function marketLineHistory(db, {
   market = null,
   selection = null,
   provider = null,
-  scheduledAt = null,
   line = null,
   limit = 500,
+  now = new Date().toISOString(),
 } = {}) {
   const allRows = listMarketLines(db, {gameId, playerId, teamId, scope, market, selection, provider, limit: null})
     .sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt))
@@ -50,7 +53,7 @@ function marketLineHistory(db, {
   const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 500));
   const rows = allRows.slice(-safeLimit);
   const game = gameId ? db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id = ?').get(gameId) : null;
-  const tipoff = scheduledAt || game?.scheduledAt || null;
+  const tipoff = game?.scheduledAt || null;
   let preTip = allRows;
   if (tipoff && Number.isFinite(Date.parse(tipoff))) {
     const late = importedAfter(db, new Date(tipoff).toISOString(), {gameId, playerId, market});
@@ -70,7 +73,7 @@ function marketLineHistory(db, {
     opening,
     latest,
     closing,
-    closingForLine: line === null ? null : pricedRow(preTip, -1, line),
+    closingForLine: line === null || !hasStarted(tipoff, now) ? null : pricedRow(preTip, -1, line),
     windows,
     lineMovement: opening && closing && opening.line !== null && closing.line !== null ? round(closing.line - opening.line) : null,
     overOddsMovement: oddsMovement('overOdds'),
@@ -100,4 +103,4 @@ function closingLineValue({recommendation, closing} = {}) {
   return {available: true, lineValue: round(lineValue), priceValue: round(priceValue), favorable: lineValue > 0 || (lineValue === 0 && priceValue < 0)};
 }
 
-module.exports = {closingLineValue, marketLineHistory, pricedRow};
+module.exports = {closingLineValue, hasStarted, marketLineHistory, pricedRow};

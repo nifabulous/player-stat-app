@@ -104,6 +104,18 @@ test('same-line price improvement is favorable when closing odds shorten', () =>
   assert.deepEqual(value, {available: true, lineValue: 0, priceValue: -0.11, favorable: true});
 });
 
+test('a pick has no closing row until its game starts', () => {
+  const db = openDb(':memory:');
+  fixture(db);
+  snapshot(db, '2026-12-02T08:00:00.000Z', 20.5);
+  const {scheduledAt} = db.prepare("SELECT scheduled_at AS scheduledAt FROM games WHERE id = 'hist-game'").get();
+  const before = new Date(Date.parse(scheduledAt) - 1).toISOString();
+  const read = now => marketLineHistory(db, {gameId: 'hist-game', playerId: 'hist-player', market: 'points', line: 20.5, now}).closingForLine;
+  assert.equal(read(before), null, 'the game has not started');
+  assert.equal(read(scheduledAt).line, 20.5, 'the game has started');
+  db.close();
+});
+
 test('history uses the true opening capture even when response rows are limited', () => {
   const db = openDb(':memory:');
   fixture(db);

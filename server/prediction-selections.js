@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const {finite} = require('./prediction-core');
-const {closingLineValue, pricedRow} = require('./market-history');
+const {closingLineValue, hasStarted, pricedRow} = require('./market-history');
 const {playerNames, gameLabels} = require('./selection-names');
 
 const CLV_BATCH = 200; // Groups of selections per query, so the query does not grow with the page.
@@ -67,7 +67,8 @@ function mapSelection(row) {
   };
 }
 
-// Compares each selection with the last capture before its tip-off that has a price for both sides. The entry quote is
+// Compares each selection with the last capture before its tip-off that has a price for both sides. A selection whose game
+// has not started by `now` is left out of the result, because its last capture is not final. The entry quote is
 // not a closing price, so a selection with no later capture has no closing-line value. A price imported after tip-off is
 // ignored, because a backdated capture time could rewrite the result. The query puts the plain player market last, which
 // is the row pricedRow() starts from when another segment was captured at the same time.
@@ -76,9 +77,10 @@ function mapSelection(row) {
 // capture time comes after the team, so `teams` first seeks each team named on the player's rows (NULL is one of them),
 // and `newest` then walks back from the latest capture until one qualifies. Walking in text order is safe because
 // importMarketLines() stores every capture time as a UTC ISO string.
-function selectionClvBatch(db, selections) {
-  const groups = Map.groupBy(selections.filter(selection => selection.provider && selection.provider !== 'unknown'),
-    selection => JSON.stringify([selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]));
+function selectionClvBatch(db, selections, {now = new Date().toISOString()} = {}) {
+  const groups = Map.groupBy(selections.filter(selection => selection.provider && selection.provider !== 'unknown'
+    && hasStarted(selection.scheduledAt, now)),
+  selection => JSON.stringify([selection.gameId, selection.playerId || null, selection.market, selection.provider, selection.scheduledAt]));
   const keys = [...groups.keys()];
   const query = db.prepare(`WITH RECURSIVE wanted AS (
       SELECT key AS position, json_extract(value, '$[0]') AS gameId, json_extract(value, '$[1]') AS playerId,
@@ -169,7 +171,15 @@ function listPredictionSelections(db, {runId = null, gameId = null, playerId = n
     ORDER BY created_at ASC, id ASC LIMIT ?`).all(...params, boundedLimit).map(mapSelection);
 }
 
-function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', runId = null, status = 'all', limit = 500} = {}) {
+// The tip-off times, in milliseconds, of the games with a recorded selection.
+function ledgerTipoffs(db, {sport, season}) {
+  return db.prepare(`SELECT DISTINCT g.scheduled_at AS scheduledAt FROM prediction_selections s
+    JOIN prediction_runs pr ON pr.id = s.run_id JOIN games g ON g.id = s.game_id
+    WHERE pr.sport = ? AND pr.season = ?`).all(sport, season).map(row => Date.parse(row.scheduledAt));
+}
+
+function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', runId = null, status = 'all', limit = 500,
+  now = new Date().toISOString()} = {}) {
   const clauses = ['pr.sport = ?', 'pr.season = ?'];
   const params = [sport, season];
   if (runId) { clauses.push('s.run_id = ?'); params.push(runId); }
@@ -223,7 +233,7 @@ function listPredictionLedger(db, {sport = 'basketball', season = '2026/27', run
     SELECT ss.id, ss.gameId, ss.playerId, ss.provider, ss.quoteCapturedAt, ss.market, ss.side, ss.line, ss.odds, ss.scheduledAt
     FROM scoped_selections ss LEFT JOIN latest_results lr ON lr.selection_id = ss.id AND lr.resultRank = 1
     WHERE ${statusClause}`).all(...params);
-  const clvBySelection = selectionClvBatch(db, priced);
+  const clvBySelection = selectionClvBatch(db, priced, {now});
   selections.forEach(selection => { selection.clv = clvBySelection.get(selection.id) || {available: false, lineValue: null, priceValue: null, favorable: null}; });
   const clv = clvSummary([...clvBySelection.values()]);
   const totals = {
@@ -296,5 +306,6 @@ module.exports = {
   createBacktestRun,
   completeBacktestRun,
   selectionClvBatch,
+  ledgerTipoffs,
   stableSelectionKey,
 };

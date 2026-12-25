@@ -20,8 +20,6 @@ function handleMarketHistoryRequest(db, url, {send}) {
   if (market !== null && !/^[A-Za-z][A-Za-z0-9_+.-]{1,80}$/.test(market)) return send(400, {error: 'market is invalid'});
   const selection = url.searchParams.get('selection');
   const provider = url.searchParams.get('provider');
-  const scheduledAt = url.searchParams.get('scheduledAt');
-  if (scheduledAt !== null && !Number.isFinite(Date.parse(scheduledAt))) return send(400, {error: 'scheduledAt must be an ISO timestamp'});
   const limitText = url.searchParams.get('limit') || '500';
   if (!/^\d+$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 1000) return send(400, {error: 'limit must be between 1 and 1000'});
   const game = db.prepare('SELECT 1 AS found FROM games WHERE id = ?').get(gameId);
@@ -36,7 +34,7 @@ function handleMarketHistoryRequest(db, url, {send}) {
   if (entryLine !== null && (!Number.isFinite(Number(entryLine)) || !Number.isFinite(Number(entryOdds)) || Number(entryOdds) <= 1)) {
     return send(400, {error: 'line and odds must be valid decimal values'});
   }
-  const history = marketLineHistory(db, {gameId, playerId, teamId, scope, market, selection, provider, scheduledAt,
+  const history = marketLineHistory(db, {gameId, playerId, teamId, scope, market, selection, provider,
     line: entryLine === null ? null : Number(entryLine), limit: Number(limitText)});
   const clv = side ? closingLineValue({recommendation: {side, line: Number(entryLine), odds: Number(entryOdds)}, closing: history.closingForLine}) : null;
   return send(200, {researchOnly: true, history, closingLineValue: clv});

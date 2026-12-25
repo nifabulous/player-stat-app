@@ -17,6 +17,7 @@ const {
   selectionClvBatch,
 } = require('../server/prediction-selections');
 const {gradeSelection, runSelectionBacktest, gradeSettledSelections} = require('../server/prediction-backtest');
+const {handlePredictionLedgerRequest} = require('../server/prediction-ledger-route');
 
 function seedPrediction(db) {
   db.exec(`
@@ -371,6 +372,48 @@ test('the entry quote of a pick is not its closing price', () => {
   assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), UNAVAILABLE, 'no capture after the entry');
   capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.9, 1.9)]);
   assert.deepEqual(selectionClvBatch(db, [pick]).get('pick'), {available: true, lineValue: 0, priceValue: 0, favorable: false});
+  db.close();
+});
+
+test('a pick has no closing-line value until its game starts', () => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  db.exec(`INSERT INTO games (id, sport, league, season, scheduled_at, status, home_team_id, away_team_id, selected_source, updated_at)
+    SELECT 'later-game', sport, league, season, '2026-12-19T00:00:00.000Z', status, home_team_id, away_team_id, selected_source, updated_at
+    FROM games WHERE id = 'ledger-game'`);
+  capture(db, '2026-12-16T23:30:00.000Z', [{...twoWay(20.5, 2.1, 1.7), gameId: 'later-game'}]);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [
+    {...selection(), provider: 'fixture'}, {...selection(), provider: 'fixture', gameId: 'later-game'}]});
+  const read = now => {
+    const {clv, totals, selections} = listPredictionLedger(db, {sport: 'basketball', season: '2026/27', now});
+    return {available: clv.available, rate: clv.favorableRate, total: totals.selections, picks: selections.map(row => row.clv.available)};
+  };
+  // Rows are listed with the latest tip-off first.
+  assert.deepEqual(read('2026-12-16T23:59:59.999Z'), {available: 0, rate: null, total: 2, picks: [false, false]}, 'before both games');
+  assert.deepEqual(read('2026-12-17T00:00:00.000Z'), {available: 1, rate: 1, total: 2, picks: [false, true]}, 'at the first tip-off');
+  assert.deepEqual(read('2026-12-19T00:00:00.000Z'), {available: 2, rate: 0.5, total: 2, picks: [true, true]}, 'at the second tip-off');
+  db.close();
+});
+
+test('the ledger route picks up a tip-off at once, even when nothing was written since the last request', t => {
+  const db = openDb(':memory:');
+  seedPrediction(db);
+  capture(db, '2026-12-16T23:00:00.000Z', [twoWay(20.5, 1.8, 2)]);
+  recordPredictionSelections(db, {createdAt: '2026-12-16T20:00:00.000Z', selections: [{...selection(), provider: 'fixture'}]});
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-12-16T23:59:59.000Z')});
+  const queries = [];
+  const spy = new Proxy(db, {get: (target, key) => (key === 'prepare'
+    ? sql => { queries.push(sql); return target.prepare(sql); }
+    : typeof target[key] === 'function' ? target[key].bind(target) : target[key])});
+  const available = () => handlePredictionLedgerRequest({db: spy, url: new URL('http://localhost/api/predictions/ledger?season=2026/27'),
+    send: (status, body) => body, validId: () => true}).clv.available;
+  assert.equal(available(), 0);
+  queries.length = 0;
+  assert.equal(available(), 0);
+  assert.deepEqual(queries.filter(sql => sql.includes('prediction_selections')), [], 'a repeated request reads no selections');
+  t.mock.timers.setTime(Date.parse('2026-12-17T00:00:00.000Z'));
+  assert.equal(available(), 1);
   db.close();
 });
 

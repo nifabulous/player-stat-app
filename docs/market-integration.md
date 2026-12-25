@@ -98,11 +98,13 @@ their capture, which is the line priced closest to even. One-sided ladder prices
 larger margin than the over and under prices of the same line. Add `provider` to follow one bookmaker, because two
 snapshots can otherwise come from different bookmakers. To compare a pick, add `side`, `line`, and `odds`. The
 response then includes `closingForLine`, which is the pick's own line if the closing capture still offers it and the main
-line if it does not. `closingLineValue` compares the pick with that row.
+line if it does not. `closingLineValue` compares the pick with that row. Before tip-off, `closing` is the latest price so
+far, `closingForLine` is `null`, and `closingLineValue` is unavailable.
 
 `GET /api/predictions/ledger` applies the same rule to each recorded selection. The closing-line value is unavailable in
 these cases, and the summary leaves the selection out:
 
+- The game hasn't started. Until tip-off, a later capture can replace the latest price.
 - No price for both sides was captured after the entry quote and before tip-off. The entry quote is not a closing price.
   A price imported after tip-off doesn't count, whatever its capture time says.
 - The closing row has no price for the picked side, even if its line differs from the pick.
