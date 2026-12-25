@@ -151,8 +151,11 @@ function renderAll({syncUrl = true} = {}){
       const threePm = state.aiThreePm || {};
       if (threePm.season !== targetSeason || (!threePm.loading && !threePm.data && !threePm.error)) void loadAiThreePm();
     }
-    if (isStatSpecialist(state.insightsSection)) void ensureStatSpecialist(state.insightsSection);
-    if (Object.hasOwn(PSLSpecialistModel.AGENTS, state.insightsSection) && state.specialistSection === 'changes') void loadSpecialistChanges(state.insightsSection);
+    // The insights files arrive one by one. The workspace is the last that these two need, so nothing starts before it is in.
+    if (typeof loadSpecialistChanges === 'function') {
+      if (isStatSpecialist(state.insightsSection)) void ensureStatSpecialist(state.insightsSection);
+      if (Object.hasOwn(PSLSpecialistModel.AGENTS, state.insightsSection) && state.specialistSection === 'changes') void loadSpecialistChanges(state.insightsSection);
+    }
     if (state.insightsSection === 'pf') { const loadPf = typeof ensurePfModule === 'function' ? ensurePfModule() : Promise.resolve(); void loadPf.then(() => { const stalePf = state.aiPf.season !== targetSeason; if (stalePf || (!state.aiPf.loading && !state.aiPf.data && !state.aiPf.error)) void loadAiPf(); }); }
   }
   if (basketballPredictionView && !state.predictions.loading && !state.predictions.data && !state.predictions.error) void loadPredictions();

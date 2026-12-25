@@ -46,7 +46,7 @@ function ensurePfModule(){
   return pfModulePromise;
 }
 
-const statSpecialistSection = id => typeof isStatSpecialist === 'function' && isStatSpecialist(id);
+const statSpecialistSection = id => typeof renderSpecialistWorkspace === 'function' && isStatSpecialist(id);
 
 function renderInsightTabs(){
   const active = state.insightsSection || 'overview';
