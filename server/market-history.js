@@ -43,7 +43,6 @@ function marketLineHistory(db, {
   market = null,
   selection = null,
   provider = null,
-  scheduledAt = null,
   line = null,
   limit = 500,
   now = new Date().toISOString(),
@@ -54,9 +53,7 @@ function marketLineHistory(db, {
   const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 500));
   const rows = allRows.slice(-safeLimit);
   const game = gameId ? db.prepare('SELECT scheduled_at AS scheduledAt FROM games WHERE id = ?').get(gameId) : null;
-  const tipoff = scheduledAt || game?.scheduledAt || null;
-  // `scheduledAt` can come from the caller, so the stored tip-off must have passed as well.
-  const started = hasStarted(tipoff, now) && hasStarted(game?.scheduledAt ?? tipoff, now);
+  const tipoff = game?.scheduledAt || null;
   let preTip = allRows;
   if (tipoff && Number.isFinite(Date.parse(tipoff))) {
     const late = importedAfter(db, new Date(tipoff).toISOString(), {gameId, playerId, market});
@@ -76,7 +73,7 @@ function marketLineHistory(db, {
     opening,
     latest,
     closing,
-    closingForLine: line === null || !started ? null : pricedRow(preTip, -1, line),
+    closingForLine: line === null || !hasStarted(tipoff, now) ? null : pricedRow(preTip, -1, line),
     windows,
     lineMovement: opening && closing && opening.line !== null && closing.line !== null ? round(closing.line - opening.line) : null,
     overOddsMovement: oddsMovement('overOdds'),
