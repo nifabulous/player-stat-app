@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {resolveGame} = require('../server/identity');
+const {resolveBasketballClubAndTeam} = require('../server/basketball/identity');
 const {resolveSportyBetCompetition, syncSportyBetBasketballFixtures} = require('../server/basketball/sportybet-fixtures');
 const {runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
 
@@ -154,5 +155,24 @@ test('captures prices for a fixture that was attached under another club name', 
   const result = await runSportyBetBasketballCapture({db, env: {}, fetchImpl, options: {now: NOW, competition: league}});
   assert.equal(result.written, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_lines WHERE game_id = 'results-game'").get().n, 1);
+  db.close();
+});
+
+test('does not reuse a SportyBet club id from another competition', () => {
+  const db = openDb(':memory:');
+  seed(db, {league: 'EuroCup', home: 'Bahcesehir Kol.', away: 'Aris', id: 'eurocup-game', status: 'final'});
+  seed(db, {league: 'Turkish Basketball Super League', home: 'Bahcesehir Kol.', away: 'Trabzonspor'});
+  db.prepare("INSERT INTO team_aliases (provider, provider_team_id, season, canonical_team_id) VALUES ('sportybet', 'sr:competitor:Bahcesehir Koleji', '2026/27', 'EuroCup:Bahcesehir Kol.')").run();
+  const result = sync(db, event('Turkiye Super Lig', 'Bahcesehir Koleji', 'Trabzonspor'));
+  assert.deepEqual(result.gameIds, ['results-game']);
+  assert.equal(db.prepare("SELECT canonical_team_id AS id FROM team_aliases WHERE provider_team_id = 'sr:competitor:Bahcesehir Koleji'").get().id, 'EuroCup:Bahcesehir Kol.');
+  db.close();
+});
+
+test('resolves the results name of a EuroLeague club to the team that holds its history', () => {
+  const db = openDb(':memory:');
+  seed(db, {league: 'EuroLeague', home: 'LDLC ASVEL Villeurbanne', away: 'FC Barcelona'});
+  const resolved = resolveBasketballClubAndTeam(db, {provider: 'flashscore-web', providerTeamId: 'asvel', season: '2027/28', league: 'EuroLeague', name: 'Lyon-Villeurbanne'});
+  assert.equal(resolved.teamId, 'EuroLeague:LDLC ASVEL Villeurbanne');
   db.close();
 });

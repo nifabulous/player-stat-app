@@ -5,7 +5,7 @@ const {resolveBasketballClubAndTeam} = require('./identity');
 const {resolveGame} = require('../identity');
 const {getTeamAlias, putTeamAlias, putGameSource, startImportRun, finishImportRun} = require('../canonical-store');
 const {normalizeTeamName, schoolMatchOptions, teamNamesMatch} = require('./team-matching');
-const {reviewedTeamName} = require('./sportybet-team-names');
+const {reviewedTeamName} = require('./reviewed-team-names');
 
 const HINTS = Object.freeze([
   ['EuroLeague', /\beuroleague\b/],
@@ -147,10 +147,17 @@ function resolveFixtureTeams(db, {event, resolved, season, scheduledAt, homeName
     .get(String(providerEventId(event)));
   if (bound) return bound;
 
+  const inLeague = teamId => Boolean(db.prepare('SELECT 1 FROM canonical_teams WHERE id = ? AND league = ?').get(teamId, league));
   const side = (key, rawName) => {
-    const id = providerTeamId(event, key);
+    let id = providerTeamId(event, key);
+    let alias = getTeamAlias(db, 'sportybet', id, season);
+    // SportyBet keeps one team id across competitions, but each competition has its own team row.
+    if (alias && !inLeague(alias.canonicalTeamId)) {
+      id = `${resolved.id}:${id}`;
+      alias = getTeamAlias(db, 'sportybet', id, season);
+    }
     const name = reviewedTeamName(league, rawName);
-    return {providerTeamId: id, name, reviewed: name !== rawName, alias: getTeamAlias(db, 'sportybet', id, season)};
+    return {providerTeamId: id, name, reviewed: name !== rawName, alias};
   };
   const sides = {home: side('home', homeName), away: side('away', awayName)};
   const game = findExistingScheduledGame(db, {league, season, scheduledAt, homeName, awayName})

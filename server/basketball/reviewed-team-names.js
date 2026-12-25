@@ -1,9 +1,9 @@
 'use strict';
 
-// Reviewed club names that differ from the name the results source uses. SportyBet and the
-// EuroLeague API spell these clubs differently, so name matching alone creates a second club
-// and a second game that never gets a final score. Add a pair only after checking that both
-// names played the same fixture.
+// Reviewed club names that name matching cannot join. Each pair is [other name, name of the team
+// to use]. Without it a second club and a second game appear, and that game never gets a final
+// score. The team to use is the one the results source already uses, or for EuroLeague the one
+// that holds the player history. Add a pair only after checking both names played one fixture.
 
 const {normalizeTeamName} = require('./team-matching');
 
@@ -38,7 +38,7 @@ const REVIEWED_TEAM_NAMES = Object.freeze({
     ['Tofas SK Bursa', 'Tofas'],
   ],
   EuroLeague: [
-    ['LDLC ASVEL Villeurbanne', 'Lyon-Villeurbanne'],
+    ['Lyon-Villeurbanne', 'LDLC ASVEL Villeurbanne'],
   ],
   'French LNB Élite': [
     ['JDA Dijon Basket', 'Dijon'],
@@ -52,7 +52,7 @@ const REVIEWED_TEAM_NAMES = Object.freeze({
 });
 
 const BY_LEAGUE = new Map(Object.entries(REVIEWED_TEAM_NAMES)
-  .map(([league, pairs]) => [league, new Map(pairs.map(([other, results]) => [normalizeTeamName(other), results]))]));
+  .map(([league, pairs]) => [league, new Map(pairs.map(([other, used]) => [normalizeTeamName(other), used]))]));
 
 function reviewedTeamName(league, name) {
   return BY_LEAGUE.get(league)?.get(normalizeTeamName(name)) || name;
