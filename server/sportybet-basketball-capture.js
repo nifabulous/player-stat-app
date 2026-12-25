@@ -18,6 +18,7 @@ const {SportyBetRequestError} = require('./providers/sportybet-common');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 // Unanswered requests can each take the full timeout, so an outage ends the capture instead of holding up the scheduler.
+// The limit is three, not one, on purpose: a single dropped connection must not cost the other games and windows.
 const MAX_UNANSWERED_IN_A_ROW = 3;
 
 // Runs one SportyBet request and tracks how many in a row got no answer. A result read from the cache is not an answer.
@@ -377,6 +378,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
       captures.push(capture);
       failures.push(...capture.failures.map(item => ({captureWindow, ...item})));
     } catch (error) {
+      // The games list failed. The next window asks again until the shared limit above skips the rest.
       if (!(error instanceof SportyBetRequestError)) throw error;
       failures.push({captureWindow, error: error.message});
     }

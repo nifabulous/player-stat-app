@@ -186,7 +186,8 @@ test('an answered list page resets the count before a later page fails', async (
   const events = seed(db, hours(0, 0.25, 1, 24));
   const down = () => { throw new TypeError('fetch failed'); };
   const pageOne = () => response({bizCode: 10000, data: {totalNum: 99, tournaments: [{id: 'sr:tournament:138', name: 'Euroleague', events}]}});
-  // Two windows fail on page 1. The third gets page 1 and fails on page 2, which is one failure in a row.
+  // Two windows fail on page 1. The third (t1) gets page 1 and fails on page 2, which is one failure in a row.
+  // The fourth (t24) is therefore still tried, reads its own complete list, and prices g4.
   const {fetchImpl} = feed(events, {onList: attempt => ([down, down, pageOne, down][attempt - 1] || (() => null))()});
   const result = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, fetchImpl});
   assert.equal(result.failures.at(-1).error, 'SportyBet games list page 2 request failed: fetch failed');
