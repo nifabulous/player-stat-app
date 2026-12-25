@@ -28,11 +28,23 @@ function normalizeTeamName(value, {league = null} = {}) {
   return tokens.join(' ');
 }
 
+// NCAA provider names are school names, so an extra word names another school or
+// campus: "New Mexico State", "Penn State Berks", "Rhode Island Anchormen".
+function isSchoolLeague(league) {
+  return /^ncaa\b/i.test(String(league || '').trim());
+}
+
+// Callers that match without a league keep doing so for every other competition.
+function schoolMatchOptions(league) {
+  return isSchoolLeague(league) ? {league} : {};
+}
+
 function teamNamesMatch(left, right, options = {}) {
   const leftTokens = normalizeTeamName(left, options).split(' ').filter(Boolean);
   const rightTokens = normalizeTeamName(right, options).split(' ').filter(Boolean);
   if (!leftTokens.length || !rightTokens.length) return false;
   if (leftTokens.join(' ') === rightTokens.join(' ')) return true;
+  if (isSchoolLeague(options.league)) return false;
   const rightSet = new Set(rightTokens);
   const common = leftTokens.filter(token => rightSet.has(token));
   if (common.length >= 2 && common.length === Math.min(leftTokens.length, rightTokens.length)) return true;
@@ -41,4 +53,4 @@ function teamNamesMatch(left, right, options = {}) {
   return false;
 }
 
-module.exports = {normalizeTeamName, teamNamesMatch};
+module.exports = {normalizeTeamName, schoolMatchOptions, teamNamesMatch};

@@ -69,7 +69,7 @@ test('does not collapse a longer team into an observed short-name sibling', () =
   db.close();
 });
 
-test('keeps the longer canonical sibling for a fuzzy result-provider name', () => {
+test('keeps an NCAA name with an extra word apart from both canonical siblings', () => {
   const db = openDb(':memory:');
   const insert = db.prepare('INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, ?, ?, ?, 1)');
   insert.run('arizona-short', 'basketball', "NCAA Division I Men's Basketball", 'Arizona');
@@ -82,8 +82,9 @@ test('keeps the longer canonical sibling for a fuzzy result-provider name', () =
     name: 'Northern Arizona Lumberjacks',
     observedTeamNames: ['Arizona', 'Northern Arizona', 'Northern Arizona Lumberjacks'],
   });
-  assert.equal(resolved.teamId, 'arizona-northern');
-  assert.equal(resolved.created, false);
+  assert.notEqual(resolved.teamId, 'arizona-northern');
+  assert.notEqual(resolved.teamId, 'arizona-short');
+  assert.equal(resolved.created, true);
   db.close();
 });
 

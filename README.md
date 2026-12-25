@@ -203,6 +203,27 @@ the competition keys. NBA remains on the API-NBA daily importer.
 Final scores and quarter scores are stored separately in `basketball_period_scores`. Missing period scores remain missing;
 the importer never derives them from a final score.
 
+#### NCAA school names
+
+NCAA names match only when they are the same after punctuation and accents are removed. An extra word names another school
+or campus, such as `New Mexico State`, `Penn State Berks`, or `Rhode Island Anchormen`. An NCAA name from SportyBet that
+carries a mascot therefore creates a separate team instead of joining the Flashscore one.
+
+Imports made before this rule can hold several schools on one team. List the changes with a dry run, which opens the
+database read-only:
+
+```sh
+node scripts/repair-basketball-school-identity.js --db data/app.db
+```
+
+The repair moves each team ID and game side to the school named in the stored Flashscore payload. It writes nothing when
+the plan lists a blocker, such as a player line on a merged team. `--apply` backs up the whole database first, so check
+free disk space, and it refuses to run from 07:30 to 08:30 WAT:
+
+```sh
+node scripts/repair-basketball-school-identity.js --db data/app.db --apply
+```
+
 ## Over 3PM Specialist and AI Insights
 
 The Over 3PM Specialist (`v6`) generates odds-free, shadow-only `3PM` projections for upcoming NBA games with

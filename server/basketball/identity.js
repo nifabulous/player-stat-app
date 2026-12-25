@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const {normalizePersonName} = require('../identity');
 const {getTeamAlias, putTeamAlias, getPlayerAlias, putPlayerAlias} = require('../canonical-store');
 const {resolveBasketballCompetition} = require('./competitions');
-const {normalizeTeamName, teamNamesMatch} = require('./team-matching');
+const {normalizeTeamName, schoolMatchOptions, teamNamesMatch} = require('./team-matching');
 
 function hasTable(db, tableName) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(tableName));
@@ -34,6 +34,7 @@ function resolveBasketballClubAndTeam(db, {
   now = new Date().toISOString(),
 }) {
   const competition = resolveBasketballCompetition(league);
+  const matchOptions = schoolMatchOptions(competition.league);
   const alias = getTeamAlias(db, provider, providerTeamId, season);
 
   let teamId = alias?.canonicalTeamId || null;
@@ -51,19 +52,19 @@ function resolveBasketballClubAndTeam(db, {
           const siblingShortNames = observedTeamNames.filter(observedName => {
             if (observedName === name) return false;
             const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
-            return siblingTokens.length === 1 && teamNamesMatch(name, observedName);
+            return siblingTokens.length === 1 && teamNamesMatch(name, observedName, matchOptions);
           });
           const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
           if (observedTokens.length > 1
             && siblingShortNames.some(sibling => normalizeTeamName(team.name) === normalizeTeamName(sibling))) return false;
-          return teamNamesMatch(team.name, name);
+          return teamNamesMatch(team.name, name, matchOptions);
         })
       : exact;
     const observedTokens = normalizeTeamName(name).split(' ').filter(Boolean);
     const longSiblingNames = observedTeamNames.filter(observedName => {
       if (observedName === name) return false;
       const siblingTokens = normalizeTeamName(observedName).split(' ').filter(Boolean);
-      return siblingTokens.length > 1 && teamNamesMatch(name, observedName);
+      return siblingTokens.length > 1 && teamNamesMatch(name, observedName, matchOptions);
     });
     const exactObserved = exact.length === 1 && observedTeamNames.includes(name);
     // An exact provider label observed in the same batch is positive identity

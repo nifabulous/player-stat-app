@@ -8,7 +8,7 @@ const {importMarketLines} = require('./market-lines');
 const {dueCaptureWindows, normalizeCaptureWindow} = require('./market-capture');
 const {resolveBasketballCompetition, listBasketballCompetitions} = require('./basketball/competitions');
 const {normalizeSportyBetSeason, providerEventId, syncSportyBetBasketballFixtures} = require('./basketball/sportybet-fixtures');
-const {normalizeTeamName, teamNamesMatch} = require('./basketball/team-matching');
+const {normalizeTeamName, schoolMatchOptions, teamNamesMatch} = require('./basketball/team-matching');
 const {
   fetchSportyBetBasketballEventMarkets,
   fetchSportyBetBasketballEvents,
@@ -77,8 +77,8 @@ function matchEventToGame(event, games) {
   const home = normalizeTeamName(event.homeTeamName);
   const away = normalizeTeamName(event.awayTeamName);
   const candidates = games.filter(game => Math.abs(Date.parse(game.scheduledAt) - startMs) <= 6 * 60 * 60 * 1000
-    && teamNamesMatch(game.homeTeamName, home)
-    && teamNamesMatch(game.awayTeamName, away));
+    && teamNamesMatch(game.homeTeamName, home, schoolMatchOptions(game.league))
+    && teamNamesMatch(game.awayTeamName, away, schoolMatchOptions(game.league)));
   if (candidates.length === 1) return candidates[0];
   if (candidates.length > 1) {
     const first = candidates[0];
