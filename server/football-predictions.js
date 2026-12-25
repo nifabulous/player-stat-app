@@ -421,10 +421,14 @@ function generateFootballPredictions(db, {
   return {skippedExisting: false, run: {id: runId, competition, season: normalized.label, model, modelVersion: MODEL_VERSION, generatedAt: new Date(now).toISOString(), cutoffAt: cutoffIso}, predictions};
 }
 
+// Grades finished matches, and grades a stored prediction again when its match score was corrected. Rows that already
+// match the score are not written, because every write clears the cached reports.
 function settleFootballPredictions(db, {now = new Date().toISOString(), runId = null} = {}) {
-  const rows = db.prepare(`SELECT fp.id, fp.forecast_json AS forecastJson, m.home_score AS homeScore, m.away_score AS awayScore,
-      m.status FROM football_predictions fp JOIN football_matches m ON m.id = fp.match_id
-    WHERE fp.actual_json IS NULL AND m.status = 'finished' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL
+  const rows = db.prepare(`SELECT fp.id, fp.actual_json IS NOT NULL AS graded, m.home_score AS homeScore, m.away_score AS awayScore
+    FROM football_predictions fp JOIN football_matches m ON m.id = fp.match_id
+    WHERE m.status = 'finished' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL
+      AND CASE WHEN json_valid(fp.actual_json) THEN json_extract(fp.actual_json, '$.homeScore') IS NOT m.home_score
+        OR json_extract(fp.actual_json, '$.awayScore') IS NOT m.away_score ELSE 1 END
       ${runId ? 'AND fp.run_id = ?' : ''}`).all(...(runId ? [runId] : []));
   const update = db.prepare('UPDATE football_predictions SET actual_json = ?, settled_at = ? WHERE id = ?');
   for (const row of rows) {
@@ -433,7 +437,8 @@ function settleFootballPredictions(db, {now = new Date().toISOString(), runId = 
     update.run(JSON.stringify({homeScore, awayScore, result, totalGoals: homeScore + awayScore,
       over25: homeScore + awayScore >= 3, bttsYes: homeScore > 0 && awayScore > 0}), new Date(now).toISOString(), row.id);
   }
-  return {settled: rows.length};
+  const corrected = rows.filter(row => row.graded).length;
+  return {settled: rows.length - corrected, corrected};
 }
 
 function parseJson(value, fallback = null) { try { return value ? JSON.parse(value) : fallback; } catch { return fallback; } }
