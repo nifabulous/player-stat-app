@@ -422,6 +422,7 @@ async function fetchEuroLeagueBatch({
     }
   });
 
+  // The builder gets only these rows, never the whole schedule, so games outside the filter are not imported.
   const includedGames = filteredGames.filter(game => game.status !== 'final' || Object.hasOwn(boxscoresByGameCode, game.gameCode));
   const filteredSchedulePayload = includedGames.map(game => game.payload);
   const batch = buildEuroLeagueBatch({
