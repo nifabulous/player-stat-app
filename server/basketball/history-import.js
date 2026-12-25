@@ -31,6 +31,8 @@ function runTransaction(db, fn) {
 // but only when it agrees with the stored teams and score.
 function playerLineConflict(stored, incoming, homeTeamId, awayTeamId) {
   if (stored.homeTeamId !== homeTeamId || stored.awayTeamId !== awayTeamId) return 'team-mismatch';
+  // Two missing scores are not agreement: there is nothing to verify the box score against.
+  if (!Number.isFinite(incoming.homeScore) || !Number.isFinite(incoming.awayScore)) return 'score-mismatch';
   if (stored.homeScore !== incoming.homeScore || stored.awayScore !== incoming.awayScore) return 'score-mismatch';
   return null;
 }

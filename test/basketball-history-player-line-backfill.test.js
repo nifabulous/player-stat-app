@@ -149,3 +149,15 @@ test('does not add lines from a source that is not final yet', () => withDb(db =
   assert.deepEqual(result.playerLineConflicts, []);
   assert.equal(count(db, 'player_game_lines'), 0);
 }));
+
+test('does not treat two missing scores as agreement', () => withDb(db => {
+  importBasketballBatch(db, euroleagueScheduled(), {now: '2026-12-20T18:00:00.000Z'});
+  importBasketballBatch(db, flashscoreFinal(), {now: '2026-12-22T22:00:00.000Z'});
+  db.prepare('UPDATE games SET home_score = NULL, away_score = NULL').run();
+
+  const result = importBasketballBatch(db, euroleagueFinal({homeScore: null, awayScore: null}), {now: '2026-12-23T08:00:00.000Z'});
+
+  assert.equal(result.playerLineConflicts[0].reason, 'score-mismatch');
+  assert.equal(result.backfilledLineGames, 0);
+  assert.equal(count(db, 'player_game_lines'), 0);
+}));
