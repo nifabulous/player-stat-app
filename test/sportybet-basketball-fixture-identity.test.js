@@ -176,3 +176,11 @@ test('resolves the results name of a EuroLeague club to the team that holds its 
   assert.equal(resolved.teamId, 'EuroLeague:LDLC ASVEL Villeurbanne');
   db.close();
 });
+
+test('never matches a cancelled duplicate by teams and tip time', () => {
+  const db = openDb(':memory:');
+  seed(db, {league: 'NBA', home: 'Charlotte Hornets', away: 'Philadelphia 76ers', id: 'stub', status: 'cancelled', source: 'sportybet'});
+  const resolved = resolveGame(db, {provider: 'stake', providerGameId: '2', league: 'NBA', season: '2026/27', scheduledAt: TIP, homeTeamId: 'NBA:Charlotte Hornets', awayTeamId: 'NBA:Philadelphia 76ers'});
+  assert.notEqual(resolved.id, 'stub');
+  db.close();
+});
