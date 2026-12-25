@@ -236,6 +236,7 @@ function runBasketballStatSpecialist(db, {
       const shortlistKey = `p${spec.shortlistThreshold}Plus`;
 
       for (const game of ctx.games) {
+        const matchup = `${game.awayTeamName} @ ${game.homeTeamName}`;
         for (const side of [
           {teamId: game.homeTeamId, teamName: game.homeTeamName, opponentTeamId: game.awayTeamId, opponentName: game.awayTeamName},
           {teamId: game.awayTeamId, teamName: game.awayTeamName, opponentTeamId: game.homeTeamId, opponentName: game.homeTeamName},
@@ -264,6 +265,7 @@ function runBasketballStatSpecialist(db, {
             return {
               gameId: game.gameId,
               scheduledAt: game.scheduledAt,
+              matchup,
               teamId: side.teamId,
               teamName: side.teamName,
               opponentTeamId: side.opponentTeamId,
@@ -382,6 +384,8 @@ function runBasketballStatSpecialist(db, {
         shadowOnly: true,
         oddsFree: true,
         asOf,
+        horizonHours: horizon,
+        rosterSource: 'latest-pre-cutoff-game',
         coverage: {
           games: ctx.games.length,
           validHistoryRows: ctx.validRows,

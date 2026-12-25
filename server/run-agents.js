@@ -18,11 +18,13 @@ const {runTicketAnalysisAgent} = require('./agents/ticket-analysis');
 const {runDailyBriefingAgent} = require('./agents/daily-briefing');
 const {runThreePmSpecialist} = require('./agents/three-pm-specialist');
 const {runPfSpecialist} = require('./agents/pf-specialist');
+const {runBasketballStatSpecialist} = require('./agents/basketball-stat-specialist');
+const {BASKETBALL_STAT_SPECS, listSupportedStats} = require('./agents/basketball-stat-specs');
 const {answerAnalystQuestion} = require('./agents/conversational-analyst');
 const {competitionLeague, resolveAgentAdapter, skippedAgentResult, supportsAgent} = require('./agents/sport-adapters');
 
-const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'pf', 'conversational'];
-const AGENT_ALIASES = Object.freeze({'pf-specialist': 'pf'});
+const AGENT_NAMES = ['integrity', 'research', 'minutes', 'analyst', 'critic', 'postgame', 'market', 'head', 'strategy', 'model-improvement', 'ticket-analysis', 'briefing', 'three-pm', 'pf', ...listSupportedStats(), 'conversational'];
+const AGENT_ALIASES = Object.freeze({'pf-specialist': 'pf', ...Object.fromEntries(Object.values(BASKETBALL_STAT_SPECS).map(spec => [spec.agentName, spec.key]))});
 
 function validPredictionTimestamps({generatedAt, cutoffAt, now}) {
   const generatedMs = Date.parse(generatedAt);
@@ -82,6 +84,7 @@ function runOne(db, name, options) {
   if (name === 'briefing') return runDailyBriefingAgent(db, {sport: normalizedSport, competition: adapter.competition, season, minSample, now});
   if (name === 'three-pm') return runThreePmSpecialist(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'pf') return runPfSpecialist(db, {sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
+  if (Object.hasOwn(BASKETBALL_STAT_SPECS, name)) return runBasketballStatSpecialist(db, {stat: name, sport: normalizedSport, competition: adapter.competition, season, gameId, now, horizonHours});
   if (name === 'conversational') {
     if (!question) throw new Error('--question is required for conversational');
     return {status: 'completed', result: answerAnalystQuestion(db, {sport: normalizedSport, season, question, now})};

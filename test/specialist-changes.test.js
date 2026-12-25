@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
-const {diffProjections, getSpecialistChanges, THRESHOLDS} = require('../server/agents/specialist-changes');
+const {AGENTS, diffProjections, getSpecialistChanges, THRESHOLDS} = require('../server/agents/specialist-changes');
 
 const threePm = (playerId, overrides = {}) => ({
   gameId: 'g1', playerId, playerName: `Player ${playerId}`, matchup: 'Away @ Home', scheduledAt: '2026-12-21T01:00:00.000Z',
@@ -43,6 +43,31 @@ test('diffProjections reads the Personal Fouls shape', () => {
   assert.equal(diff.changed[0].expected.from, 2.5);
   assert.equal(diff.changed[0].expected.to, 2.8);
   assert.equal(diff.changed[0].probabilities.p2Plus.to, 0.74);
+});
+
+test('diffProjections reads the six stat specialists, with a limit that fits the size of each stat', () => {
+  const {BASKETBALL_STAT_SPECS} = require('../server/agents/basketball-stat-specs');
+  const row = (expectedValue, probabilities = {}, overrides = {}) => ({gameId: 'g1', playerId: 'a', playerName: 'A', matchup: 'Away @ Home', expectedMinutes: 30, expectedValue, probabilities, injuryStatus: null, ...overrides});
+  assert.deepEqual(diffProjections([row(20)], [row(20.6)], 'points').changed, [], 'half a point is not news');
+  assert.deepEqual(diffProjections([row(20)], [row(21.2)], 'points').changed[0].expected, {from: 20, to: 21.2});
+  assert.deepEqual(diffProjections([row(0.8)], [row(0.92)], 'steals').changed[0].moved, ['expected'], 'a tenth of a steal is');
+  const moved = diffProjections([row(20, {p19Plus: 0.5, p20Plus: 0.45})], [row(20, {p19Plus: 0.6, p20Plus: 0.55})], 'points').changed[0];
+  assert.deepEqual(moved.probabilities, {p20Plus: {from: 0.45, to: 0.55}}, 'only the thresholds the page shows are listed');
+  for (const spec of Object.values(BASKETBALL_STAT_SPECS)) assert.equal(AGENTS[spec.key].agentName, spec.agentName);
+});
+
+test('the changes answer states the limits it used', () => {
+  const db = openDb(':memory:');
+  const add = db.prepare(`INSERT INTO agent_runs (id, agent_name, agent_version, sport, season, scope_json, input_hash, status, provider, model, started_at, completed_at, result_json)
+    VALUES (?, 'pts-specialist', '1', 'basketball', '2026/27', '{}', ?, 'completed', 'deterministic', 'rules', ?, ?, ?)`);
+  const points = expectedValue => JSON.stringify({projections: [{gameId: 'g1', playerId: 'a', playerName: 'A', expectedMinutes: 30, expectedValue, probabilities: {p20Plus: 0.5}}]});
+  add.run('r1', 'h1', '2026-12-20T09:00:00.000Z', '2026-12-20T09:00:01.000Z', points(20));
+  add.run('r2', 'h2', '2026-12-20T10:00:00.000Z', '2026-12-20T10:00:01.000Z', points(23));
+  const report = getSpecialistChanges(db, {agent: 'points'});
+  assert.deepEqual(report.thresholds, {minutes: 1, expected: 1, probability: 0.03});
+  assert.deepEqual([report.status, report.counts.changed, report.latest.runId, report.baseline.runId], ['ok', 1, 'r2', 'r1']);
+  assert.deepEqual(getSpecialistChanges(db, {agent: 'pf'}).thresholds, THRESHOLDS, 'the limits for 3PM and Personal Fouls stay as they were');
+  db.close();
 });
 
 test('a missing probability is not treated as a measured zero', () => {
@@ -209,6 +234,8 @@ test('the changes route validates its inputs and returns the comparison', async 
   assert.equal((await call('agent=three-pm')).status, 200);
   assert.equal((await call('agent=three-pm')).body.counts.changed, 1);
   assert.equal((await call('agent=nope')).status, 400);
+  assert.match((await call('agent=nope')).body.error, /three-pm, pf, points, rebounds, assists, steals, blocks, turnovers/);
+  assert.equal((await call('agent=turnovers')).body.status, 'no-runs');
   assert.equal((await call('')).status, 400);
   assert.equal((await call('agent=pf&sport=football')).status, 400);
   assert.equal((await call('agent=pf&season=2026')).status, 400);

@@ -8,6 +8,8 @@
    so that tests can set it. Plan: docs/superpowers/plans/2026-12-24-ui-07-watchlist.md */
 const {AGENTS, completedRuns, diffProjections, snapshot} = require('./specialist-changes');
 
+// The watchlist shows these two. The six stat specialists are read on the Specialists page only.
+const WATCHED_AGENTS = Object.freeze(['three-pm', 'pf']);
 const MAX_PLAYERS = 60;
 const MAX_DAYS = 30;
 const DEFAULT_DAYS = 7;
@@ -211,7 +213,7 @@ function nextGame(db, teamId, season, nowMs) {
 function getPlayerChanges(db, {playerIds, season = '2026/27', now = new Date().toISOString(), days = DEFAULT_DAYS}) {
   const nowMs = Date.parse(now);
   const fromMs = nowMs - days * DAY_MS;
-  const agents = Object.keys(AGENTS);
+  const agents = WATCHED_AGENTS;
   const history = Object.fromEntries(agents.map(agent => [agent, slateRuns(db, AGENTS[agent].agentName, season, nowMs, fromMs)]));
   const injuries = injurySpans(db, season, nowMs);
   const findPlayer = db.prepare("SELECT id, COALESCE(preferred_name, display_name) AS name FROM canonical_players WHERE id = ? AND sport = 'basketball'");

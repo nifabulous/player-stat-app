@@ -269,6 +269,26 @@ Evaluation runs automatically inside `runAgentShadowWorkflow` and appears above 
 For architecture details, API endpoints, and offline evaluation commands, see
 [docs/three-pm-specialist.md](docs/three-pm-specialist.md). For contributor and agent workflow requirements, see
 [AGENTS.md](AGENTS.md).
+
+### Points, Rebounds, Assists, Steals, Blocks and Turnovers specialists
+
+Six more shadow-only, odds-free specialists share one model and one page layout with 3PM and Personal Fouls. Open
+**Specialists** and choose a stat. The first line of every section shows the age of the latest run, and marks the run
+**Out of date** once every game in it has started. The six have no accuracy record yet, so the page says so and has no
+Performance section for them.
+
+`runAgentShadowWorkflow` runs the six after Personal Fouls and stores one run for each stat. They follow the Personal
+Fouls rules: nothing runs when the head analyst is blocked, and a run covers only games that have not started. A failure
+in one stat does not stop the others. To run one stat by hand:
+
+```sh
+npm run agents:run -- --agent points
+```
+
+`GET /api/agents/basketball-specialists?stat=points&season=2026/27` returns the latest run, and `POST` starts one.
+Add or change a stat in `server/agents/basketball-stat-specs.js` and in the `AGENTS` list of
+`public/app/specialist-model.js`. A test keeps the two in step.
+
 The result includes a lineup status. It stays `unavailable` until a confirmed NBA lineup provider is configured, so the
 model never treats an inferred starter as confirmed.
 

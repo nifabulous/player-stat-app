@@ -32,7 +32,7 @@ async function handleAgentInsightsRequest({db, url, req, readJsonBody, send}) {
   if (url.pathname === '/api/agents/specialist-changes') {
     if (req?.method && req.method !== 'GET') return send(405, {error: 'use GET for /api/agents/specialist-changes'});
     const agent = url.searchParams.get('agent');
-    if (!Object.prototype.hasOwnProperty.call(SPECIALIST_AGENTS, agent || '')) return send(400, {error: 'agent must be three-pm or pf'});
+    if (!Object.prototype.hasOwnProperty.call(SPECIALIST_AGENTS, agent || '')) return send(400, {error: `agent must be one of: ${Object.keys(SPECIALIST_AGENTS).join(', ')}`});
     const reqSport = url.searchParams.get('sport') || 'basketball';
     if (reqSport !== 'basketball') return send(400, {error: 'specialist changes currently support basketball only'});
     const seasonText = url.searchParams.get('season');
