@@ -50,3 +50,7 @@ test('the first-paint sport guess follows the same view rules as the app', () =>
 test('opening the 3PM section by link loads its data without needing a click', () => {
   assert.match(runtime, /state\.insightsSection === 'three-pm'[\s\S]{0,260}void loadAiThreePm\(\)/);
 });
+
+test('opening a stat specialist by link loads its data without needing a click', () => {
+  assert.match(runtime, /isStatSpecialist\(state\.insightsSection\)[\s\S]{0,200}ensureStatSpecialist\(state\.insightsSection\)/);
+});

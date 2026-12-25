@@ -82,6 +82,12 @@ main{padding-top:20px}
 .section-nav button{flex:0 0 auto;min-height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
 .section-nav button:hover{color:var(--text)}
 .section-nav button[aria-current="page"]{color:var(--text);border-bottom-color:var(--primary)}
+/* The eight specialists do not fit one row on a small screen. They wrap instead of scrolling out of sight, and on a phone they line up in four columns. */
+.section-nav:has(> :nth-child(7)){flex-wrap:wrap}
+@media (max-width:639px){
+  .section-nav:has(> :nth-child(7)){display:grid;grid-template-columns:repeat(4,auto);gap:0}
+  .section-nav:has(> :nth-child(7)) button{padding:0 4px;text-align:left}
+}
 main[aria-busy="true"]{opacity:.55;pointer-events:none}
 
 /* Phone bar and More sheet */

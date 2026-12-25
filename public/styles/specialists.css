@@ -1,8 +1,9 @@
-/* Specialist workspace (3PM and Personal Fouls). Layout only; colours come from the tokens in theme.css. */
+/* Specialist workspace, shared by all eight specialists. Layout only; colours come from the tokens in theme.css. */
 .spec-tabs{display:flex;gap:4px;margin-bottom:16px;overflow-x:auto;border-bottom:1px solid var(--line)}
 .spec-tabs button{flex:0 0 auto;min-height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
 .spec-tabs button:hover{color:var(--text)}
 .spec-tabs button[aria-current="page"]{color:var(--text);border-bottom-color:var(--primary)}
+.spec-run-status{margin:0 0 16px;color:var(--text-2);font-size:14px}
 .spec-workspace .tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 
 /* Toolbar */
@@ -73,7 +74,14 @@
 .spec-list p{margin:10px 0 0;color:var(--text-2)}
 
 @media (max-width:639px){
-  .spec-player{min-width:170px}
+  /* The pinned column must leave room for the numbers that scroll beside it, so names wrap and the photo gives way. */
+  .spec-table .spec-pin{padding-inline:10px 4px}
+  .spec-player{width:172px;min-width:0;gap:4px}
+  .spec-player>:not(.spec-player-text,button){display:none}
+  .spec-player-text{flex:1 1 0;white-space:normal}
+  /* Six two digit thresholds share the row evenly, so none is cut off. */
+  .spec-thresholds{flex:1 1 100%}
+  .spec-thresholds button{flex:1 1 0;min-width:0;padding-inline:0}
   /* The table scrolls sideways on a phone, so the details panel stays pinned to the visible width. */
   .spec-detail-grid{position:sticky;left:16px;grid-template-columns:1fr;width:calc(100vw - 88px);max-width:none}
   .spec-facts>div{flex-direction:column;gap:2px}

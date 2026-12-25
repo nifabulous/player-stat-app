@@ -46,6 +46,8 @@ function ensurePfModule(){
   return pfModulePromise;
 }
 
+const statSpecialistSection = id => typeof isStatSpecialist === 'function' && isStatSpecialist(id);
+
 function renderInsightTabs(){
   const active = state.insightsSection || 'overview';
   document.querySelectorAll('[data-insights-section]').forEach(button => {
@@ -404,6 +406,7 @@ function renderAiInsights(){
     el.innerHTML = typeof renderThreePmSection === 'function' ? renderThreePmSection() : '<div class="empty">3PM Specialist module not loaded.</div>';
     return;
   }
+  if (statSpecialistSection(section)) { el.innerHTML = renderSpecialistWorkspace(section); return; }
   if (section === 'pf') {
     if (typeof renderPfSection !== 'function') { void ensurePfModule().then(() => renderAiInsights()).catch(() => {}); }
     el.innerHTML = typeof renderPfSection === 'function' ? renderPfSection() : '<div class="empty">PF Specialist module not loaded.</div>';
@@ -544,6 +547,7 @@ function handleAiInsightsAction(d){
     if (d.insightsSection === 'strategy' && typeof loadAiStrategy === 'function') void loadAiStrategy();
     if (d.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') void loadAiThreePm();
     if (d.insightsSection === 'pf') void ensurePfModule().then(() => loadAiPf());
+    if (statSpecialistSection(d.insightsSection)) void loadStatSpecialist(d.insightsSection);
     syncViewUrl({mode:'push'});
     return true;
   }
@@ -558,6 +562,10 @@ function handleAiInsightsAction(d){
     }
     if (state.insightsSection === 'three-pm' && typeof loadAiThreePm === 'function') {
       void loadAiThreePm({force:true});
+      return true;
+    }
+    if (statSpecialistSection(state.insightsSection)) {
+      void loadStatSpecialist(state.insightsSection);
       return true;
     }
     if (state.insightsSection === 'pf') {
@@ -585,6 +593,7 @@ function handleAiInsightsAction(d){
   }
   if (typeof handleAiThreePmAction === 'function' && handleAiThreePmAction(d)) return true;
   if (typeof handleAiPfAction === 'function' && handleAiPfAction(d)) return true;
+  if (typeof handleStatSpecialistAction === 'function' && handleStatSpecialistAction(d)) return true;
   if (typeof handleAiAnalystAction === 'function' && handleAiAnalystAction(d)) return true;
   return false;
 }

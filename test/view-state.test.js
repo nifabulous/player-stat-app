@@ -192,8 +192,10 @@ test('preserves History Compare and football match list filters in navigation st
   assert.match(footballQuery, /fmdate=2026-11-26/);
 });
 
+const SPECIALISTS = ['three-pm', 'pf', 'points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers'];
+
 test('specialist sections survive a round trip through the URL', () => {
-  for (const id of ['three-pm', 'pf']) {
+  for (const id of SPECIALISTS) {
     assert.equal(parseViewState(`?view=insights&isec=${id}`).insightsSection, id);
     assert.match(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: id}), new RegExp(`isec=${id}`));
   }
@@ -226,6 +228,17 @@ test('the specialist workspace section survives a round trip and stays out of ot
   assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'three-pm', specialistSection: 'changes'}), 'sport=basketball&view=insights&ssec=changes&isec=three-pm');
   assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'pf', specialistSection: 'projections'}), 'sport=basketball&view=insights&isec=pf', 'the default section is left out');
   assert.equal(serializeViewState({sport: 'basketball', view: 'insights', insightsSection: 'research', specialistSection: 'changes'}), 'sport=basketball&view=insights&isec=research', 'only specialists write it');
+});
+
+test('every specialist keeps its open section and its table choices through a reload', () => {
+  for (const id of SPECIALISTS) {
+    const section = `?${serializeViewState({sport: 'basketball', view: 'insights', insightsSection: id, specialistSection: 'changes'})}`;
+    assert.deepEqual([parseViewState(section).insightsSection, parseViewState(section).specialistSection], [id, 'changes'], id);
+    const specFilters = {filter: 'top', query: 'celtics', sort: 'p20', dir: 'asc'};
+    const table = `?${serializeViewState({sport: 'basketball', view: 'insights', insightsSection: id, specFilters})}`;
+    assert.deepEqual(parseViewState(table).specFilters, specFilters, id);
+    assert.equal(serializeViewState(parseViewState(table), table), table.slice(1), `${id} gives the same link after a reload`);
+  }
 });
 
 test('the player drawer id survives a round trip on any view and rejects odd values', () => {
