@@ -1,5 +1,8 @@
 # Product and Engineering Roadmap
 
+Phases 2 to 5 are on hold. The current NBA forecast is less accurate than the bookmaker's price, so work on lines,
+consensus, strategies, and parlays waits until a forecast beats that price on games it has not seen.
+
 This document tracks the next planned improvements for Player Stat Lab after the Phase 1 ticket-planning and robustness integrity fixes (PRs #200 through #206).
 
 ## Completed Foundations
