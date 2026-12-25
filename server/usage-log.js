@@ -3,9 +3,11 @@
 const fs = require('node:fs');
 
 // Temporary: records which screens the browser opens, so unused ones can be removed on evidence.
-// One line per screen and endpoint per hour. It is off unless PSL_USAGE_LOG names a file.
+// One line per screen and hour. It is off unless PSL_USAGE_LOG names a file.
 const PARAMS = ['view', 'psec', 'isec', 'ssec'];
 const SAFE = /^[a-z0-9-]{1,40}$/i;
+// Features that share a screen with others, so the screen name alone does not show their use.
+const FEATURES = new Set(['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat']);
 const seen = new Set();
 let seenHour = null;
 let warnedHour = null;
@@ -16,16 +18,8 @@ function screenFrom(referer) {
   return PARAMS.map(name => params.get(name)).filter(value => value && SAFE.test(value)).join('/') || 'home';
 }
 
-function endpointFrom(pathname) {
-  return pathname.replace(/^(\/api\/(?:players|games))\/[^/]+/, '$1/:id').slice(0, 80);
-}
-
-function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
-  const file = env.PSL_USAGE_LOG;
-  if (!file || !url.pathname.startsWith('/api/') || req.headers['sec-fetch-site'] !== 'same-origin') return;
-  const hour = now.toISOString().slice(0, 13);
-  if (hour !== seenHour) { seen.clear(); seenHour = hour; }
-  const row = JSON.stringify({hour, screen: screenFrom(req.headers.referer), endpoint: endpointFrom(url.pathname)});
+function write(file, hour, screen) {
+  const row = JSON.stringify({hour, screen});
   if (seen.has(row)) return;
   seen.add(row);
   fs.appendFile(file, `${row}\n`, error => {
@@ -35,6 +29,15 @@ function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
     if (warnedHour !== hour) console.error(`Usage log not written to ${file}: ${error.message}`);
     warnedHour = hour;
   });
+}
+
+function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
+  const file = env.PSL_USAGE_LOG;
+  if (!file || !url.pathname.startsWith('/api/') || req.headers['sec-fetch-site'] !== 'same-origin') return;
+  const hour = now.toISOString().slice(0, 13);
+  if (hour !== seenHour) { seen.clear(); seenHour = hour; }
+  write(file, hour, screenFrom(req.headers.referer));
+  if (FEATURES.has(url.pathname)) write(file, hour, url.pathname);
 }
 
 function summarize(text) {
