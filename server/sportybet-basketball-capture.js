@@ -329,7 +329,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     }
   }
   const status = captureStatus({written, failed: failures.length > 0, dryRun: options.dryRun});
-  return {status, sport: 'basketball', provider: 'sportybet',
+  return {status, dryRun: Boolean(options.dryRun), sport: 'basketball', provider: 'sportybet',
     season, now, availableEvents: feed.events.length, requests: feed.requests, cacheHits: feed.cacheHits,
     matched, written, skipped, captures, failures, notTried, fixtures: fixtureSync};
 }
@@ -361,7 +361,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   const due = selectDueBasketballCaptureWindows(db, {now, toleranceMinutes, season});
   if (!due.length) {
     const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, options: {season, now, dryRun, hours: 24}});
-    return {status: bootstrap.status, sport: 'basketball', provider: 'sportybet', season, now,
+    return {status: bootstrap.status, dryRun, sport: 'basketball', provider: 'sportybet', season, now,
       captures: [bootstrap], failures: bootstrap.failures, notTried: bootstrap.notTried, skippedWindows: [],
       fixtures: bootstrap.fixtures};
   }
@@ -385,7 +385,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   }
   return {
     status: captureStatus({written: captures.some(item => item.written > 0), failed: failures.length > 0, dryRun}),
-    sport: 'basketball', provider: 'sportybet', season, now, captures, failures, skippedWindows,
+    dryRun, sport: 'basketball', provider: 'sportybet', season, now, captures, failures, skippedWindows,
     notTried: captures.reduce((sum, item) => sum + item.notTried, 0),
   };
 }

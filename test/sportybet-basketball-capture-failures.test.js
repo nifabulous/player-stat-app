@@ -71,6 +71,18 @@ test('one refused game does not stop prices for the others', async () => {
   db.close();
 });
 
+test('a dry run with a refused game still says it was a dry run', async () => {
+  const db = openDb(':memory:');
+  const {fetchImpl} = feed(seed(db, hours(1, 1)), {onEvent: id => (id === eventId(1) ? response(REFUSED) : null)});
+  const single = await capture(db, fetchImpl, {dryRun: true});
+  const cycle = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, dryRun: true, fetchImpl});
+  assert.deepEqual([single, cycle].map(item => [item.status, item.dryRun]),
+    [['completed-with-warnings', true], ['completed-with-warnings', true]]);
+  assert.equal(priced(db, 'g2'), 0);
+  assert.equal((await capture(db, fetchImpl)).dryRun, false);
+  db.close();
+});
+
 test('reports a failed capture when every game is refused', async () => {
   const db = openDb(':memory:');
   const {fetchImpl, calls} = feed(seed(db, hours(1, 1, 1, 1, 1)), {onEvent: () => response(REFUSED)});
