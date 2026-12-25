@@ -632,7 +632,7 @@ held one-goal wins.
 node scripts/repair-football-shootout-scores.js --db data/app.db
 ```
 
-The settlement cycle rewrites any stored prediction outcome whose match score changed. The repair ran on the live
+Settlement (`settleFootballPredictions`) grades a stored prediction again when its match score changed. The repair ran on the live
 database on 2026-12-25 and corrected all 94 rows.
 
 ## Cups, continental, and international first imports (2026-12-24)
