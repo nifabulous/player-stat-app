@@ -8,6 +8,13 @@
 
 **Tech Stack:** Node.js 22.13 or later, SQLite, classic browser scripts, the Node test runner. No new dependencies.
 
+## Outcome (2026-12-25)
+
+Stage 1 shipped with two changes from the plan below:
+
+- **Settlement modules stay.** `server/football-settlement-cycle.js` holds the only code that grades football predictions again after a score correction. It was never connected, and three live predictions are still graded on old scores. Connect it instead of deleting it. `server/basketball/settlement.js` and `adapter.js` also stay until the owner decides, because review raised a P1 against deleting them. Task 2 therefore removed 23 server files and 11 test files, not 26 and 14. Do not run its block as written.
+- **The usage log stores screen names only.** An earlier version also stored request paths.
+
 ## Governing invariant
 
 **After Stage 1, every existing screen, scheduled job, stored record, and pick behaves as it did before.** Check each task against this, and check all three together at the end.
@@ -95,7 +102,7 @@ const {recordUsage, summarize} = require('../server/usage-log');
 const request = (referer, site = 'same-origin') => ({headers: {referer, 'sec-fetch-site': site}});
 const url = pathname => new URL(pathname, 'http://localhost');
 
-test('usage log keeps one line per screen, endpoint and hour, without ids or free text', t => {
+test('usage log keeps one line per screen and hour, without request paths or search text', t => {
   let text = '';
   t.mock.method(fs, 'appendFile', (file, line, done) => { assert.equal(file, 'usage.jsonl'); text += line; done(null); });
   const at = hour => ({env: {PSL_USAGE_LOG: 'usage.jsonl'}, now: new Date(`2026-12-25T${hour}:10:00.000Z`)});
@@ -104,13 +111,15 @@ test('usage log keeps one line per screen, endpoint and hour, without ids or fre
   recordUsage(strategy, url('/api/agents/strategy?season=2026/27'), at('10'));
   recordUsage(strategy, url('/api/agents/strategy'), at('11'));
   recordUsage(request('http://localhost:3000/'), url('/api/players/abc-123/games'), at('11'));
+  recordUsage(request('http://localhost:3000/'), url('/api/unknown/jane-doe'), at('11'));
+  recordUsage(request('http://localhost:3000/'), url('/api/ticket-plan'), at('11'));
   recordUsage(request(undefined, 'none'), url('/api/agents/chat'), at('11'));
   recordUsage(strategy, url('/app/core.js'), at('11'));
-  assert.equal(text.trim().split('\n').length, 3);
-  assert.doesNotMatch(text, /secret|abc-123/);
-  assert.match(text, /\/api\/players\/:id\/games/);
+  assert.equal(text.trim().split('\n').length, 4);
+  assert.doesNotMatch(text, /secret|abc-123|jane-doe/);
   assert.deepEqual(summarize(text), [
     {screen: 'insights/strategy', days: 1, hours: 2},
+    {screen: '/api/ticket-plan', days: 1, hours: 1},
     {screen: 'home', days: 1, hours: 1},
   ]);
 });
@@ -149,9 +158,11 @@ test('usage log reports a failed write once an hour and tries the row again', t 
 const fs = require('node:fs');
 
 // Temporary: records which screens the browser opens, so unused ones can be removed on evidence.
-// One line per screen and endpoint per hour. It is off unless PSL_USAGE_LOG names a file.
+// One line per screen and hour. It is off unless PSL_USAGE_LOG names a file.
 const PARAMS = ['view', 'psec', 'isec', 'ssec'];
 const SAFE = /^[a-z0-9-]{1,40}$/i;
+// Features that share a screen with others, so the screen name alone does not show their use.
+const FEATURES = new Set(['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat']);
 const seen = new Set();
 let seenHour = null;
 let warnedHour = null;
@@ -162,16 +173,8 @@ function screenFrom(referer) {
   return PARAMS.map(name => params.get(name)).filter(value => value && SAFE.test(value)).join('/') || 'home';
 }
 
-function endpointFrom(pathname) {
-  return pathname.replace(/^(\/api\/(?:players|games))\/[^/]+/, '$1/:id').slice(0, 80);
-}
-
-function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
-  const file = env.PSL_USAGE_LOG;
-  if (!file || !url.pathname.startsWith('/api/') || req.headers['sec-fetch-site'] !== 'same-origin') return;
-  const hour = now.toISOString().slice(0, 13);
-  if (hour !== seenHour) { seen.clear(); seenHour = hour; }
-  const row = JSON.stringify({hour, screen: screenFrom(req.headers.referer), endpoint: endpointFrom(url.pathname)});
+function write(file, hour, screen) {
+  const row = JSON.stringify({hour, screen});
   if (seen.has(row)) return;
   seen.add(row);
   fs.appendFile(file, `${row}\n`, error => {
@@ -181,6 +184,15 @@ function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
     if (warnedHour !== hour) console.error(`Usage log not written to ${file}: ${error.message}`);
     warnedHour = hour;
   });
+}
+
+function recordUsage(req, url, {env = process.env, now = new Date()} = {}) {
+  const file = env.PSL_USAGE_LOG;
+  if (!file || !url.pathname.startsWith('/api/') || req.headers['sec-fetch-site'] !== 'same-origin') return;
+  const hour = now.toISOString().slice(0, 13);
+  if (hour !== seenHour) { seen.clear(); seenHour = hour; }
+  write(file, hour, screenFrom(req.headers.referer));
+  if (FEATURES.has(url.pathname)) write(file, hour, url.pathname);
 }
 
 function summarize(text) {

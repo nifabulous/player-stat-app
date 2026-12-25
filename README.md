@@ -1034,7 +1034,7 @@ pattern used by the adapter.
 | `PSL_PYTHON_TIMEOUT_MS` | `600000` | Maximum time for each Python validation or training step; a hung run is killed and recorded as a failed learning cycle |
 | `PORT` | `3000` | Port for the local server. The server listens on 127.0.0.1 only. |
 | `PSL_DB` | `data/app.db` | Database file |
-| `PSL_USAGE_LOG` | none | File that records which screens the browser opens, one line per screen, endpoint, and hour. Off when unset. Read it with `node server/usage-log.js <file>`. |
+| `PSL_USAGE_LOG` | none | File that records which screens the browser opens, one line per screen and hour, plus the ticket planner, ticket export, slip check, and Analyst chat. Off when unset. Read it with `node server/usage-log.js <file>`. |
 | `PSL_FOOTBALL_ODDS_COMPETITION` | `Premier League` | Football competition captured by the automatic odds loop |
 | `PSL_FOOTBALL_ODDS_PROVIDER` | `sportybet` | Preferred football odds source; SportyBet direct feed, then saved capture, then Stake |
 | `PSL_SPORTYBET_DIRECT` | `true` | Enable the read-only public SportyBet football feed |
