@@ -63,6 +63,8 @@ function planSchoolIdentityRepair(db) {
     byTeam.get(alias.teamId).push(alias);
   }
 
+  const leagueTeams = db.prepare("SELECT id, name FROM canonical_teams WHERE sport = 'basketball' AND league = ?").all(LEAGUE);
+
   const teams = [];
   const blockers = [];
   for (const [teamId, rows] of byTeam) {
@@ -115,10 +117,11 @@ function planSchoolIdentityRepair(db) {
     }
 
     const splits = [...schools].filter(([, school]) => school !== keeper).map(([key, school]) => {
-      const existing = db.prepare(`SELECT id FROM canonical_teams
-        WHERE sport = 'basketball' AND league = ? AND name = ?`).get(LEAGUE, school.name);
+      // Match the same way schools are grouped, or a punctuation variant gets a second team.
+      const existing = leagueTeams.filter(team => schoolKey(team.name) === key);
+      if (existing.length > 1) block(`${school.name} already has ${existing.length} teams`);
       const moves = gameSchools.filter(game => game.key === key).map(({gameId, side}) => ({gameId, side}));
-      return {name: school.name, existingTeamId: existing?.id || null, aliases: school.aliases, games: moves.length, moves};
+      return {name: school.name, existingTeamId: existing[0]?.id || null, aliases: school.aliases, games: moves.length, moves};
     });
     teams.push({teamId, canonicalName, keeps: keeper?.name || null, splits});
   }

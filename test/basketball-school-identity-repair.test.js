@@ -84,7 +84,22 @@ test('moves each alias and game side to the school named in the stored payload',
   db.close();
 });
 
+test('reuses an existing team whose name differs only in punctuation', () => {
+  const db = mergedFixture();
+  db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES ('berks', 'basketball', ?, 'Penn State-Berks', 1)").run(NCAA);
+  assert.equal(planSchoolIdentityRepair(db).summary.newTeams, 1);
+  applySchoolIdentityRepair(db, {now: NOW});
+  assert.equal(aliasTeam(db, 'BERKS').id, 'berks');
+  assert.equal(teamName(db, 'berks-navy', 'away'), 'Penn State-Berks');
+  db.close();
+});
+
 const BLOCKERS = {
+  'more than one existing team for a school': db => {
+    for (const [id, name] of [['berks-1', 'Penn State-Berks'], ['berks-2', 'Penn State. Berks']]) {
+      db.prepare("INSERT INTO canonical_teams (id, sport, league, name, active) VALUES (?, 'basketball', ?, ?, 1)").run(id, NCAA, name);
+    }
+  },
   'a player line that names the merged team': db => {
     db.exec("INSERT INTO canonical_players (id, sport, display_name, created_at) VALUES ('p1', 'basketball', 'A Player', '2026-11-01T00:00:00.000Z')");
     db.exec(`INSERT INTO player_game_lines (game_id, player_id, team_id, provider, counts_json, updated_at)
