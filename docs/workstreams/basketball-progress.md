@@ -13,12 +13,12 @@
 | B03 | EuroLeague provider integration | Done | Merged in PR #71 (`euroleague.js`, `flashscore-basketball.js`, `index.js`) |
 | B04 | EuroLeague historical data & identity resolution | Done | Merged in PR #75 (`identity.js`, `history-import.js`, `001_basketball_memberships_and_workload.sql`) |
 | B05 | Cross-competition workload intelligence | Done | Merged in PR #76 (`workload.js`, wired into `prediction-generation.js`) |
-| B06 | EuroLeague prediction & settlement | Done | Merged in PR #82 (`settlement.js`, `adapter.js`) |
-| B07 | Basketball research & prediction agents | Done | Merged in PR #83 (`server/agents/basketball/`) |
-| B08 | EuroLeague historical replay & calibration | Done | Merged in PR #84 (`server/basketball/calibration.js`, `server/basketball/replay.js`) |
-| B09 | Remaining P1 basketball competitions | Done | Merged in PR #86 (`p1-onboarding.js`, `test/basketball-p1-competitions.test.js`) |
+| B06 | EuroLeague prediction & settlement | Built, not connected | Merged in PR #82 (`settlement.js`, `adapter.js`) |
+| B07 | Basketball research & prediction agents | Removed, never connected | Merged in PR #83 (`server/agents/basketball/`) |
+| B08 | EuroLeague historical replay & calibration | Removed, never connected | Merged in PR #84 (`server/basketball/calibration.js`, `server/basketball/replay.js`) |
+| B09 | Remaining P1 basketball competitions | Done | Merged in PR #86 (`test/basketball-p1-competitions.test.js`). `p1-onboarding.js` was removed because only its test loaded it |
 | B10 | Basketball-specific UI | Wired, not surfaced | Scripts wired on demand in PR #136 (Issue #89). No view in `public/` requests `loadAppModule('basketball')` or defines `PSLSportUiRegistry` yet |
-| B11 | P2 basketball competition discovery | Done | `server/providers/basketball/discovery.js`, `test/basketball-p2-discovery.test.js` |
+| B11 | P2 basketball competition discovery | Removed, never connected | `server/providers/basketball/discovery.js`, `test/basketball-p2-discovery.test.js` |
 
 ## B01. Hardcoded NBA Assumptions Audit
 
