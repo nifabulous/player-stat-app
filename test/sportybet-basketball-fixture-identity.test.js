@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {openDb} = require('../server/db');
 const {resolveGame} = require('../server/identity');
 const {resolveSportyBetCompetition, syncSportyBetBasketballFixtures} = require('../server/basketball/sportybet-fixtures');
+const {runSportyBetBasketballCapture} = require('../server/sportybet-basketball-capture');
 
 const TIP = '2026-12-23T19:30:00.000Z';
 const NOW = '2026-12-22T09:00:00.000Z';
@@ -135,5 +136,23 @@ test('does not attach an NCAA fixture on one shared side', () => {
   seed(db, {league, home: 'Penn State', away: 'Bucknell'});
   const result = sync(db, event(league, 'Penn State Berks', 'Bucknell'));
   assert.notEqual(result.gameIds[0], 'results-game');
+  db.close();
+});
+
+test('captures prices for a fixture that was attached under another club name', async () => {
+  const db = openDb(':memory:');
+  const league = 'German Basketball Bundesliga';
+  seed(db, {league, home: 'Syntainics MBC', away: 'Bayern'});
+  const feedEvent = event(league, 'Weissenfels', 'Bayern');
+  const markets = [{id: '18', name: 'Over/Under', specifier: 'total=170.5', outcomes: [
+    {id: '12', desc: 'Over 170.5', odds: '1.87', isActive: 1},
+    {id: '13', desc: 'Under 170.5', odds: '1.86', isActive: 1},
+  ]}];
+  const fetchImpl = async url => ({ok: true, status: 200, json: async () => ({bizCode: 10000, data: String(url).includes('pageNum')
+    ? {totalNum: 1, tournaments: [{name: league, events: [feedEvent]}]}
+    : {...feedEvent, markets}})});
+  const result = await runSportyBetBasketballCapture({db, env: {}, fetchImpl, options: {now: NOW, competition: league}});
+  assert.equal(result.written, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_lines WHERE game_id = 'results-game'").get().n, 1);
   db.close();
 });

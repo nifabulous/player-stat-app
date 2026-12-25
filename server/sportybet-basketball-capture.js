@@ -93,6 +93,13 @@ function matchEventToGame(event, games) {
   return null;
 }
 
+// A fixture attached to a game under another club name is only found by its event id.
+function boundGame(db, event, games) {
+  const row = db.prepare("SELECT game_id AS gameId FROM game_sources WHERE provider = 'sportybet' AND provider_game_id = ?")
+    .get(String(providerEventId(event)));
+  return row ? games.find(game => game.gameId === row.gameId) || null : null;
+}
+
 function normalizeNameKey(name) {
   return String(name || '')
     .normalize('NFD')
@@ -255,7 +262,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     const games = canonicalGames(db, {competition, season, gameIds: options.gameIds});
     const wanted = new Set(games.map(game => game.gameId));
     for (const event of feed.events) {
-      const game = matchEventToGame(event, games);
+      const game = matchEventToGame(event, games) || boundGame(db, event, games);
       if (!game || !wanted.has(game.gameId)) continue;
       const eventId = providerEventId(event);
       if (!eventId) { skipped += 1; continue; }
