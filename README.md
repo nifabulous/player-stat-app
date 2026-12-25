@@ -242,8 +242,13 @@ To repair games that were already split, start with a dry run, which opens the d
 node scripts/repair-basketball-fixture-duplicates.js --db data/app.db
 ```
 
-The repair moves the duplicate's sources and prices to the results game and marks the duplicate `cancelled`. It deletes
-nothing. `--apply` backs up the whole database first, so check free disk space, and it refuses to run from 07:30 to
+The repair moves the duplicate's sources and prices to the results game and marks the duplicate `cancelled`.
+
+The repair also collapses a game that is `final` twice, once from the results source and once from another source. It
+keeps the row with the player lines, gives it the reviewed club, and cancels the other row. It reports a blocker and
+changes neither row when the scores differ, home and away are swapped, or both rows hold player lines.
+
+The repair deletes nothing. `--apply` backs up the whole database first, so check free disk space, and it refuses to run from 07:30 to
 08:30 WAT:
 
 ```sh
