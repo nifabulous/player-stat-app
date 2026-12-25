@@ -2,9 +2,11 @@
 
 const {runMarketCaptureCycle} = require('./market-capture-cycle');
 const {runSportyBetPredictionRefresh} = require('./sportybet-prediction-refresh');
+const {runEuroLeagueLinesRefresh} = require('./basketball/euroleague-lines-refresh');
 
 const DEFAULT_MARKET_CAPTURE_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_EUROLEAGUE_LINES_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
@@ -21,9 +23,13 @@ function marketCaptureCredentialsConfigured(env = process.env) {
   return Boolean(stake || sportyBet || sportyBetDirect || sportyBetBasketball);
 }
 
+function euroLeagueLinesEnabled(env = process.env) {
+  return String(env.PSL_EUROLEAGUE_LINES_DIRECT || '').toLowerCase() === 'true';
+}
+
 function credentialsConfigured(env = process.env) {
   const basketballResults = String(env.PSL_BASKETBALL_RESULTS_DIRECT || '').toLowerCase() === 'true';
-  return marketCaptureCredentialsConfigured(env) || basketballResults;
+  return marketCaptureCredentialsConfigured(env) || basketballResults || euroLeagueLinesEnabled(env);
 }
 
 function createMarketCaptureScheduler({
@@ -36,6 +42,8 @@ function createMarketCaptureScheduler({
   runSportyBetRefresh = runSportyBetPredictionRefresh,
   runBasketballResultsCycle = null,
   basketballResultsIntervalMs = positiveInteger(env.PSL_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS),
+  runEuroLeagueLinesCycle = runEuroLeagueLinesRefresh,
+  euroLeagueLinesIntervalMs = positiveInteger(env.PSL_EUROLEAGUE_LINES_INTERVAL_MS, DEFAULT_EUROLEAGUE_LINES_INTERVAL_MS),
   now = () => new Date().toISOString(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -45,8 +53,32 @@ function createMarketCaptureScheduler({
   let started = false;
   let running = false;
   let lastBasketballResultsAt = 0;
+  let lastEuroLeagueLinesAt = 0;
   const completedSportyBetKeys = new Set();
   const currentSportyBetGames = new Set();
+
+  // These lines carry provider text, so keep each warning to one bounded log line.
+  const warnLine = text => logger.warn?.(text.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 500));
+
+  async function runEuroLeagueLines() {
+    const startedAt = typeof now === 'function' ? now() : now;
+    const startedMs = Date.parse(startedAt);
+    if (Number.isFinite(startedMs) && lastEuroLeagueLinesAt && startedMs - lastEuroLeagueLinesAt < euroLeagueLinesIntervalMs) return null;
+    lastEuroLeagueLinesAt = Number.isFinite(startedMs) ? startedMs : Date.now();
+    try {
+      const result = await runEuroLeagueLinesCycle({db, env, now: startedAt});
+      for (const bad of result.failedGames || []) warnLine(`EuroLeague player-line import skipped ${bad.providerGameId}: ${bad.error}`);
+      for (const item of result.playerLineConflicts || []) {
+        warnLine(`EuroLeague player lines not added for ${item.providerGameId} (game ${item.gameId}): ${item.reason}, `
+          + `stored ${item.stored.homeScore} to ${item.stored.awayScore}, EuroLeague ${item.incoming.homeScore} to ${item.incoming.awayScore}`);
+      }
+      logger.info?.(`EuroLeague player-line import: ${result.status}, ${result.playerLinesChanged} player lines added`);
+      return result;
+    } catch (error) {
+      warnLine(`EuroLeague player-line import failed: ${error.message}`);
+      return {status: 'failed', error: error.message};
+    }
+  }
 
   async function tick() {
     if (running) return {status: 'skipped', reason: 'capture-in-progress'};
@@ -120,22 +152,22 @@ function createMarketCaptureScheduler({
           basketballResults = {status: 'failed', error: error.message};
           logger.warn?.(`Basketball results refresh failed: ${error.message}`);
         }
-        // These lines carry provider text, so keep each warning to one bounded log line.
-        const warnLine = text => logger.warn?.(text.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 500));
         for (const item of basketballResults?.results || []) {
           if (item.status === 'failed') warnLine(`Basketball results refresh failed for ${item.league}: ${item.error}`);
           for (const bad of item.gameErrors || []) warnLine(`Basketball results skipped ${bad.providerGameId} (${item.league}): ${bad.error}`);
         }
       }
+      // After the results refresh, so a final it just scored gets its lines in the same tick.
+      const euroLeagueLines = euroLeagueLinesEnabled(env) ? await runEuroLeagueLines() : null;
       const football = marketCaptureEnabled && typeof runFootballCycle === 'function' ? await runFootballCycle({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
-      const warning = [sportyBetBasketball, sportyBetRefresh, basketballResults, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const warning = [sportyBetBasketball, sportyBetRefresh, basketballResults, euroLeagueLines, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
       const combinedStatus = warning ? 'completed-with-warnings'
-        : (result.status === 'disabled' && basketballResults ? 'succeeded' : result.status);
-      const combined = (sportyBetBasketball || sportyBetRefresh || basketballResults || football)
-        ? {...result, status: combinedStatus, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(sportyBetRefresh ? {sportyBetRefresh} : {}), ...(basketballResults ? {basketballResults} : {}), ...(football ? {football} : {})}
+        : (result.status === 'disabled' && (basketballResults || euroLeagueLines) ? 'succeeded' : result.status);
+      const combined = (sportyBetBasketball || sportyBetRefresh || basketballResults || euroLeagueLines || football)
+        ? {...result, status: combinedStatus, ...(sportyBetBasketball ? {sportyBetBasketball} : {}), ...(sportyBetRefresh ? {sportyBetRefresh} : {}), ...(basketballResults ? {basketballResults} : {}), ...(euroLeagueLines ? {euroLeagueLines} : {}), ...(football ? {football} : {})}
         : result;
       if (result.playerPrices?.missing.length) {
         const gaps = result.playerPrices.missing.map(item => item.gameId + ' (' + item.captureWindow + ')');
@@ -172,4 +204,4 @@ function createMarketCaptureScheduler({
   };
 }
 
-module.exports = {DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler, marketCaptureCredentialsConfigured};
+module.exports = {DEFAULT_BASKETBALL_RESULTS_INTERVAL_MS, DEFAULT_EUROLEAGUE_LINES_INTERVAL_MS, DEFAULT_MARKET_CAPTURE_INTERVAL_MS, credentialsConfigured, createMarketCaptureScheduler, marketCaptureCredentialsConfigured};
