@@ -191,3 +191,99 @@ test('tip-off times are shown in Lagos time', () => {
   assert.equal(Model.timeWat('2026-12-20T23:30:00.000Z'), '00:30');
   assert.equal(Model.timeWat(null), 'n/a');
 });
+
+/* ---- The six stat specialists ---- */
+
+const {BASKETBALL_STAT_SPECS, listSupportedStats} = require('../server/agents/basketball-stat-specs');
+const STATS = listSupportedStats();
+
+// The shape GET /api/agents/basketball-specialists?stat=points answers with: the run and its result in one object.
+const pointsReport = () => ({
+  runId: 'run-1', agentName: 'pts-specialist', agentVersion: '1', status: 'completed', sport: 'basketball', season: '2026/27',
+  startedAt: '2026-12-21T22:05:45.483Z', completedAt: '2026-12-21T22:05:48.156Z', stat: 'points', label: 'Points', shadowOnly: true, oddsFree: true,
+  asOf: '2026-12-21T22:05:45.483Z', coverage: {games: 2}, analyzed: 3, shortlistThreshold: 20, shortlistMinProb: 0.5,
+  shortlist: [{gameId: 'g1', playerId: 'a'}], excluded: [{gameId: 'g1', playerId: 'c'}],
+  projections: [
+    {gameId: 'g1', playerId: 'a', playerName: 'Scorer', position: 'PG', teamName: 'Boston Celtics', opponentName: 'Miami Heat', matchup: 'Boston Celtics @ Miami Heat', scheduledAt: '2026-12-22T01:00:00.000Z', injuryStatus: null, games: 25, expectedMinutes: 36, adjustedRatePerMinute: 0.75, opponentFactor: 1.05, expectedValue: 27, probabilities: {p5Plus: 1, p10Plus: 0.99, p15Plus: 0.95, p20Plus: 0.85, p25Plus: 0.6, p30Plus: 0.33, p35Plus: 0.14}, last5: {games: 5, mean: 28, values: [31, 25, 28, 22, 34]}, reasonCodes: ['HIGH_RATE', 'FAVORABLE_OPPONENT_MATCHUP'], conditionalMinutes: 35, participationProb: 1, rotationRole: 'starter'},
+    {gameId: 'g2', playerId: 'b', playerName: 'Doubt', teamName: 'Miami Heat', opponentName: 'Boston Celtics', scheduledAt: '2026-12-22T03:00:00.000Z', injuryStatus: 'questionable', expectedMinutes: 20, adjustedRatePerMinute: 0.4, expectedValue: 8, probabilities: {p10Plus: 0.3, p20Plus: 0.01}, last5: {values: []}, reasonCodes: ['INJURY_QUESTIONABLE']},
+    {gameId: 'g1', playerId: 'c', playerName: 'Hurt', teamName: 'Miami Heat', opponentName: 'Boston Celtics', scheduledAt: '2026-12-22T01:00:00.000Z', injuryStatus: 'out', expectedMinutes: 0, adjustedRatePerMinute: 0.5, expectedValue: 0, probabilities: {p10Plus: 0, p20Plus: 0}, last5: {values: [10]}, reasonCodes: ['INJURY_OUT']},
+  ],
+});
+
+test('the page and the server agree on the six: names, thresholds and the shortlist threshold', () => {
+  assert.deepEqual(Object.keys(Model.AGENTS), ['three-pm', ...STATS, 'pf']);
+  for (const stat of STATS) {
+    const spec = BASKETBALL_STAT_SPECS[stat];
+    assert.equal(Model.AGENTS[stat].label, spec.label);
+    assert.deepEqual(Model.thresholdsFor(stat), [...spec.milestones], stat);
+    assert.ok(spec.milestones.every(threshold => spec.thresholds.includes(threshold)), `${stat} shows only thresholds the model computes`);
+    assert.equal(Model.normalizePrefs(stat, null).threshold, spec.shortlistThreshold, `${stat} opens on the shortlist threshold`);
+    assert.ok(spec.milestones.length <= 6, `${stat} threshold buttons fit a phone`);
+  }
+});
+
+test('stat rows use the stat fields, the shortlist and the last five games', () => {
+  const {result} = Model.normalizeReport('points', pointsReport());
+  const rows = Model.normalizeRows('points', result, new Set(['b']));
+  const byId = id => rows.find(row => row.playerId === id);
+  assert.deepEqual([byId('a').expected, byId('a').volume, byId('a').minutes, byId('a').probs[20], byId('a').probs[35]], [27, 27, 36, 0.85, 0.14]);
+  assert.equal(byId('a').rate, null, 'a shooting rate belongs to 3PM only');
+  assert.deepEqual(byId('a').last5, [31, 25, 28, 22, 34]);
+  assert.equal(byId('b').probs[25], null, 'a threshold the run did not store stays missing');
+  assert.deepEqual(rows.map(row => [row.playerId, row.flags.top, row.flags.concern, row.flags.excluded, row.flags.watch]), [['a', true, false, false, false], ['b', false, true, false, true], ['c', false, false, true, false]]);
+  assert.deepEqual(Model.filtersFor('points').map(filter => filter.id), ['all', 'top', 'concern', 'excluded', 'watch']);
+  assert.deepEqual(Model.columnsFor('points', Model.normalizePrefs('points', null)).map(column => column.label), ['Player', 'Opponent', 'Min', 'PTS per 36', 'Exp PTS', '20+']);
+  assert.ok(!Model.optionalColumns('points').some(column => /3P/.test(column.label)));
+});
+
+test('two digit thresholds sort and survive a link', () => {
+  const rows = Model.normalizeRows('points', Model.normalizeReport('points', pointsReport()).result);
+  assert.deepEqual(Model.applyView(rows, {sort: 'p20', dir: 'desc'}).map(row => row.playerId), ['a', 'b', 'c']);
+  assert.deepEqual(Model.applyView(rows, {sort: 'p20', dir: 'asc'}).map(row => row.playerId), ['c', 'b', 'a']);
+  assert.equal(Model.normalizeView('points', {sort: 'p20'}).sort, 'p20');
+  assert.equal(Model.normalizeView('points', {sort: 'p2'}).sort, 'expected', 'a threshold from another specialist falls back');
+  assert.equal(Model.normalizeView('steals', {sort: 'p20'}).sort, 'expected');
+});
+
+test('a stat report takes the shape the other two specialists already have', () => {
+  const report = Model.normalizeReport('points', pointsReport());
+  assert.deepEqual([report.hasRun, report.runId, report.status, report.agentVersion, report.completedAt], [true, 'run-1', 'completed', '1', '2026-12-21T22:05:48.156Z']);
+  assert.equal(report.result.analyzed, 3);
+  const none = Model.normalizeReport('points', {status: 'none', stat: 'points', projections: [], shortlist: [], excluded: []});
+  assert.deepEqual([none.hasRun, none.status, none.runId, none.completedAt], [false, 'never-run', null, null]);
+  const pf = {hasRun: true, result: {}};
+  assert.equal(Model.normalizeReport('pf', pf), pf, 'the other two pass through untouched');
+});
+
+test('every reason the stat model gives has a plain sentence', () => {
+  const source = require('node:fs').readFileSync('server/agents/basketball-stat-model.js', 'utf8');
+  const codes = [...source.matchAll(/codes\.push\('([A-Z_]+)'\)/g)].map(match => match[1]);
+  assert.ok(codes.length >= 10);
+  for (const code of codes) {
+    assert.ok(Model.REASON_TEXT[code], `${code} has its own text`);
+    assert.doesNotMatch(Model.REASON_TEXT[code], /[·–—_]/, code);
+  }
+});
+
+test('each specialist lists only the sections its report supports', () => {
+  const ids = agent => Model.sectionsFor(agent).map(section => section.id);
+  assert.deepEqual(ids('three-pm'), ['overview', 'projections', 'changes', 'market', 'performance', 'model']);
+  assert.deepEqual(ids('pf'), ['overview', 'projections', 'changes', 'performance', 'model']);
+  for (const stat of STATS) assert.deepEqual(ids(stat), ['overview', 'projections', 'changes', 'model'], stat);
+  assert.deepEqual(Object.values(Model.AGENTS).filter(agent => !agent.scored).map(agent => agent.key), STATS, 'only the six have no accuracy record');
+});
+
+test('a run is out of date once every game in it has started', () => {
+  const report = Model.normalizeReport('points', pointsReport());
+  const rows = Model.normalizeRows('points', report.result);
+  const at = iso => Model.runFreshness(report, rows, Date.parse(iso));
+  assert.deepEqual(at('2026-12-21T23:05:48.156Z'), {age: '1h ago', games: 2, started: 0, past: false});
+  assert.deepEqual(at('2026-12-22T01:00:00.000Z'), {age: '2h ago', games: 2, started: 1, past: false}, 'tip-off itself counts as started');
+  assert.deepEqual(at('2026-12-25T06:00:00.000Z'), {age: '3d ago', games: 2, started: 2, past: true});
+  assert.deepEqual(Model.runFreshness({completedAt: '2026-12-24T07:00:00.000Z'}, [], Date.parse('2026-12-25T07:00:00.000Z')), {age: '1d ago', games: 0, started: 0, past: false}, 'a run that found no games has nothing to expire');
+  assert.equal(Model.runFreshness({hasRun: false, completedAt: null}, [], Date.now()), null);
+});
+
+test('a status the injury feed could not state is never shown as the word unknown', () => {
+  assert.deepEqual(Model.availabilityBadge('unknown'), {label: 'Status n/a', tone: 'caution'});
+});

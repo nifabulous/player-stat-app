@@ -6,7 +6,8 @@ const PREDICTION_SORT_KEYS = new Set(['scheduledAt', 'playerName', 'matchup', 'm
   'pointsRebounds', 'pra', 'assistsRebounds', 'stealsBlocks', 'firstQuarterPoints', 'personalFouls', 'confidence']);
 // Shared classic-script scope: keep this name distinct from index.html's PREDICTION_SECTIONS.
 const PREDICTION_SECTION_IDS = new Set(['today', 'forecasts', 'accuracy', 'health', 'streaks']);
-const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst']);
+const SPECIALIST_AGENT_IDS = new Set(['three-pm', 'points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers', 'pf']);
+const INSIGHTS_SECTION_IDS = new Set(['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'analyst', ...SPECIALIST_AGENT_IDS]);
 const TODAY_WINDOW_IDS = new Set(['yesterday', 'tonight', 'tomorrow', 'custom']);
 const SPECIALIST_SECTION_IDS = new Set(['overview', 'projections', 'changes', 'market', 'performance', 'model']);
 const PREDICTION_RANGE_IDS = new Set(['band50', 'middle', 'band80']);
@@ -303,10 +304,10 @@ function serializeViewState(state = {}, search = '') {
     if (state.todayWindow === 'custom' && validCalendarDate(state.todayDate)) setIfPresent(params, 'tdate', state.todayDate);
   }
   // The workspace section is written only for the specialists. Projections is the default and stays out of the URL.
-  if (state.view === 'insights' && (state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && SPECIALIST_SECTION_IDS.has(state.specialistSection) && state.specialistSection !== 'projections') {
+  if (state.view === 'insights' && SPECIALIST_AGENT_IDS.has(state.insightsSection) && SPECIALIST_SECTION_IDS.has(state.specialistSection) && state.specialistSection !== 'projections') {
     setIfPresent(params, 'ssec', state.specialistSection);
   }
-  if (state.view === 'insights' && (state.insightsSection === 'three-pm' || state.insightsSection === 'pf') && (state.specialistSection || 'projections') === 'projections') {
+  if (state.view === 'insights' && SPECIALIST_AGENT_IDS.has(state.insightsSection) && (state.specialistSection || 'projections') === 'projections') {
     for (const [name, [key, pattern]] of Object.entries(SPEC_PATTERNS)) {
       const value = String(state.specFilters?.[name] ?? '').slice(0, 200);
       if (pattern.test(value)) setIfPresent(params, key, value);

@@ -50,3 +50,25 @@ test('the first-paint sport guess follows the same view rules as the app', () =>
 test('opening the 3PM section by link loads its data without needing a click', () => {
   assert.match(runtime, /state\.insightsSection === 'three-pm'[\s\S]{0,260}void loadAiThreePm\(\)/);
 });
+
+test('opening a stat specialist by link loads its data without needing a click', () => {
+  assert.match(runtime, /isStatSpecialist\(state\.insightsSection\)[\s\S]{0,200}ensureStatSpecialist\(state\.insightsSection\)/);
+});
+
+test('a redraw while the insights modules are still loading does not throw, and the stat report loads once they are in', () => {
+  const vm = require('node:vm');
+  const start = runtime.indexOf("if (state.view === 'insights' && state.sport === 'basketball' && typeof loadAiInsights");
+  const block = runtime.slice(start, runtime.indexOf('if (basketballPredictionView && !state.predictions.loading', start));
+  const calls = [];
+  const context = {
+    state: {view: 'insights', sport: 'basketball', insightsSection: 'points', specialistSection: 'changes', aiInsights: {season: '2026/27', data: {}}},
+    seasonFor: () => '2026/27', loadAiInsights() {}, // ai-insights.js is the first of the insights files to arrive.
+  };
+  vm.runInNewContext(block, context);
+  Object.assign(context, {PSLSpecialistModel: require('../public/app/specialist-model'), isStatSpecialist: id => id === 'points', ensureStatSpecialist: id => calls.push(`report ${id}`)});
+  vm.runInNewContext(block, context);
+  assert.deepEqual(calls, [], 'the workspace itself is not in yet');
+  context.loadSpecialistChanges = id => calls.push(`changes ${id}`);
+  vm.runInNewContext(block, context);
+  assert.deepEqual(calls, ['report points', 'changes points']);
+});

@@ -108,7 +108,7 @@
     const caps = currentCaps();
     let active = Nav.resolve(locationOf(), caps);
     if (!active.available) {
-      if (active.destination === 'specialists') showNotice('The 3PM and Personal Fouls specialists are available for NBA competitions only.');
+      if (active.destination === 'specialists') showNotice('The specialists are available for NBA competitions only.');
       state.view = 'players';
       active = Nav.resolve(locationOf(), caps);
     } else if (state.view !== 'players') showNotice('');

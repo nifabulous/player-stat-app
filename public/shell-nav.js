@@ -46,6 +46,12 @@
     ]),
     destination('specialists', 'intelligence', 'Specialists', 'Market specialists and their projections.', [
       section('three-pm', '3PM', {view: 'insights', insightsSection: 'three-pm'}, ['nba']),
+      section('points', 'Points', {view: 'insights', insightsSection: 'points'}, ['nba']),
+      section('rebounds', 'Rebounds', {view: 'insights', insightsSection: 'rebounds'}, ['nba']),
+      section('assists', 'Assists', {view: 'insights', insightsSection: 'assists'}, ['nba']),
+      section('steals', 'Steals', {view: 'insights', insightsSection: 'steals'}, ['nba']),
+      section('blocks', 'Blocks', {view: 'insights', insightsSection: 'blocks'}, ['nba']),
+      section('turnovers', 'Turnovers', {view: 'insights', insightsSection: 'turnovers'}, ['nba']),
       section('pf', 'Personal Fouls', {view: 'insights', insightsSection: 'pf'}, ['nba', 'pfRegistered']),
     ]),
     destination('performance', 'intelligence', 'Performance', 'How forecasts and agents have performed.', [
@@ -73,7 +79,7 @@
 
   function capabilities({sport, competition = null, matchAvailable = false, pfRegistered = false} = {}) {
     const basketball = sport === 'basketball';
-    // A null competition is the live default, which is the NBA. The 3PM and PF models are NBA specific.
+    // A null competition is the live default, which is the NBA. The specialist models are NBA specific.
     const nba = basketball && (competition === null || competition === undefined || competition === '' || competition === 'basketball:nba');
     return {basketball, football: sport === 'football', nba, matchAvailable: Boolean(matchAvailable), pfRegistered: Boolean(pfRegistered)};
   }

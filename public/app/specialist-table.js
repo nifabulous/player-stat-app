@@ -6,7 +6,9 @@ function specTeamsByName(){
   return new Map((typeof TEAM_LIST === 'object' && TEAM_LIST?.basketball ? TEAM_LIST.basketball : []).map(team => [team.name, team]));
 }
 
+// A run stored before the matchup was recorded does not say who is at home, so neither word is shown.
 function specVenue(row){
+  if (!row.matchup) return '';
   const away = String(row.matchup || '').split('@')[0]?.trim();
   return away && row.teamName === away ? 'at' : 'vs';
 }
@@ -28,7 +30,7 @@ function specCell(column, row, teams){
   if (column.id === 'player') return `<td class="spec-pin">${specPlayerCell(row)}</td>`;
   if (column.id === 'opponent') {
     const logo = typeof teamLogo === 'function' ? teamLogo(teams.get(row.opponentName) || {name: row.opponentName}, 'xs') : '';
-    return `<td class="l"><span class="spec-opp">${logo}<span>${specVenue(row)} ${esc(M.nickname(row.opponentName))}</span></span></td>`;
+    return `<td class="l"><span class="spec-opp">${logo}<span>${esc([specVenue(row), M.nickname(row.opponentName)].filter(Boolean).join(' '))}</span></span></td>`;
   }
   if (column.id === 'time') return `<td class="num">${esc(M.timeWat(row.scheduledAt))}</td>`;
   if (column.id === 'minutes') return `<td class="num">${M.num(row.minutes, 1)}</td>`;
@@ -53,7 +55,7 @@ function specDetail(agentKey, row, span){
   const minutes = [d.conditionalMinutes !== null && `Minutes if playing ${M.num(d.conditionalMinutes, 1)}`, d.recentAppearanceRate !== null && `Played in ${M.pct(d.recentAppearanceRate)} of recent games`, d.participationProb !== null && `Chance of playing ${M.pct(d.participationProb)}`, d.rotationRole && `Role ${esc(d.rotationRole)}`].filter(Boolean);
   const ladder = Object.entries(row.probs).map(([threshold, value]) => `<li><span>${threshold}+</span><b>${M.pct(value)}</b></li>`).join('');
   const l5 = row.l5.made !== null && row.l5.attempts !== null ? `<p>${M.num(row.l5.made, 0)} of ${M.num(row.l5.attempts, 0)} three-pointers made, ${M.pct(row.l5.attempts ? row.l5.made / row.l5.attempts : row.l5.rate)}</p>` : '';
-  const form = (row.last5.length || l5) ? `<section><h4>${agentKey === 'pf' ? 'Fouls in the last 5 games' : 'Last 5 games'}</h4>${row.last5.length ? `<p>${row.last5.map(value => `<span class="spec-chip">${esc(value)}</span>`).join('')}</p>` : ''}${l5}</section>` : '';
+  const form = (row.last5.length || l5) ? `<section><h4>${esc(M.AGENTS[agentKey].formLabel)}</h4>${row.last5.length ? `<p>${row.last5.map(value => `<span class="spec-chip">${esc(value)}</span>`).join('')}</p>` : ''}${l5}</section>` : '';
   const teammates = row.beneficiaryOf.length ? `<section><h4>Teammate absences</h4><p>Projection lifted by ${row.beneficiaryOf.map(esc).join(', ')} being out.</p></section>` : '';
   return `<tr class="spec-detail"><td colspan="${span}"><div class="spec-detail-grid">`
     + `<section><h4>Why this projection</h4>${reasons}<details class="spec-diag"><summary>Diagnostics</summary><p>${row.reasonCodes.length ? row.reasonCodes.map(code => `<code>${esc(code)}</code>`).join(' ') : 'No codes'}</p></details></section>`

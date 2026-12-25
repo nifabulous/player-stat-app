@@ -1,14 +1,9 @@
-/* Shared specialist workspace for the 3PM and Personal Fouls specialists. Renders the section strip
-   (Overview, Projections, Changes, Market comparison, Performance, Model information) and each section.
-   The two specialists keep their own loaders and run buttons; renderThreePmSection() and renderPfSection()
-   delegate here. Plan: docs/superpowers/plans/2026-12-20-ui-04-specialists.md */
+/* Shared workspace for all eight specialists. Renders the section strip (Overview, Projections, Changes, Market
+   comparison, Performance, Model information), the age of the latest run, and each section. What differs between
+   specialists is in specialist-model.js, and each loader has its own file. Plan: docs/superpowers/plans/2026-12-20-ui-04-specialists.md */
 
 const SPEC = {ui: {}, changes: {}, base: {}, picked: {}, shown: {}, adopted: null, bound: false};
-const SPEC_SECTIONS = {
-  'three-pm': [['overview', 'Overview'], ['projections', 'Projections'], ['changes', 'Changes'], ['market', 'Market comparison'], ['performance', 'Performance'], ['model', 'Model information']],
-  pf: [['overview', 'Overview'], ['projections', 'Projections'], ['changes', 'Changes'], ['performance', 'Performance'], ['model', 'Model information']],
-};
-const SPEC_NAMES = {'three-pm': '3PM Specialist', pf: 'Personal Fouls Specialist'};
+const specName = agentKey => PSLSpecialistModel.AGENTS[agentKey].name;
 
 function specStore(){ try { return window.localStorage; } catch (error) { return null; } }
 
@@ -29,7 +24,7 @@ function specAdoptUrl(agentKey){
   if (state.specFilters && state.specFilters !== SPEC.adopted) {
     Object.assign(ui, M.normalizeView(agentKey, state.specFilters));
     // Sorting by a threshold only makes sense beside that threshold's column.
-    if (/^p\d$/.test(ui.sort)) ui.prefs.threshold = Number(ui.sort.slice(1));
+    if (M.THRESHOLD_SORT.test(ui.sort)) ui.prefs.threshold = Number(ui.sort.slice(1));
   }
   state.specFilters = SPEC.adopted = M.viewDifferences(ui);
 }
@@ -43,14 +38,14 @@ function specSavePrefs(agentKey){
   try { specStore()?.setItem(`psl-specialist-prefs:${agentKey}`, JSON.stringify(specUi(agentKey).prefs)); } catch (error) { /* storage is optional */ }
 }
 
-const specRequest = agentKey => (agentKey === 'pf' ? state.aiPf : state.aiThreePm) || {};
+const specRequest = agentKey => (isStatSpecialist(agentKey) ? statRequest(agentKey) : agentKey === 'pf' ? state.aiPf : state.aiThreePm) || {};
 const specRows = (agentKey, result) => PSLSpecialistModel.normalizeRows(agentKey, result, new Set((typeof PSLWatchlist === 'object' ? PSLWatchlist.list() : []).map(entry => entry.id)));
 const specSeason = () => (typeof seasonFor === 'function' ? seasonFor('basketball') : '2026/27');
 
 function specActiveSection(agentKey){
   const wanted = state.specialistSection || 'projections';
-  if (SPEC_SECTIONS[agentKey].some(([id]) => id === wanted)) return wanted;
-  // A section this specialist does not have (Market comparison for Personal Fouls) falls back to Projections, and the URL follows.
+  if (PSLSpecialistModel.AGENTS[agentKey].sections.includes(wanted)) return wanted;
+  // A section this specialist does not have (Market comparison for Personal Fouls, Performance for Points) falls back to Projections, and the URL follows.
   state.specialistSection = 'projections';
   setTimeout(() => syncViewUrl(), 0);
   return 'projections';
@@ -59,12 +54,7 @@ function specActiveSection(agentKey){
 /* ---- Sections ---- */
 
 function specTabs(agentKey, active){
-  return `<nav class="spec-tabs" aria-label="${esc(SPEC_NAMES[agentKey])} sections">${SPEC_SECTIONS[agentKey].map(([id, label]) => `<button type="button" data-spec-section="${id}"${id === active ? ' aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>`;
-}
-
-function specCoverageNote(result){
-  const cov = result.coverage || {};
-  return cov.historyRows ? ` PF history coverage: ${cov.foulRows || 0} of ${cov.historyRows} played rows.` : '';
+  return `<nav class="spec-tabs" aria-label="${esc(specName(agentKey))} sections">${PSLSpecialistModel.sectionsFor(agentKey).map(({id, label}) => `<button type="button" data-spec-section="${id}"${id === active ? ' aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>`;
 }
 
 function specPfPerformance(){
@@ -80,24 +70,26 @@ function specPfPerformance(){
     + `<p class="note">Immutable forecast ledger settled against personal foul observations first, then box-score counts${esc(truncated)}.</p></section>`;
 }
 
+// The first line of every section: how old the latest run is, whether its games are over, and whether anyone has checked it.
+function specRunStatus(agentKey, report, result){
+  const M = PSLSpecialistModel;
+  const fresh = M.runFreshness(report, specRows(agentKey, result), Date.now());
+  const games = !fresh?.started ? '' : fresh.past ? ' Every game in it has started, so these are not current projections.' : ` ${fresh.started} of ${fresh.games} games have started.`;
+  const age = fresh ? `${fresh.past ? '<span class="badge badge--caution">Out of date</span> ' : ''}Last run ${esc(fresh.age)}, ${esc(insightTime(report.completedAt))}.${games}` : '';
+  const record = M.AGENTS[agentKey].scored ? '' : ' No accuracy record yet. These forecasts have not been checked against results.';
+  return age || record ? `<p class="spec-run-status" data-spec-run-status>${age}${record}</p>` : '';
+}
+
 function specOverview(agentKey, report, result, req){
   const M = PSLSpecialistModel;
   const int = value => (typeof insightInt === 'function' ? insightInt(value ?? 0) : String(value ?? 0));
-  // The run's own counts win; the candidate lists stand in when a count is missing.
-  const count = (value, list) => value ?? (Array.isArray(list) ? list.length : 0);
-  const tiles = agentKey === 'pf'
-    ? [['Status', report?.status || 'never-run'], ['Games covered', int(result.gamesCount)], ['Players projected', int(count(result.analyzed, result.projections))], ['High-foul signals', int(count(result.highFoulCandidatesCount, result.highFoulCandidates))], ['Questionable', int(count(result.questionableCount, (result.projections || []).filter(item => item.injuryStatus === 'questionable')))], ['Excluded (out)', int(count(result.injuryExcludedCount, result.injuryExcluded))]]
-    : [['Status', report?.status || 'never-run'], ['Games covered', int(result.gamesCount)], ['Players projected', int(count(result.analyzed, result.projections))], ['Top shooters', int(count(result.overCandidatesCount, result.overCandidates))], ['Hot-streak warnings', int(count(result.avoidHotStreaksCount, result.avoidHotStreaks))], ['Injury excluded', int(count(result.injuryExcludedCount, result.injuryExcluded))]];
-  const ran = report?.completedAt ? `${insightTime(report.completedAt)}, ${M.ageText(report.completedAt, Date.now())}` : 'n/a';
-  tiles.push(['Last run', ran]);
-  const runAttr = agentKey === 'pf' ? 'data-insights-pf-run' : 'data-insights-three-pm-run';
+  const agent = M.AGENTS[agentKey];
+  const tiles = [['Status', report?.status || 'never-run'], ...agent.tiles(result).map(([label, value]) => [label, int(value)])];
+  const runAttr = agent.kind === 'stat' ? `data-insights-stat-run="${agentKey}"` : `data-insights-${agentKey}-run`;
   const busy = Boolean(req.running);
-  const note = agentKey === 'pf'
-    ? `Strict pre-cutoff history with minutes reconciliation, an opponent foul-drawing adjustment, a bounded six-foul distribution and descriptive signals. Minutes and fouls are conditional on playing, and questionable players are flagged.${specCoverageNote(result)} Research only, no bookmaker odds.`
-    : 'A forecast without odds, using two-stage Beta-Binomial and Negative Binomial maths. It separates three-point attempt volume from short-term shooting luck. Player teams come from each player\'s most recent finalized NBA game before the run cutoff.';
-  return `<section class="card"><div class="cardhead"><h3>${esc(SPEC_NAMES[agentKey])}, odds free and shadow only</h3><button class="btn" type="button" ${runAttr} ${busy ? 'disabled' : ''}>${busy ? 'Running…' : `Run ${esc(SPEC_NAMES[agentKey].replace(' Specialist', ''))} Specialist`}</button></div>`
+  return `<section class="card"><div class="cardhead"><h3>${esc(specName(agentKey))}, odds free and shadow only</h3><button class="btn" type="button" ${runAttr} ${busy ? 'disabled' : ''}>${busy ? 'Running…' : `Run ${esc(specName(agentKey).replace(' Specialist', ''))} Specialist`}</button></div>`
     + `<div class="tiles">${tiles.map(([label, value]) => `<div class="tile"><div class="l">${esc(label)}</div><div class="v">${esc(value)}</div></div>`).join('')}</div>`
-    + `<p class="note">${esc(note)}</p>${req.error ? `<p class="note">Could not update the specialist: ${esc(req.error)}.</p>` : ''}${result.reason === 'no-upcoming-games' ? '<p class="note">No upcoming scheduled NBA games were found in the next 24 hours.</p>' : ''}</section>`;
+    + `<p class="note">${esc(agent.about(result))}</p>${req.error ? `<p class="note">Could not update the specialist: ${esc(req.error)}.</p>` : ''}${result.reason === 'no-upcoming-games' ? '<p class="note">No upcoming scheduled NBA games were found in the next 24 hours.</p>' : ''}</section>`;
 }
 
 function specToolbar(agentKey, report, rows, ui){
@@ -109,8 +101,8 @@ function specToolbar(agentKey, report, rows, ui){
   const columns = M.optionalColumns(agentKey).map(column => `<label><input type="checkbox" data-spec-col="${column.id}"${hidden.has(column.id) ? '' : ' checked'}> ${esc(column.label)}</label>`).join('');
   const density = ['comfortable', 'compact'].map(value => `<button type="button" data-spec-density="${value}" aria-pressed="${String(ui.prefs.density === value)}">${value === 'compact' ? 'Compact' : 'Comfortable'}</button>`).join('');
   return `<div class="spec-toolbar"><div class="spec-filters" role="group" aria-label="Player filter">${filters}</div>`
-    + `<div class="spec-tools"><input class="field search" type="search" placeholder="Search players, teams, status or signals" value="${esc(ui.query)}" data-spec-search aria-label="Search ${esc(SPEC_NAMES[agentKey])} projections">`
-    + `<div class="seg" role="group" aria-label="Probability threshold shown">${thresholds}</div>`
+    + `<div class="spec-tools"><input class="field search" type="search" placeholder="Search players, teams, status or signals" value="${esc(ui.query)}" data-spec-search aria-label="Search ${esc(specName(agentKey))} projections">`
+    + `<div class="seg spec-thresholds" role="group" aria-label="Probability threshold shown">${thresholds}</div>`
     + `<div class="seg" role="group" aria-label="Row density">${density}</div>`
     + `<details class="spec-columns" data-spec-columns${ui.columnsOpen ? ' open' : ''}><summary class="btn btn-sm">Columns</summary><div class="spec-columns-panel">${columns}</div></details></div></div>`;
 }
@@ -125,7 +117,8 @@ function specProjectionsBody(agentKey, rows, ui){
 function specProjections(agentKey, report, result){
   const ui = specUi(agentKey);
   const rows = specRows(agentKey, result);
-  if (!rows.length) return `<section class="card"><div class="empty-state"><strong>${report?.hasRun ? 'No players in the latest run' : 'No run yet'}</strong>${report?.hasRun ? 'The latest run found no upcoming players.' : `Run the ${esc(SPEC_NAMES[agentKey])} from Overview to project every upcoming NBA player.`}</div></section>`;
+  if (!rows.length && report?.hasRun && !['completed', 'skipped'].includes(report.status)) return '<section class="card"><div class="empty-state"><strong>The latest run did not finish</strong>It stored no projections. Run it again from Overview.</div></section>';
+  if (!rows.length) return `<section class="card"><div class="empty-state"><strong>${report?.hasRun ? 'No players in the latest run' : 'No run yet'}</strong>${report?.hasRun ? 'The latest run found no upcoming players.' : `Run the ${esc(specName(agentKey))} from Overview to project every upcoming NBA player.`}</div></section>`;
   const {view, html} = specProjectionsBody(agentKey, rows, ui);
   return `<section class="spec-projections">${specToolbar(agentKey, report, rows, ui)}<p class="count" data-spec-count>${view.length === rows.length ? `${rows.length} players` : `${view.length} of ${rows.length} players`}</p><div data-spec-table>${html}</div></section>`;
 }
@@ -280,19 +273,16 @@ function specModel(agentKey, report, result){
   ];
   if (version) facts.push(['Model version', String(version)]);
   if (agentKey === 'pf' && result.coverage?.historyRows) facts.push(['Foul history coverage', `${result.coverage.foulRows || 0} of ${result.coverage.historyRows} played rows`]);
-  const reading = agentKey === 'pf'
-    ? 'A threshold such as 4+ means at least four personal fouls. Minutes and fouls are conditional on playing, so check the availability next to each name.'
-    : 'A threshold such as 3+ means at least three made threes. Each probability is the model\'s own estimate, so read it beside the Performance section before relying on it.';
-  return `<section class="card"><div class="cardhead"><h3>Model information</h3></div><dl class="spec-facts">${facts.map(([label, value]) => fact(label, value)).join('')}</dl><p class="note">${esc(reading)}</p></section>`;
+  return `<section class="card"><div class="cardhead"><h3>Model information</h3></div><dl class="spec-facts">${facts.map(([label, value]) => fact(label, value)).join('')}</dl><p class="note">${esc(M.AGENTS[agentKey].reading)}</p></section>`;
 }
 
-/* ---- Entry point used by renderThreePmSection() and renderPfSection() ---- */
+/* ---- Entry point for every specialist ---- */
 
 function renderSpecialistWorkspace(agentKey){
-  if (state.sport !== 'basketball') return `<div class="empty">The ${esc(SPEC_NAMES[agentKey])} currently supports basketball only. Switch to Basketball to view projections.</div>`;
+  if (state.sport !== 'basketball') return `<div class="empty">The ${esc(specName(agentKey))} currently supports basketball only. Switch to Basketball to view projections.</div>`;
   const req = specRequest(agentKey);
-  if (req.loading && !req.data) return `<div class="empty">Loading ${esc(SPEC_NAMES[agentKey])} report…</div>`;
-  if (req.error && !req.data) return `<div class="empty">Could not load ${esc(SPEC_NAMES[agentKey])}: ${esc(req.error)} <button class="btn" type="button" data-insights-retry>Retry</button></div>`;
+  if (req.loading && !req.data) return `<div class="empty">Loading ${esc(specName(agentKey))} report…</div>`;
+  if (req.error && !req.data) return `<div class="empty">Could not load ${esc(specName(agentKey))}: ${esc(req.error)} <button class="btn" type="button" data-insights-retry>Retry</button></div>`;
   const report = req.data;
   const result = report?.result || {};
   const section = specActiveSection(agentKey);
@@ -304,7 +294,7 @@ function renderSpecialistWorkspace(agentKey){
     : section === 'performance' ? specPerformance(agentKey)
     : section === 'model' ? specModel(agentKey, report, result)
     : specProjections(agentKey, report, result);
-  return `<div class="spec-workspace" data-spec-agent="${agentKey}">${specTabs(agentKey, section)}${body}</div>`;
+  return `<div class="spec-workspace" data-spec-agent="${agentKey}">${specTabs(agentKey, section)}${specRunStatus(agentKey, report, result)}${body}</div>`;
 }
 
 /* ---- Events ---- */
@@ -338,7 +328,7 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
     } else if ((node = hit('[data-spec-density]'))) { ui.prefs.density = node.dataset.specDensity; specSavePrefs(agentKey); renderAiInsights(); }
     else if ((node = hit('[data-spec-threshold]'))) {
       ui.prefs.threshold = Number(node.dataset.specThreshold);
-      if (/^p\d$/.test(ui.sort)) { ui.sort = `p${ui.prefs.threshold}`; specViewChanged(agentKey); }
+      if (PSLSpecialistModel.THRESHOLD_SORT.test(ui.sort)) { ui.sort = `p${ui.prefs.threshold}`; specViewChanged(agentKey); }
       specSavePrefs(agentKey);
       renderAiInsights();
     } else if (hit('[data-spec-changes-retry]')) void loadSpecialistChanges(agentKey, {force: true});
@@ -382,6 +372,12 @@ if (typeof document !== 'undefined' && !SPEC.bound) {
     specRefreshTable(agentKey);
     if (document.activeElement === document.body) chip.focus({preventScroll: true});
   });
+  // The age is read from the clock, so a page left open must not keep calling an old run recent.
+  setInterval(() => {
+    const line = document.querySelector('.spec-workspace [data-spec-run-status]');
+    const report = line && specRequest(specAgentOf(line)).data;
+    if (report) line.outerHTML = specRunStatus(specAgentOf(line), report, report.result || {});
+  }, 60000);
   document.addEventListener('toggle', event => {
     const details = event.target;
     const agentKey = details?.matches?.('[data-spec-columns]') && specAgentOf(details);

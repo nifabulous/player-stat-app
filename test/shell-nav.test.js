@@ -10,7 +10,8 @@ const FOOTBALL = Nav.capabilities({sport: 'football', matchAvailable: true});
 
 const VIEWS = ['players', 'player', 'teams', 'leaders', 'compare', 'history', 'match', 'health', 'today', 'watchlist'];
 const PREDICTION_SECTIONS = ['today', 'forecasts', 'accuracy', 'health', 'streaks'];
-const INSIGHTS_SECTIONS = ['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst'];
+const STAT_SPECIALISTS = ['points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers'];
+const INSIGHTS_SECTIONS = ['overview', 'activity', 'research', 'predictions', 'performance', 'postgame', 'strategy', 'three-pm', 'pf', 'analyst', ...STAT_SPECIALISTS];
 
 const ids = model => model.flatMap(group => group.destinations.map(destination => destination.id));
 const sectionIds = (model, id) => model.flatMap(group => group.destinations).find(destination => destination.id === id)?.sections.map(section => section.id) || [];
@@ -76,8 +77,21 @@ test('specialists are NBA only: EuroLeague and WNBA hide them, the live default 
 
 test('Personal Fouls appears only once the PF control is on the page', () => {
   const without = Nav.capabilities({sport: 'basketball', competition: null, matchAvailable: true, pfRegistered: false});
-  assert.deepEqual(sectionIds(Nav.navModel(without), 'specialists'), ['three-pm']);
-  assert.deepEqual(sectionIds(Nav.navModel(NBA), 'specialists'), ['three-pm', 'pf']);
+  assert.deepEqual(sectionIds(Nav.navModel(without), 'specialists'), ['three-pm', ...STAT_SPECIALISTS]);
+  assert.deepEqual(sectionIds(Nav.navModel(NBA), 'specialists'), ['three-pm', ...STAT_SPECIALISTS, 'pf']);
+});
+
+test('all eight specialists have a named section, and the server knows each of the six stat sections', () => {
+  const {listSupportedStats, BASKETBALL_STAT_SPECS} = require('../server/agents/basketball-stat-specs');
+  assert.deepEqual(STAT_SPECIALISTS, listSupportedStats(), 'the section id is the stat the API takes');
+  const sections = Nav.navModel(NBA).flatMap(group => group.destinations).find(item => item.id === 'specialists').sections;
+  assert.deepEqual(sections.map(section => section.label), ['3PM', 'Points', 'Rebounds', 'Assists', 'Steals', 'Blocks', 'Turnovers', 'Personal Fouls']);
+  for (const stat of STAT_SPECIALISTS) {
+    assert.equal(sections.find(section => section.id === stat).label, BASKETBALL_STAT_SPECS[stat].label);
+    assert.deepEqual(Nav.targetFor('specialists', stat, NBA), {destination: 'specialists', section: stat, view: 'insights', insightsSection: stat});
+    const euroleague = Nav.capabilities({sport: 'basketball', competition: 'basketball:euroleague', matchAvailable: true, pfRegistered: true});
+    assert.equal(Nav.resolve({view: 'insights', insightsSection: stat, sport: 'basketball'}, euroleague).available, false, 'the models are NBA only');
+  }
 });
 
 test('Matches follows the existing availability rule', () => {
