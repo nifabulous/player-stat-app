@@ -34,6 +34,7 @@ function credentialsConfigured(env = process.env) {
 }
 
 // Log lines for the SportyBet games and windows that got no prices, capped because a bad spell can refuse every game.
+// Log them with `warnLine`, which replaces the line breaks that SportyBet text can contain and limits the length.
 function sportyBetFailureLines({failures = [], notTried = 0, skippedWindows = []} = {}) {
   const lines = failures.slice(0, MAX_LOGGED_SPORTYBET_FAILURES).map(item => {
     const window = item.captureWindow ? ` (${item.captureWindow})` : '';
