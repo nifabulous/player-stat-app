@@ -4,7 +4,7 @@ const {resolveBasketballCompetition} = require('./competitions');
 const {resolveBasketballClubAndTeam} = require('./identity');
 const {resolveGame} = require('../identity');
 const {getTeamAlias, putTeamAlias, putGameSource, startImportRun, finishImportRun} = require('../canonical-store');
-const {teamNamesMatch} = require('./team-matching');
+const {schoolMatchOptions, teamNamesMatch} = require('./team-matching');
 
 const HINTS = Object.freeze([
   ['EuroLeague', /\beuroleague\b/],
@@ -77,7 +77,9 @@ function findExistingScheduledGame(db, {league, season, scheduledAt, homeName, a
     FROM games g JOIN canonical_teams home ON home.id = g.home_team_id JOIN canonical_teams away ON away.id = g.away_team_id
     WHERE g.sport = 'basketball' AND g.league = ? AND g.season = ? AND g.status = 'scheduled'
       AND ABS(julianday(g.scheduled_at) - julianday(?)) <= 0.25`).all(league, season, scheduledAt);
-  const matching = candidates.filter(candidate => teamNamesMatch(candidate.homeName, homeName) && teamNamesMatch(candidate.awayName, awayName));
+  const options = schoolMatchOptions(league);
+  const matching = candidates.filter(candidate => teamNamesMatch(candidate.homeName, homeName, options)
+    && teamNamesMatch(candidate.awayName, awayName, options));
   return matching.length === 1 ? matching[0] : null;
 }
 
