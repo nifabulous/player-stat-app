@@ -19,7 +19,7 @@ const {handleMonitoringRequest} = require('./monitoring-route');
 const {listUnresolvedPlayerIdentities} = require('./identity-review');
 const {listInjuryReports} = require('./injury-reports');
 const {writeResponse} = require('./http-response');
-const {readJsonBody} = require('./request-body');
+const {readJsonBody} = require('./request-body'); const {recordUsage} = require('./usage-log');
 const {memoByDbVersion} = require('./read-cache');
 const {createBackgroundReports, defaultReportUrls} = require('./background-reports');
 const {identityKeyResolver} = require('./player-names');
@@ -89,7 +89,7 @@ function contentSecurityPolicy(html) {
 }
 
 const PAGE_HTML = renderPage();
-const PAGE_HEADERS = {'content-security-policy': contentSecurityPolicy(PAGE_HTML), 'referrer-policy': 'no-referrer'};
+const PAGE_HEADERS = {'content-security-policy': contentSecurityPolicy(PAGE_HTML), 'referrer-policy': 'same-origin'};
 
 const JS = 'application/javascript; charset=utf-8';
 const STATIC_ASSETS = new Map([
@@ -189,6 +189,7 @@ function createHandler({db, env = process.env, reports = null}) {
     try {
       const allowedPost = req.method === 'POST' && ['/api/ticket-plan', '/api/ticket-export', '/api/slip-xray', '/api/agents/chat', '/api/agents/three-pm', '/api/agents/pf', '/api/agents/basketball-specialists', '/api/agents/basketball-games', '/api/agents/alternate-lines'].includes(url.pathname);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedPost) return send(res, 405, {error: 'method not allowed'});
+      recordUsage(req, url, {env});
 
     if (reports?.handles(url) && await reports.respond(url, (...reply) => send(res, ...reply))) return;
 
