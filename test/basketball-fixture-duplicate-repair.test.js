@@ -113,3 +113,13 @@ test('reports a scheduled SportyBet game with no results game and leaves it', ()
   assert.equal(row(db, 'alone').status, 'scheduled');
   db.close();
 });
+
+test('leaves a game alone when its tournament label is not recognized', () => {
+  const db = openDb(':memory:');
+  game(db, {id: 'alone', home: 'Unicaja', away: 'Juventus', source: 'sportybet'});
+  source(db, {gameId: 'alone', provider: 'sportybet', tournamentName: 'Basketball CL Play-Ins'});
+  const plan = applyFixtureDuplicateRepair(db, {now: NOW});
+  assert.equal(plan.summary.cancelledMisfiled, 0);
+  assert.equal(row(db, 'alone').status, 'scheduled');
+  db.close();
+});

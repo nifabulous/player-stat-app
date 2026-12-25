@@ -39,11 +39,18 @@ function sameClubs(left, right) {
     reviewedTeamName(left.league, left[side]), reviewedTeamName(right.league, right[side]), options));
 }
 
-// SportyBet's own tournament label shows a fixture that belongs to no configured competition.
+// Labels that the old league hints filed under a top division.
+const SECOND_DIVISION_LABELS = /\blnb\s*elite\s*2\b/i;
+
+// SportyBet's own tournament label names a second division or another configured competition.
+// A label nobody recognizes proves nothing, so those games stay.
 function isMisfiled(game, sources) {
   if (!sources.length || sources.some(source => source.provider !== 'sportybet')) return false;
   const labels = sources.map(source => JSON.parse(source.payload)?.tournamentName).filter(Boolean);
-  return labels.length > 0 && labels.every(label => resolveSportyBetCompetition(label)?.league !== game.league);
+  return labels.length > 0 && labels.every(label => {
+    const league = resolveSportyBetCompetition(label)?.league;
+    return SECOND_DIVISION_LABELS.test(label) || Boolean(league && league !== game.league);
+  });
 }
 
 const label = game => `${game.homeName} v ${game.awayName}`;
