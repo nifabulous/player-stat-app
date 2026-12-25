@@ -30,26 +30,33 @@ function scoreSide({side, line, marketProbability, estimate, deviation, hits, mi
   return {modelProbability, historyProbability, probability, pushProbability, tier: strict ? 'A' : loose ? 'B' : 'C'};
 }
 
+const PRODUCT = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.product') END";
+
 // The newest price per player and market at the decision time. Equal capture times mean alternative lines, where the
-// most balanced one is the main line.
-function linesAt(db, {gameId, provider, decision, oldest}) {
+// most balanced one is the main line. A price also has to be stored by the decision time, unless late imports are
+// allowed, and `standalone` keeps verified standalone prices apart from SGM and unspecified ones.
+function linesAt(db, {gameId, provider, capturedBy, oldest, storedBy, standalone}) {
   const rows = db.prepare(`SELECT m.player_id AS playerId, c.display_name AS name, m.market, m.line,
-      m.over_odds AS overOdds, m.under_odds AS underOdds, m.captured_at AS capturedAt
+      m.over_odds AS overOdds, m.under_odds AS underOdds, m.captured_at AS capturedAt, m.imported_at AS importedAt,
+      ${PRODUCT} AS product
     FROM market_lines m JOIN canonical_players c ON c.id = m.player_id
     WHERE m.game_id = ? AND m.provider = ? AND m.over_odds IS NOT NULL AND m.under_odds IS NOT NULL
       AND m.line IS NOT NULL`).all(gameId, provider);
   const balance = row => Math.abs(1 / row.overOdds - 1 / row.underOdds);
   const latest = new Map();
+  let late = 0;
   for (const row of rows) {
     const captured = Date.parse(row.capturedAt);
-    if (!MARKETS.has(row.market) || !(captured <= decision && captured >= oldest)) continue;
+    if (!MARKETS.has(row.market) || (row.product === 'standalone') !== standalone) continue;
+    if (!(captured <= capturedBy && captured >= oldest)) continue;
+    if (storedBy !== null && !(Date.parse(row.importedAt) <= storedBy)) { late++; continue; }
     const key = `${row.playerId}|${row.market}`;
     const current = latest.get(key);
     if (!current || (captured - current.captured || balance(current) - balance(row) || current.line - row.line) > 0) {
       latest.set(key, {...row, captured});
     }
   }
-  return [...latest.values()];
+  return {lines: [...latest.values()], late};
 }
 
 function forecastsAt(db, {gameId, season, decision, runId}) {
@@ -157,7 +164,7 @@ function bands(items, value, edges) {
 }
 
 function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27', side = 'over', perGame = 2,
-  leadMinutes = 30, maxAgeHours = 36, from = null, to = null, linesAsOf = null, runId = null} = {}) {
+  leadMinutes = 30, maxAgeHours = 36, from = null, to = null, linesAsOf = null, runId = null, lateImports = false} = {}) {
   const games = db.prepare(`SELECT g.id, g.scheduled_at AS scheduledAt, h.name AS home, a.name AS away
     FROM games g JOIN canonical_teams h ON h.id = g.home_team_id JOIN canonical_teams a ON a.id = g.away_team_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
@@ -167,11 +174,16 @@ function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27',
     .filter(game => (!from || game.tip >= Date.parse(from)) && (!to || game.tip < Date.parse(to)))
     .sort((left, right) => left.tip - right.tip);
 
+  const standalone = Boolean(db.prepare(`SELECT 1 FROM market_lines WHERE provider = ? AND player_id IS NOT NULL
+    AND ${PRODUCT} = 'standalone' LIMIT 1`).get(provider));
   const candidates = [];
+  let lateRows = 0;
   for (const game of games) {
     const decision = game.tip - leadMinutes * 60_000;
     const linesBy = linesAsOf ? Math.min(decision, Date.parse(linesAsOf)) : decision;
-    const lines = linesAt(db, {gameId: game.id, provider, decision: linesBy, oldest: decision - maxAgeHours * HOUR_MS});
+    const {lines, late} = linesAt(db, {gameId: game.id, provider, capturedBy: linesBy,
+      oldest: decision - maxAgeHours * HOUR_MS, storedBy: lateImports ? null : decision, standalone});
+    lateRows += late;
     if (!lines.length) continue;
     const forecasts = forecastsAt(db, {gameId: game.id, season, decision, runId});
     for (const line of lines) {
@@ -196,7 +208,8 @@ function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27',
     bySlate: [...new Set(picks.map(slate))].sort()
       .map(date => ({slate: date, ...summarize(picks.filter(item => slate(item) === date))})),
   };
-  return {options: {provider, season, side, perGame, leadMinutes, maxAgeHours, from, to, linesAsOf, runId},
+  return {options: {provider, season, side, perGame, leadMinutes, maxAgeHours, from, to, linesAsOf, runId, lateImports},
+    quotes: standalone ? 'standalone' : 'not-standalone', lateRows,
     games: new Set(candidates.map(item => item.gameId)).size, candidates, picks, summary};
 }
 

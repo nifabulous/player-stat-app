@@ -17,6 +17,7 @@ function parseArgs(argv = []) {
     const arg = argv[index];
     if (arg === '--json') out.json = true;
     else if (arg === '--picks') out.showPicks = true;
+    else if (arg === '--include-late-imports') out.lateImports = true;
     else if (text[arg]) out[text[arg]] = argv[++index];
     else if (numbers[arg]) {
       const value = Number(argv[++index]);
@@ -43,7 +44,11 @@ function line(label, item) {
 
 function formatReport(result, {showPicks = false} = {}) {
   const {options, summary} = result;
-  const out = [`${options.provider} ${options.side}s, ${options.perGame} per game, ${options.leadMinutes} min before tip, ${result.games} games`];
+  const out = [`${options.provider} ${options.side}s, ${options.perGame} per game, ${options.leadMinutes} min before tip, ${result.games} games`,
+    result.quotes === 'standalone' ? 'quotes: verified standalone' : 'quotes: SGM or unspecified, not verified standalone'];
+  if (result.lateRows) {
+    out.push(`left out ${result.lateRows} prices stored after the decision time (--include-late-imports admits them)`);
+  }
   if (showPicks) {
     for (const pick of result.picks) {
       out.push(`${pick.scheduledAt.slice(0, 10)} ${pick.tier} ${pick.name} ${pick.market} ${pick.side} ${pick.line} @${pick.odds}`
@@ -70,7 +75,8 @@ function main() {
   const db = new DatabaseSync(args.db || process.env.PSL_DB || DEFAULT_DB, {readOnly: true});
   try {
     const result = runPropBacktest(db, args);
-    if (args.json) console.log(JSON.stringify({options: result.options, games: result.games, summary: result.summary, picks: result.picks}));
+    if (args.json) console.log(JSON.stringify({options: result.options, quotes: result.quotes, lateRows: result.lateRows, games: result.games,
+      summary: result.summary, picks: result.picks}));
     else console.log(formatReport(result, args));
   } finally {
     db.close();

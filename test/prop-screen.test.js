@@ -41,10 +41,11 @@ function addPrediction(db, {run, player, cutoff, estimate, recent, actual, usage
       JSON.stringify({points: {estimate, deviation: 5}}), JSON.stringify(actual), AFTER);
 }
 
-function addLine(db, {player, line, over, under, capturedAt, provider = 'stake-sportsbook'}) {
+function addLine(db, {player, line, over, under, capturedAt, provider = 'stake-sportsbook', importedAt = capturedAt, product}) {
   db.prepare(`INSERT INTO market_lines (id, provider, captured_at, game_id, player_id, scope, market, line, over_odds, under_odds, payload_json, imported_at)
-    VALUES (?, ?, ?, 'g1', ?, 'player', 'points', ?, ?, ?, '{}', ?)`)
-    .run(`${provider}:${player}:${capturedAt}:${line}`, provider, capturedAt, player, line, over, under, capturedAt);
+    VALUES (?, ?, ?, 'g1', ?, 'player', 'points', ?, ?, ?, ?, ?)`)
+    .run(`${provider}:${player}:${capturedAt}:${line}`, provider, capturedAt, player, line, over, under,
+      JSON.stringify({product}), importedAt);
 }
 
 // hot clears the market on model and history, warm only mildly, cold not at all, sat did not play.
@@ -105,6 +106,28 @@ test('breaks tied prices and tied picks the same way whatever order they come in
   }
   const tied = ['b', 'a'].map(playerId => ({gameId: 'g1', playerId, market: 'points', tier: 'A', expectedValue: 0.1}));
   assert.equal(pickPerGame(tied, {perGame: 1})[0].playerId, 'a');
+});
+
+test('leaves out a price stored after the decision time unless late imports are asked for', () => {
+  const db = slate();
+  addLine(db, {player: 'hot', line: 22.5, over: 1.9, under: 1.9, capturedAt: LATE, importedAt: AFTER});
+  const hot = result => result.candidates.find(item => item.playerId === 'hot').line;
+  const strict = runPropBacktest(db, {side: 'over'});
+  assert.equal(hot(strict), 20.5);
+  assert.equal(strict.lateRows, 1);
+  assert.equal(hot(runPropBacktest(db, {side: 'over', lateImports: true})), 22.5);
+  db.close();
+});
+
+test('never mixes verified standalone prices with SGM or unspecified ones', () => {
+  const db = slate();
+  assert.equal(runPropBacktest(db, {side: 'over'}).quotes, 'not-standalone');
+  addLine(db, {player: 'warm', line: 17.5, over: 1.9, under: 1.9, capturedAt: EARLY, product: 'standalone'});
+  addLine(db, {player: 'warm', line: 25.5, over: 1.9, under: 1.9, capturedAt: LATE, product: 'sgm'});
+  const result = runPropBacktest(db, {side: 'over'});
+  assert.equal(result.quotes, 'standalone');
+  assert.deepEqual(result.candidates.map(item => [item.playerId, item.line]), [['warm', 17.5]]);
+  db.close();
 });
 
 test('lines-as-of ignores later captures', () => {
@@ -215,6 +238,7 @@ test('summary excludes pushes and voids from hit rate and reports an interval', 
 
 test('command line options are validated', () => {
   assert.equal(parseArgs(['--side', 'under', '--per-game', '3', '--lead-minutes', '0']).perGame, 3);
+  assert.equal(parseArgs(['--include-late-imports']).lateImports, true);
   assert.throws(() => parseArgs(['--side', 'sideways']), /--side/);
   assert.throws(() => parseArgs(['--from', 'yesterday']), /--from/);
   assert.throws(() => parseArgs(['--per-game', '0']), /--per-game/);
