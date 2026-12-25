@@ -10,6 +10,8 @@ const {gradeSelection} = require('./prediction-backtest');
 const MARKETS = new Set(['points', 'rebounds', 'assists', 'pra', 'pointsRebounds', 'assistsRebounds']);
 const HEALTHY = new Set(['available', 'unknown', 'probable']);
 const TIER_RANK = {A: 0, B: 1, C: 2};
+// Fixed by provider, not read from stored rows: a row recorded later must not change an earlier result.
+const STANDALONE_PROVIDERS = new Set(['sportybet']);
 const HOUR_MS = 3_600_000;
 
 // Own probability = 0.4 market (no vig) + 0.3 shrunk hit rate + 0.3 model. The market gets the most weight because
@@ -164,7 +166,8 @@ function bands(items, value, edges) {
 }
 
 function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27', side = 'over', perGame = 2,
-  leadMinutes = 30, maxAgeHours = 36, from = null, to = null, linesAsOf = null, runId = null, lateImports = false} = {}) {
+  leadMinutes = 30, maxAgeHours = 36, from = null, to = null, linesAsOf = null, runId = null, lateImports = false,
+  quotes = STANDALONE_PROVIDERS.has(provider) ? 'standalone' : 'not-standalone'} = {}) {
   const games = db.prepare(`SELECT g.id, g.scheduled_at AS scheduledAt, h.name AS home, a.name AS away
     FROM games g JOIN canonical_teams h ON h.id = g.home_team_id JOIN canonical_teams a ON a.id = g.away_team_id
     WHERE g.sport = 'basketball' AND g.league = 'NBA' AND g.season = ? AND g.status = 'final'
@@ -174,15 +177,14 @@ function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27',
     .filter(game => (!from || game.tip >= Date.parse(from)) && (!to || game.tip < Date.parse(to)))
     .sort((left, right) => left.tip - right.tip);
 
-  const standalone = Boolean(db.prepare(`SELECT 1 FROM market_lines WHERE provider = ? AND player_id IS NOT NULL
-    AND ${PRODUCT} = 'standalone' LIMIT 1`).get(provider));
   const candidates = [];
   let lateRows = 0;
   for (const game of games) {
     const decision = game.tip - leadMinutes * 60_000;
     const linesBy = linesAsOf ? Math.min(decision, Date.parse(linesAsOf)) : decision;
     const {lines, late} = linesAt(db, {gameId: game.id, provider, capturedBy: linesBy,
-      oldest: decision - maxAgeHours * HOUR_MS, storedBy: lateImports ? null : decision, standalone});
+      oldest: decision - maxAgeHours * HOUR_MS, storedBy: lateImports ? null : decision,
+      standalone: quotes === 'standalone'});
     lateRows += late;
     if (!lines.length) continue;
     const forecasts = forecastsAt(db, {gameId: game.id, season, decision, runId});
@@ -208,8 +210,8 @@ function runPropBacktest(db, {provider = 'stake-sportsbook', season = '2026/27',
     bySlate: [...new Set(picks.map(slate))].sort()
       .map(date => ({slate: date, ...summarize(picks.filter(item => slate(item) === date))})),
   };
-  return {options: {provider, season, side, perGame, leadMinutes, maxAgeHours, from, to, linesAsOf, runId, lateImports},
-    quotes: standalone ? 'standalone' : 'not-standalone', lateRows,
+  return {options: {provider, season, side, perGame, leadMinutes, maxAgeHours, from, to, linesAsOf, runId, lateImports, quotes},
+    lateRows,
     games: new Set(candidates.map(item => item.gameId)).size, candidates, picks, summary};
 }
 

@@ -23,6 +23,7 @@ To read a database outside the checkout, set `PSL_DB` or pass `--db <path>`.
 | `--from`, `--to` | none | Limit games by tip-off time. |
 | `--lines-as-of` | none | Ignore prices captured after this time. |
 | `--include-late-imports` | off | Admit prices captured in time but stored after the decision time. |
+| `--quotes` | by provider | `standalone` or `not-standalone`. |
 | `--run` | none | Use one prediction run instead of the latest one at the decision time. |
 | `--season` | `2026/27` | The season to read. |
 | `--picks` | off | List each pick. |
@@ -33,9 +34,9 @@ To read a database outside the checkout, set `PSL_DB` or pass `--db <path>`.
 A price must be captured and stored by the decision time. A hand import after the game carries an earlier capture time,
 so the report leaves it out, says how many it left out, and admits it only with `--include-late-imports`.
 
-A run never mixes verified standalone prices with the others. It reads standalone prices when the provider has any,
-and SGM or unspecified prices otherwise, and the report names which. Stake prices are not verified standalone, so read
-their ROI as indicative only.
+A run never mixes verified standalone prices with the others. It reads standalone prices for `sportybet` and SGM or
+unspecified prices for every other provider, unless you pass `--quotes`, and the report names which. Stake prices are
+not verified standalone, so read their ROI as indicative only.
 
 ## How the screen scores a line
 

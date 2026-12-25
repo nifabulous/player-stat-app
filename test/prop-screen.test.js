@@ -121,12 +121,22 @@ test('leaves out a price stored after the decision time unless late imports are 
 
 test('never mixes verified standalone prices with SGM or unspecified ones', () => {
   const db = slate();
-  assert.equal(runPropBacktest(db, {side: 'over'}).quotes, 'not-standalone');
   addLine(db, {player: 'warm', line: 17.5, over: 1.9, under: 1.9, capturedAt: EARLY, product: 'standalone'});
   addLine(db, {player: 'warm', line: 25.5, over: 1.9, under: 1.9, capturedAt: LATE, product: 'sgm'});
-  const result = runPropBacktest(db, {side: 'over'});
-  assert.equal(result.quotes, 'standalone');
-  assert.deepEqual(result.candidates.map(item => [item.playerId, item.line]), [['warm', 17.5]]);
+  const lines = options => runPropBacktest(db, {side: 'over', ...options}).candidates
+    .filter(item => item.playerId === 'warm').map(item => item.line);
+  assert.deepEqual(lines(), [25.5]);
+  assert.deepEqual(lines({quotes: 'standalone'}), [17.5]);
+  db.close();
+});
+
+test('a standalone price recorded later does not change an earlier result', () => {
+  const db = slate();
+  const before = runPropBacktest(db, {side: 'over'});
+  addLine(db, {player: 'warm', line: 17.5, over: 1.9, under: 1.9, capturedAt: AFTER, product: 'standalone'});
+  assert.deepEqual(runPropBacktest(db, {side: 'over'}), before);
+  assert.equal(before.options.quotes, 'not-standalone');
+  assert.equal(runPropBacktest(db, {side: 'over', provider: 'sportybet'}).options.quotes, 'standalone');
   db.close();
 });
 
@@ -240,6 +250,7 @@ test('command line options are validated', () => {
   assert.equal(parseArgs(['--side', 'under', '--per-game', '3', '--lead-minutes', '0']).perGame, 3);
   assert.equal(parseArgs(['--include-late-imports']).lateImports, true);
   assert.throws(() => parseArgs(['--side', 'sideways']), /--side/);
+  assert.throws(() => parseArgs(['--quotes', 'sgm']), /--quotes/);
   assert.throws(() => parseArgs(['--from', 'yesterday']), /--from/);
   assert.throws(() => parseArgs(['--per-game', '0']), /--per-game/);
   assert.throws(() => parseArgs(['--nope']), /unknown argument/);

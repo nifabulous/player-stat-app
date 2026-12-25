@@ -11,7 +11,7 @@ const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 function parseArgs(argv = []) {
   const out = {};
   const text = {'--provider': 'provider', '--season': 'season', '--side': 'side', '--run': 'runId', '--db': 'db',
-    '--from': 'from', '--to': 'to', '--lines-as-of': 'linesAsOf'};
+    '--from': 'from', '--to': 'to', '--lines-as-of': 'linesAsOf', '--quotes': 'quotes'};
   const numbers = {'--per-game': 'perGame', '--lead-minutes': 'leadMinutes', '--max-age-hours': 'maxAgeHours'};
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -28,6 +28,9 @@ function parseArgs(argv = []) {
     } else throw new Error(`unknown argument: ${arg}`);
   }
   if (out.side !== undefined && !['over', 'under'].includes(out.side)) throw new Error('--side must be over or under');
+  if (out.quotes !== undefined && !['standalone', 'not-standalone'].includes(out.quotes)) {
+    throw new Error('--quotes must be standalone or not-standalone');
+  }
   for (const [flag, key] of [['--from', 'from'], ['--to', 'to'], ['--lines-as-of', 'linesAsOf']]) {
     if (out[key] !== undefined && !Number.isFinite(Date.parse(out[key]))) throw new Error(`${flag} must be an ISO timestamp`);
   }
@@ -45,7 +48,7 @@ function line(label, item) {
 function formatReport(result, {showPicks = false} = {}) {
   const {options, summary} = result;
   const out = [`${options.provider} ${options.side}s, ${options.perGame} per game, ${options.leadMinutes} min before tip, ${result.games} games`,
-    result.quotes === 'standalone' ? 'quotes: verified standalone' : 'quotes: SGM or unspecified, not verified standalone'];
+    options.quotes === 'standalone' ? 'quotes: verified standalone' : 'quotes: SGM or unspecified, not verified standalone'];
   if (result.lateRows) {
     out.push(`left out ${result.lateRows} prices stored after the decision time (--include-late-imports admits them)`);
   }
@@ -75,7 +78,7 @@ function main() {
   const db = new DatabaseSync(args.db || process.env.PSL_DB || DEFAULT_DB, {readOnly: true});
   try {
     const result = runPropBacktest(db, args);
-    if (args.json) console.log(JSON.stringify({options: result.options, quotes: result.quotes, lateRows: result.lateRows, games: result.games,
+    if (args.json) console.log(JSON.stringify({options: result.options, lateRows: result.lateRows, games: result.games,
       summary: result.summary, picks: result.picks}));
     else console.log(formatReport(result, args));
   } finally {
