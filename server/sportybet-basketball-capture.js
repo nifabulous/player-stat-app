@@ -93,11 +93,15 @@ function matchEventToGame(event, games) {
   return null;
 }
 
-// A fixture attached to a game under another club name is only found by its event id.
-function boundGame(db, event, games) {
-  const row = db.prepare("SELECT game_id AS gameId FROM game_sources WHERE provider = 'sportybet' AND provider_game_id = ?")
+// The event id binding wins when it points to a results game, even if that game uses other club
+// names. A SportyBet-only row may be an unrepaired duplicate, so names are tried first there.
+function captureGame(db, event, games) {
+  const bound = db.prepare(`SELECT g.id AS gameId, g.selected_source AS selectedSource
+    FROM game_sources gs JOIN games g ON g.id = gs.game_id WHERE gs.provider = 'sportybet' AND gs.provider_game_id = ?`)
     .get(String(providerEventId(event)));
-  return row ? games.find(game => game.gameId === row.gameId) || null : null;
+  const boundGame = bound ? games.find(game => game.gameId === bound.gameId) || null : null;
+  if (bound && bound.selectedSource !== 'sportybet') return boundGame;
+  return matchEventToGame(event, games) || boundGame;
 }
 
 function normalizeNameKey(name) {
@@ -262,7 +266,7 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
     const games = canonicalGames(db, {competition, season, gameIds: options.gameIds});
     const wanted = new Set(games.map(game => game.gameId));
     for (const event of feed.events) {
-      const game = matchEventToGame(event, games) || boundGame(db, event, games);
+      const game = captureGame(db, event, games);
       if (!game || !wanted.has(game.gameId)) continue;
       const eventId = providerEventId(event);
       if (!eventId) { skipped += 1; continue; }

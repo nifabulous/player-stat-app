@@ -184,3 +184,22 @@ test('never matches a cancelled duplicate by teams and tip time', () => {
   assert.notEqual(resolved.id, 'stub');
   db.close();
 });
+
+test('captures prices for the bound results game even when another game matches the names', async () => {
+  const db = openDb(':memory:');
+  const league = 'German Basketball Bundesliga';
+  seed(db, {league, home: 'Syntainics MBC', away: 'Bayern'});
+  const feedEvent = event(league, 'Weissenfels', 'Bayern');
+  sync(db, feedEvent);
+  seed(db, {league, home: 'Weissenfels', away: 'Bayern', id: 'name-match', source: 'sportybet'});
+  const markets = [{id: '18', name: 'Over/Under', specifier: 'total=170.5', outcomes: [
+    {id: '12', desc: 'Over 170.5', odds: '1.87', isActive: 1},
+    {id: '13', desc: 'Under 170.5', odds: '1.86', isActive: 1},
+  ]}];
+  const fetchImpl = async url => ({ok: true, status: 200, json: async () => ({bizCode: 10000, data: String(url).includes('pageNum')
+    ? {totalNum: 1, tournaments: [{name: league, events: [feedEvent]}]}
+    : {...feedEvent, markets}})});
+  await runSportyBetBasketballCapture({db, env: {}, fetchImpl, options: {now: NOW, competition: league}});
+  assert.deepEqual(db.prepare('SELECT DISTINCT game_id AS id FROM market_lines').all().map(row => row.id), ['results-game']);
+  db.close();
+});
