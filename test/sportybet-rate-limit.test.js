@@ -170,6 +170,22 @@ test('a game in a capture window is asked for even if it was asked for minutes a
   db.close();
 });
 
+test('a distant game held back by due windows is asked for on the next free run', async t => {
+  const db = openDb(':memory:');
+  const at = clock(t);
+  const {fetchImpl, asked} = feed(seed(db, [600, 24 * 60 + 10]));
+  const askedAt = new Map([['sr:match:0', Date.parse(NOW) - 25 * MINUTE]]);
+  const perRun = [];
+  for (const minute of [0, 5, 10, 15, 20, 25]) {
+    at(minute);
+    asked.length = 0;
+    await runSportyBetBasketballCaptureCycle({db, env: ENV, now: after(minute), fetchImpl, askedAt});
+    perRun.push(asked.filter(id => id !== 'list').join());
+  }
+  assert.deepEqual(perRun, [...Array(5).fill('sr:match:1'), 'sr:match:0']);
+  db.close();
+});
+
 test('one run asks for 15 games at most, and every game gets its turn', () => {
   const nowMs = Date.parse(NOW);
   const targets = Array.from({length: 100}, (_, n) => ({eventId: `e${n}`, game: {scheduledAt: after(600)}}));

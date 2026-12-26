@@ -384,6 +384,8 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
       pausedUntil: sportyBetPausedUntil(db),
       fixtures: bootstrap.fixtures};
   }
+  // Only the games in the due windows are asked for, to keep busy runs under the SportyBet rate limit. The other games
+  // are overdue by then, so the next run without a due window asks for them first.
   const captures = [];
   const failures = [];
   const skippedWindows = [];
