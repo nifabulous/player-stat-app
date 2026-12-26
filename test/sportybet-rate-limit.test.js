@@ -143,6 +143,20 @@ test('a rate limit ends the capture at once and the next runs send nothing', asy
   db.close();
 });
 
+test('a rate limited games list reports the pause, with or without a due window', async t => {
+  clock(t);
+  for (const [minutes, skipped] of [[[600], []], [[60, 24 * 60], ['t24']]]) {
+    const db = openDb(':memory:');
+    seed(db, minutes);
+    let sent = 0;
+    const result = await runSportyBetBasketballCaptureCycle({db, env: ENV, now: NOW, askedAt: new Map(),
+      fetchImpl: async () => { sent += 1; return response(LIMITED); }});
+    assert.equal(sent, 1);
+    assert.deepEqual([result.status, result.pausedUntil, result.failures.length, result.skippedWindows], ['failed', after(15), 1, skipped]);
+    db.close();
+  }
+});
+
 test('distant games are asked for every 30 minutes and near games on every run', async t => {
   const db = openDb(':memory:');
   const at = clock(t);

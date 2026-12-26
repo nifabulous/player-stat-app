@@ -376,32 +376,27 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
       captures: [], failures: [], notTried: 0, skippedWindows: []};
   }
   const due = selectDueBasketballCaptureWindows(db, {now, toleranceMinutes, season});
-  if (!due.length) {
-    const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, askedAt,
-      options: {season, now, dryRun, hours: 24, paced: true}});
-    return {status: bootstrap.status, dryRun, sport: 'basketball', provider: 'sportybet', season, now,
-      captures: [bootstrap], failures: bootstrap.failures, notTried: bootstrap.notTried, skippedWindows: [],
-      pausedUntil: sportyBetPausedUntil(db),
-      fixtures: bootstrap.fixtures};
-  }
+  // With no window due, one paced run covers every game and also adds new fixtures.
+  const runs = due.length ? due : [{paced: true}];
   // Only the games in the due windows are asked for, to keep busy runs under the SportyBet rate limit. The other games
   // are overdue by then, so the next run without a due window asks for them first.
   const captures = [];
   const failures = [];
   const skippedWindows = [];
   const outage = {unanswered: 0};
-  for (const {captureWindow, gameIds} of due) {
+  for (const {captureWindow, gameIds, paced = false} of runs) {
+    const label = captureWindow ? {captureWindow} : {};
     if (mustStop(outage)) { skippedWindows.push(captureWindow); continue; }
     try {
       const capture = await runSportyBetBasketballCapture({db, env, fetchImpl, outage, askedAt, options: {
-        season, now, captureWindow, gameIds, dryRun, hours: 24,
+        season, now, captureWindow, gameIds, dryRun, paced, hours: 24,
       }});
       captures.push(capture);
-      failures.push(...capture.failures.map(item => ({captureWindow, ...item})));
+      failures.push(...capture.failures.map(item => ({...label, ...item})));
     } catch (error) {
       // The games list failed. The next window asks again until the shared limit above skips the rest.
       if (!(error instanceof SportyBetRequestError)) throw error;
-      failures.push({captureWindow, error: error.message});
+      failures.push({...label, error: error.message});
     }
   }
   return {
@@ -409,6 +404,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
     dryRun, sport: 'basketball', provider: 'sportybet', season, now, captures, failures, skippedWindows,
     pausedUntil: sportyBetPausedUntil(db),
     notTried: captures.reduce((sum, item) => sum + item.notTried, 0),
+    ...(due.length ? {} : {fixtures: captures[0]?.fixtures}),
   };
 }
 
