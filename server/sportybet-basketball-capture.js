@@ -14,12 +14,16 @@ const {
   fetchSportyBetBasketballEvents,
   normalizeSportyBetBasketballMarketQuotes,
 } = require('./providers/sportybet-basketball');
-const {SportyBetRequestError} = require('./providers/sportybet-common');
+const {SportyBetRequestError, sportyBetPausedUntil} = require('./providers/sportybet-requests');
+const {planAsks} = require('./sportybet-ask-plan');
 
 const DEFAULT_DB = path.join(__dirname, '..', 'data', 'app.db');
 // Unanswered requests can each take the full timeout, so an outage ends the capture instead of holding up the scheduler.
 // The limit is three, not one, on purpose: a single dropped connection must not cost the other games and windows.
 const MAX_UNANSWERED_IN_A_ROW = 3;
+
+// A rate limit ends the run at once, because more requests would make the limit last longer.
+const mustStop = outage => outage.rateLimited || outage.unanswered >= MAX_UNANSWERED_IN_A_ROW;
 
 // Runs one SportyBet request and tracks how many in a row got no answer. A result read from the cache is not an answer.
 async function countUnanswered(outage, request) {
@@ -31,6 +35,7 @@ async function countUnanswered(outage, request) {
     if (error instanceof SportyBetRequestError) {
       const before = error.answeredBefore ? 0 : outage.unanswered;
       outage.unanswered = error.unanswered ? before + 1 : 0;
+      if (error.rateLimited) outage.rateLimited = true;
     }
     throw error;
   }
@@ -258,8 +263,9 @@ function pairQuotes(game, quotes, capturedAt, db = null, playerCache = new Map()
   ];
 }
 
-// `outage` is shared by the windows of one cycle, so its limit covers the whole cycle.
-async function runSportyBetBasketballCapture({db, env = process.env, options = {}, fetchImpl = globalThis.fetch, outage = {unanswered: 0}} = {}) {
+// `outage` is shared by the windows of one cycle, so its limit covers the whole cycle. `askedAt` records when each event
+// was last asked for, and `options.paced` uses it to skip distant games that were asked for recently.
+async function runSportyBetBasketballCapture({db, env = process.env, options = {}, fetchImpl = globalThis.fetch, outage = {unanswered: 0}, askedAt = null} = {}) {
   if (!db) throw new Error('db is required');
   const now = options.now || new Date().toISOString();
   const season = normalizeSportyBetSeason(options.season || env.PSL_BASKETBALL_SEASON || '2026/27');
@@ -287,9 +293,9 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
   const failures = [];
   let notTried = 0;
   const playerCache = new Map();
-  let matched = 0;
   let written = 0;
   let skipped = 0;
+  const targets = [];
   for (const competition of competitions) {
     const games = canonicalGames(db, {competition, season, gameIds: options.gameIds});
     const wanted = new Set(games.map(game => game.gameId));
@@ -298,40 +304,46 @@ async function runSportyBetBasketballCapture({db, env = process.env, options = {
       if (!game || !wanted.has(game.gameId)) continue;
       const eventId = providerEventId(event);
       if (!eventId) { skipped += 1; continue; }
-      matched += 1;
-      if (outage.unanswered >= MAX_UNANSWERED_IN_A_ROW) { notTried += 1; continue; }
-      let detail;
-      try {
-        detail = await countUnanswered(outage, () => fetchSportyBetBasketballEventMarkets({
-          db, fetchImpl, now, eventId: String(eventId),
-          baseUrl: env.PSL_SPORTYBET_BASE_URL,
-          country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
-        }));
-      } catch (error) {
-        // One game that SportyBet will not serve must not cost the other games their prices.
-        if (!(error instanceof SportyBetRequestError)) throw error;
-        failures.push({gameId: game.gameId, eventId: String(eventId), error: error.message});
-        continue;
-      }
-      const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {}), eventId: String(eventId)});
-      const rows = pairQuotes(game, quotes, now, db, playerCache);
-      if (!rows.length) { skipped += 1; continue; }
-      let changed = rows.length;
-      if (!options.dryRun) {
-        const imported = importMarketLines(db, {
-          provider: 'sportybet', capturedAt: now, captureWindow: options.captureWindow,
-          rows, now,
-        });
-        written += imported.rows;
-        changed = imported.changed;
-      } else written += rows.length;
-      captures.push({competition: game.league, gameId: game.gameId, eventId: String(eventId), rows: rows.length, changed});
+      targets.push({event, game, eventId: String(eventId)});
     }
+  }
+  const nowMs = Date.parse(now);
+  const planned = askedAt && options.paced ? planAsks(targets, {askedAt, nowMs}) : targets;
+  for (const {event, game, eventId} of planned) {
+    if (mustStop(outage)) { notTried += 1; continue; }
+    let detail;
+    try {
+      askedAt?.set(eventId, nowMs);
+      detail = await countUnanswered(outage, () => fetchSportyBetBasketballEventMarkets({
+        db, fetchImpl, now, eventId,
+        baseUrl: env.PSL_SPORTYBET_BASE_URL,
+        country: env.PSL_SPORTYBET_COUNTRY || 'NG', operId: env.PSL_SPORTYBET_OPER_ID || '2',
+      }));
+    } catch (error) {
+      // One game that SportyBet will not serve must not cost the other games their prices.
+      if (!(error instanceof SportyBetRequestError)) throw error;
+      failures.push({gameId: game.gameId, eventId, error: error.message});
+      continue;
+    }
+    const quotes = normalizeSportyBetBasketballMarketQuotes({...event, ...(detail.event || {}), eventId});
+    const rows = pairQuotes(game, quotes, now, db, playerCache);
+    if (!rows.length) { skipped += 1; continue; }
+    let changed = rows.length;
+    if (!options.dryRun) {
+      const imported = importMarketLines(db, {
+        provider: 'sportybet', capturedAt: now, captureWindow: options.captureWindow,
+        rows, now,
+      });
+      written += imported.rows;
+      changed = imported.changed;
+    } else written += rows.length;
+    captures.push({competition: game.league, gameId: game.gameId, eventId, rows: rows.length, changed});
   }
   const status = captureStatus({written, failed: failures.length > 0, dryRun: options.dryRun});
   return {status, dryRun: Boolean(options.dryRun), sport: 'basketball', provider: 'sportybet',
     season, now, availableEvents: feed.events.length, requests: feed.requests, cacheHits: feed.cacheHits,
-    matched, written, skipped, captures, failures, notTried, fixtures: fixtureSync};
+    matched: targets.length, deferred: targets.length - planned.length, written, skipped, captures, failures, notTried,
+    fixtures: fixtureSync};
 }
 
 function selectDueBasketballCaptureWindows(db, {now = new Date().toISOString(), toleranceMinutes = 10, season = '2026/27'} = {}) {
@@ -353,16 +365,23 @@ function selectDueBasketballCaptureWindows(db, {now = new Date().toISOString(), 
   return [...grouped.values()].map(item => ({...item, gameIds: [...new Set(item.gameIds)]}));
 }
 
-async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = new Date().toISOString(), toleranceMinutes = 10, dryRun = false, fetchImpl = globalThis.fetch} = {}) {
+async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = new Date().toISOString(), toleranceMinutes = 10, dryRun = false, fetchImpl = globalThis.fetch, askedAt = null} = {}) {
   if (String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() !== 'true') {
     return {status: 'disabled', reason: 'PSL_SPORTYBET_BASKETBALL_DIRECT is not true'};
   }
   const season = normalizeSportyBetSeason(env.PSL_BASKETBALL_SEASON || '2026/27');
+  const paused = sportyBetPausedUntil(db);
+  if (paused) {
+    return {status: 'paused', pausedUntil: paused, sport: 'basketball', provider: 'sportybet', season, now,
+      captures: [], failures: [], notTried: 0, skippedWindows: []};
+  }
   const due = selectDueBasketballCaptureWindows(db, {now, toleranceMinutes, season});
   if (!due.length) {
-    const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, options: {season, now, dryRun, hours: 24}});
+    const bootstrap = await runSportyBetBasketballCapture({db, env, fetchImpl, askedAt,
+      options: {season, now, dryRun, hours: 24, paced: true}});
     return {status: bootstrap.status, dryRun, sport: 'basketball', provider: 'sportybet', season, now,
       captures: [bootstrap], failures: bootstrap.failures, notTried: bootstrap.notTried, skippedWindows: [],
+      pausedUntil: sportyBetPausedUntil(db),
       fixtures: bootstrap.fixtures};
   }
   const captures = [];
@@ -370,9 +389,9 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   const skippedWindows = [];
   const outage = {unanswered: 0};
   for (const {captureWindow, gameIds} of due) {
-    if (outage.unanswered >= MAX_UNANSWERED_IN_A_ROW) { skippedWindows.push(captureWindow); continue; }
+    if (mustStop(outage)) { skippedWindows.push(captureWindow); continue; }
     try {
-      const capture = await runSportyBetBasketballCapture({db, env, fetchImpl, outage, options: {
+      const capture = await runSportyBetBasketballCapture({db, env, fetchImpl, outage, askedAt, options: {
         season, now, captureWindow, gameIds, dryRun, hours: 24,
       }});
       captures.push(capture);
@@ -386,6 +405,7 @@ async function runSportyBetBasketballCaptureCycle({db, env = process.env, now = 
   return {
     status: captureStatus({written: captures.some(item => item.written > 0), failed: failures.length > 0, dryRun}),
     dryRun, sport: 'basketball', provider: 'sportybet', season, now, captures, failures, skippedWindows,
+    pausedUntil: sportyBetPausedUntil(db),
     notTried: captures.reduce((sum, item) => sum + item.notTried, 0),
   };
 }
