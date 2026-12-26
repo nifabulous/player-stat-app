@@ -42,7 +42,7 @@ function sportyBetFailureLines({failures = [], notTried = 0, skippedWindows = []
   });
   if (failures.length > lines.length) lines.push(`SportyBet basketball capture had ${failures.length - lines.length} more failures`);
   if (notTried || skippedWindows.length) {
-    lines.push(`SportyBet basketball capture stopped early: SportyBet did not answer, ${notTried} games`
+    lines.push(`SportyBet basketball capture stopped early: ${notTried} games`
       + `${skippedWindows.length ? ` and windows ${skippedWindows.join(', ')}` : ''} not tried`);
   }
   return lines;
@@ -72,6 +72,8 @@ function createMarketCaptureScheduler({
   let lastEuroLeagueLinesAt = 0;
   const completedSportyBetKeys = new Set();
   const currentSportyBetGames = new Set();
+  const sportyBetAskedAt = new Map();
+  let loggedSportyBetPause = null;
 
   // These lines carry provider text, so keep each warning to one bounded log line.
   const warnLine = text => logger.warn?.(text.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 500));
@@ -129,10 +131,15 @@ function createMarketCaptureScheduler({
         && String(env.PSL_SPORTYBET_BASKETBALL_DIRECT || '').toLowerCase() === 'true') {
         try {
           sportyBetBasketball = await runSportyBetBasketballCycle({
-            db, env, now: typeof now === 'function' ? now() : now,
+            db, env, askedAt: sportyBetAskedAt, now: typeof now === 'function' ? now() : now,
             toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
           });
           for (const line of sportyBetFailureLines(sportyBetBasketball)) warnLine(line);
+          const {pausedUntil} = sportyBetBasketball;
+          if (pausedUntil && pausedUntil !== loggedSportyBetPause) {
+            loggedSportyBetPause = pausedUntil;
+            warnLine(`SportyBet rate limit reached: requests for all sports are paused until ${pausedUntil}`);
+          }
         } catch (error) {
           sportyBetBasketball = {status: 'failed', error: error.message};
           warnLine(`SportyBet basketball capture failed: ${error.message}`);
@@ -180,7 +187,7 @@ function createMarketCaptureScheduler({
         db, env, now: typeof now === 'function' ? now() : now,
         toleranceMinutes: positiveInteger(env.PSL_MARKET_CAPTURE_TOLERANCE_MINUTES, 10),
       }) : null;
-      const warning = [sportyBetBasketball, sportyBetRefresh, basketballResults, euroLeagueLines, football].some(item => item?.status === 'completed-with-warnings' || item?.status === 'failed');
+      const warning = [sportyBetBasketball, sportyBetRefresh, basketballResults, euroLeagueLines, football].some(item => ['completed-with-warnings', 'failed', 'paused'].includes(item?.status));
       const combinedStatus = warning ? 'completed-with-warnings'
         : (result.status === 'disabled' && (basketballResults || euroLeagueLines) ? 'succeeded' : result.status);
       const combined = (sportyBetBasketball || sportyBetRefresh || basketballResults || euroLeagueLines || football)

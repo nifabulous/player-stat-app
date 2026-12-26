@@ -1,6 +1,7 @@
 'use strict';
 
 const {fetchWithTimeout, configuredTimeoutMs} = require('./fetch-utils');
+const {SportyBetRequestError, assertNotPaused, clearPause, isRateLimit, startPause} = require('./sportybet-requests');
 
 const DEFAULT_BASE_URL = 'https://www.sportybet.com/api/ng';
 const DEFAULT_COUNTRY = 'NG';
@@ -98,17 +99,27 @@ function cachePage(db, url, now, body, ttlMs = DEFAULT_CACHE_TTL_MS) {
     .run(key, String(now), JSON.stringify(body));
 }
 
-async function fetchPage({fetchImpl = globalThis.fetch, url, headers, db = null, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
+async function fetchPage({fetchImpl = globalThis.fetch, url, headers, db = null, pauseDb = db, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
   const cached = cachedPage(db, url, now, cacheTtlMs);
   if (cached) return {body: cached, fromCache: true};
+  assertNotPaused(pauseDb);
   const response = await fetchWithTimeout(fetchImpl, url, {headers}, {timeoutMs: configuredTimeoutMs()});
-  if (!response?.ok) throw new Error(`SportyBet football feed returned HTTP ${response?.status || 'error'}`);
+  if (!response?.ok) {
+    let errorBody = null;
+    try { errorBody = await response.json(); } catch { /* An error page has no SportyBet code to check. */ }
+    const rateLimited = isRateLimit(response, errorBody);
+    if (rateLimited) startPause(pauseDb);
+    throw new SportyBetRequestError(`SportyBet football feed returned HTTP ${response?.status || 'error'}`, {rateLimited});
+  }
   let body;
   try { body = await response.json(); } catch { throw new Error('SportyBet football feed did not return JSON'); }
   if (Number(body?.bizCode) !== 10000) {
     const detail = body?.message ? ` (${String(body.message).trim()})` : '';
-    throw new Error(`SportyBet football feed returned bizCode ${body?.bizCode ?? 'unknown'}${detail}`);
+    const rateLimited = isRateLimit(response, body);
+    if (rateLimited) startPause(pauseDb);
+    throw new SportyBetRequestError(`SportyBet football feed returned bizCode ${body?.bizCode ?? 'unknown'}${detail}`, {rateLimited});
   }
+  clearPause(pauseDb);
   cachePage(db, url, now, body);
   return {body, fromCache: false};
 }
@@ -179,7 +190,7 @@ async function fetchSportyBetEventMarkets({
   // Event-detail payloads contain every player/market outcome and can be much
   // larger than the compact upcoming-events feed. Keep them out of api_cache
   // by default; callers can still share them within one capture via detailCache.
-  const result = await fetchPage({fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: cacheDetails ? db : null, now});
+  const result = await fetchPage({fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: cacheDetails ? db : null, pauseDb: db, now});
   return {event: result.body?.data || null, requests: result.fromCache ? 0 : 1, cacheHits: result.fromCache ? 1 : 0};
 }
 

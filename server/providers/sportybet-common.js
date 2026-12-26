@@ -1,6 +1,7 @@
 'use strict';
 
 const {fetchWithTimeout, configuredTimeoutMs} = require('./fetch-utils');
+const {SportyBetRequestError, assertNotPaused, clearPause, isRateLimit, startPause} = require('./sportybet-requests');
 
 const DEFAULT_BASE_URL = 'https://www.sportybet.com/api/ng';
 const DEFAULT_COUNTRY = 'NG';
@@ -10,16 +11,6 @@ const DEFAULT_PAGE_SIZE = 100;
 const DEFAULT_MAX_PAGES = 32;
 const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36';
-
-// A failed SportyBet request. `unanswered` marks an outage or a block, where asking again straight away is pointless.
-class SportyBetRequestError extends Error {
-  constructor(message, {unanswered = false, cause} = {}) {
-    super(message, {cause});
-    this.name = 'SportyBetRequestError';
-    this.unanswered = unanswered;
-    this.answeredBefore = 0; // Pages of the same list that SportyBet did answer.
-  }
-}
 
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
@@ -112,32 +103,39 @@ function noAnswer(label, error) {
   return new SportyBetRequestError(`SportyBet ${label} request failed: ${error?.message || error}${code}`, {unanswered: true, cause: error});
 }
 
-async function httpError(label, response) {
+async function httpError(label, response, pauseDb) {
   let body = null;
   try { body = await response.json(); } catch { /* An error page has no SportyBet code to report. */ }
   const status = Number(response?.status) || 0;
+  const rateLimited = isRateLimit(response, body);
+  if (rateLimited) startPause(pauseDb);
   const bizCode = body?.bizCode === undefined ? '' : `, bizCode ${body.bizCode}`;
   return new SportyBetRequestError(`SportyBet ${label} returned HTTP ${status || 'error'}${bizCode}${providerMessage(body)}`,
-    {unanswered: !status || status === 403 || status === 429 || status >= 500});
+    {rateLimited, unanswered: !status || status === 403 || status >= 500});
 }
 
-// `label` names the request in errors, such as "event sr:match:1" or "games list page 2".
-async function fetchPage({label, fetchImpl = globalThis.fetch, url, headers, db = null, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
+// `label` names the request in errors, such as "event sr:match:1" or "games list page 2". `pauseDb` holds the rate limit
+// pause, separately from `db`, which is left out for replies that are too large to cache.
+async function fetchPage({label, fetchImpl = globalThis.fetch, url, headers, db = null, pauseDb = db, now = new Date().toISOString(), cacheTtlMs = DEFAULT_CACHE_TTL_MS} = {}) {
   const cached = cachedPage(db, url, now, cacheTtlMs);
   if (cached) return {body: cached, fromCache: true};
+  assertNotPaused(pauseDb);
   let response;
   try {
     response = await fetchWithTimeout(fetchImpl, url, {headers}, {timeoutMs: configuredTimeoutMs()});
   } catch (error) { throw noAnswer(label, error); }
-  if (!response?.ok) throw await httpError(label, response);
+  if (!response?.ok) throw await httpError(label, response, pauseDb);
   let body;
   try { body = await response.json(); } catch (error) {
     if (error instanceof SyntaxError) throw new SportyBetRequestError(`SportyBet ${label} did not return JSON`, {cause: error});
     throw noAnswer(label, error);
   }
   if (Number(body?.bizCode) !== 10000) {
-    throw new SportyBetRequestError(`SportyBet ${label} returned bizCode ${body?.bizCode ?? 'unknown'}${providerMessage(body)}`);
+    const rateLimited = isRateLimit(response, body);
+    if (rateLimited) startPause(pauseDb);
+    throw new SportyBetRequestError(`SportyBet ${label} returned bizCode ${body?.bizCode ?? 'unknown'}${providerMessage(body)}`, {rateLimited});
   }
+  clearPause(pauseDb);
   cachePage(db, url, now, body, cacheTtlMs);
   return {body, fromCache: false};
 }
@@ -216,7 +214,7 @@ async function fetchSportyBetEventMarkets({
 } = {}) {
   if (!eventId) throw new Error('SportyBet eventId is required');
   const url = eventEndpoint(baseUrl, eventId, productId);
-  const result = await fetchPage({label: `event ${eventId}`, fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: null, now});
+  const result = await fetchPage({label: `event ${eventId}`, fetchImpl, url, headers: requestHeaders({country, operId, userAgent}), db: null, pauseDb: db, now});
   return {event: result.body?.data || null, requests: result.fromCache ? 0 : 1, cacheHits: result.fromCache ? 1 : 0};
 }
 

@@ -181,6 +181,14 @@ status `completed-with-warnings` and lists each skipped game under `failures`, a
 server log names the request that failed with the SportyBet code and message. After three requests in a row without an
 answer, the capture stops and tries again on the next scheduled run.
 
+SportyBet also limits how often a client asks (HTTP `429` or code `19411`). The first rate limit ends the capture and
+pauses SportyBet requests for basketball and football, including requests from the commands. The pause starts at 15
+minutes, doubles up to one hour while the limit lasts, and returns to 15 minutes after SportyBet answers. To stay under
+the limit, the scheduler works in two kinds of run. When a capture window is due, the run asks only about the games in
+that window. Otherwise, it asks about at most 15 games: games within two hours of their start, then more distant games
+that it has not asked about for 30 minutes, longest wait first. A distant game can therefore wait longer than 30 minutes
+while capture windows are due.
+
 Historical basketball imports focus on results. A Flashscore basketball capture can be imported without odds:
 
 ```sh

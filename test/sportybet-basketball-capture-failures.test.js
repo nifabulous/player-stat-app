@@ -10,7 +10,7 @@ const {runSportyBetBasketballCapture, runSportyBetBasketballCaptureCycle} = requ
 
 const NOW = '2026-12-05T10:00:00.000Z';
 const ENV = {PSL_SPORTYBET_BASKETBALL_DIRECT: 'true', PSL_SPORTYBET_BASE_URL: 'https://www.sportybet.com/api/ng'};
-const REFUSED = {bizCode: 19411, message: 'Event is not available'};
+const REFUSED = {bizCode: 19000, message: 'Event is not available'};
 
 function response(body, status = 200) {
   return {ok: status >= 200 && status < 300, status, json: async () => body};
@@ -67,7 +67,7 @@ test('one refused game does not stop prices for the others', async () => {
   assert.equal(result.status, 'completed-with-warnings');
   assert.deepEqual(result.captures.map(item => item.gameId), ['g1', 'g3']);
   assert.deepEqual(result.failures, [{gameId: 'g2', eventId: eventId(2),
-    error: 'SportyBet event sr:match:2 returned bizCode 19411 (Event is not available)'}]);
+    error: 'SportyBet event sr:match:2 returned bizCode 19000 (Event is not available)'}]);
   db.close();
 });
 
@@ -129,7 +129,7 @@ test('a database error still stops the capture', async () => {
 test('names the games list page and the SportyBet message when the list is refused', async () => {
   const db = openDb(':memory:');
   const {fetchImpl} = feed(seed(db, hours(1)), {onList: () => response(REFUSED)});
-  await assert.rejects(capture(db, fetchImpl), {message: 'SportyBet games list page 1 returned bizCode 19411 (Event is not available)'});
+  await assert.rejects(capture(db, fetchImpl), {message: 'SportyBet games list page 1 returned bizCode 19000 (Event is not available)'});
   db.close();
 });
 
@@ -161,7 +161,7 @@ test('a games list failure in one window does not lose the other windows', async
   assert.equal(result.status, 'completed-with-warnings');
   assert.deepEqual([priced(db, 'g1'), priced(db, 'g2')], [0, 1]);
   assert.deepEqual(result.failures, [{captureWindow: 't1',
-    error: 'SportyBet games list page 1 returned bizCode 19411 (Event is not available)'}]);
+    error: 'SportyBet games list page 1 returned bizCode 19000 (Event is not available)'}]);
   db.close();
 });
 
@@ -221,7 +221,7 @@ test('the scheduler logs each refused game on one line and still refreshes predi
   const warnings = [];
   let refreshed = 0;
   const failures = Array.from({length: 7}, (_, index) => ({captureWindow: 't1', gameId: `g${index}`, eventId: eventId(index),
-    error: `SportyBet event ${eventId(index)} returned bizCode 19411 (line one\nline two)`}));
+    error: `SportyBet event ${eventId(index)} returned bizCode 19000 (line one\nline two)`}));
   const scheduler = createMarketCaptureScheduler({
     db: {}, env: ENV,
     runCycle: async () => ({status: 'succeeded'}),
@@ -233,7 +233,7 @@ test('the scheduler logs each refused game on one line and still refreshes predi
   assert.equal(result.status, 'completed-with-warnings');
   assert.equal(refreshed, 1);
   assert.equal(warnings.length, 7, 'five failures, a count of the rest, and what was not tried');
-  assert.equal(warnings[0], 'SportyBet basketball capture (t1) skipped game g0: SportyBet event sr:match:0 returned bizCode 19411 (line one line two)');
+  assert.equal(warnings[0], 'SportyBet basketball capture (t1) skipped game g0: SportyBet event sr:match:0 returned bizCode 19000 (line one line two)');
   assert.equal(warnings[5], 'SportyBet basketball capture had 2 more failures');
-  assert.equal(warnings[6], 'SportyBet basketball capture stopped early: SportyBet did not answer, 2 games and windows t24 not tried');
+  assert.equal(warnings[6], 'SportyBet basketball capture stopped early: 2 games and windows t24 not tried');
 });
