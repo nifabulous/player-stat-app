@@ -30,8 +30,9 @@ Promotion is the commit boundary. A failure before promotion can fail/fallback; 
 as a warning and never starts a second provider import over committed data. Dry runs close their import run and perform
 no canonical writes.
 
-Schema migrations create SQLite-consistent snapshots with `VACUUM INTO` under `data/backups/`. The positions importer
-backs up only when it will mutate the database. Retention is a safe report by default:
+Schema migrations create SQLite-consistent snapshots with `VACUUM INTO` under `data/backups/`. The server removes
+that snapshot once the migrations commit, and keeps it when a migration fails. The positions importer backs up only
+when it will mutate the database. Retention is a safe report by default:
 
 ```sh
 npm run storage:retention:dry-run

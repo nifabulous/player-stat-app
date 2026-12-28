@@ -76,8 +76,10 @@ function openDb(file, {migrate = true, now = () => new Date().toISOString()} = {
   }
   if (migrate) {
     const pending = pendingMigrations(db);
-    if (pending.length > 0 && file !== ':memory:') backupDatabase(file, now);
+    const snapshot = pending.length > 0 && file !== ':memory:' ? backupDatabase(file, now) : null;
     applyMigrations(db, {now});
+    // The snapshot only guards the migrations above. Once they commit it goes; a failed one leaves it behind.
+    if (snapshot) fs.rmSync(snapshot, {force: true});
   }
   return db;
 }

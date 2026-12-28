@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {openDb} = require('../server/db');
 const {putAvailabilityEvidence} = require('../server/predictions');
+const {compactPayloadObject} = require('../server/payload-compact');
 
 test('availability evidence is stored without athlete links, logos and headshots', () => {
   const db = openDb(':memory:');
@@ -21,4 +22,9 @@ test('availability evidence is stored without athlete links, logos and headshots
   const stored = JSON.parse(db.prepare('SELECT payload_json AS p FROM player_availability_evidence').get().p);
   assert.deepEqual(stored, {shortComment: 'Ankle', athlete: {id: '1', team: {}}});
   db.close();
+});
+
+test('the player news feed ESPN nests under the athlete is not stored, other notes are', () => {
+  assert.deepEqual(compactPayloadObject({notes: 'kept', athlete: {displayName: 'Player', notes: {items: [{text: 'long'}]}}}),
+    {notes: 'kept', athlete: {displayName: 'Player'}});
 });

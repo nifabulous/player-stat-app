@@ -2,6 +2,7 @@
 
 const {resolveTeam, resolvePlayer} = require('./identity');
 const {putAvailabilityEvidence} = require('./predictions');
+const {createAvailabilityPruner} = require('./availability-repeats');
 const {compactPayloadObject} = require('./payload-compact');
 
 function runTransaction(db, fn) {
@@ -37,6 +38,7 @@ function importEspnInjuryReport(db, report, {season = report.season, now = new D
     // is decided per player, not per injury id.
     const incomingPlayers = new Set(report.injuries.map(injury => String(injury.providerPlayerId || '')).filter(Boolean));
     const observedAt = report.observedAt || now;
+    const pruneRepeat = createAvailabilityPruner(db);
     // ESPN publishes a snapshot, not a delta.  A player who was present in the
     // previous active snapshot but is absent now is available/unknown until a
     // newer report says otherwise.  Preserve the old row for audit history and
@@ -93,6 +95,7 @@ function importEspnInjuryReport(db, report, {season = report.season, now = new D
           gameId: game.id, playerId: player.id, status: injury.availabilityStatus, expectedRole: null, starterStatus: 'unknown',
           source: 'espn-injuries', sourceUrl: report.sourceUrl, observedAt, confidence: 0.9, payload: injury.payload || {},
         });
+        pruneRepeat({gameId: game.id, playerId: player.id, source: 'espn-injuries', observedAt});
         availabilityEvidence++;
       }
     }
