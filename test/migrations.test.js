@@ -82,3 +82,21 @@ test('database backup retention keeps only recent database snapshots and removes
   db.close();
   fs.rmSync(dir, {recursive: true, force: true});
 });
+
+test('the snapshot taken before a migration is removed once the migration commits', () => {
+  const {dir, file} = tempDb();
+  openDb(file, {migrate: false}).close();
+  openDb(file).close();
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'backups')).filter(name => name.endsWith('.db')), []);
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
+test('the snapshot stays when a migration fails', () => {
+  const {dir, file} = tempDb();
+  const db = openDb(file, {migrate: false});
+  db.exec('CREATE TABLE canonical_teams (unexpected TEXT)');
+  db.close();
+  assert.throws(() => openDb(file));
+  assert.equal(fs.readdirSync(path.join(dir, 'backups')).filter(name => name.endsWith('.db')).length, 1);
+  fs.rmSync(dir, {recursive: true, force: true});
+});

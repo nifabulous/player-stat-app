@@ -64,3 +64,15 @@ test('NBA research can be scoped to a game and bounds the horizon', () => {
   assert.equal(result.result.games, 1);
   db.close();
 });
+
+test('NBA research copies only the current record per player, not the earlier history', () => {
+  const db = openDb(':memory:');
+  seedResearch(db);
+  putAvailabilityEvidence(db, {gameId: 'research-game', playerId: 'research-out', status: 'questionable', source: 'espn-injuries', sourceUrl: 'https://nba.test/injuries', observedAt: '2026-12-17T20:00:00.000Z', confidence: 0.9, payload: {detail: 'earlier'}});
+  const result = runNBAResearchAgent(db, {season: '2026/27', now: '2026-12-18T00:00:00.000Z'});
+  const copied = db.prepare("SELECT evidence_json AS json FROM agent_evidence WHERE agent_run_id = ? AND player_id = 'research-out'").all(result.id);
+  assert.deepEqual(copied.map(row => JSON.parse(row.json).status), ['out']);
+  const out = listAgentFindings(db, {agentRunId: result.id}).find(row => row.findingType === 'PLAYER_OUT');
+  assert.equal(out.evidenceIds.length, 1);
+  db.close();
+});
