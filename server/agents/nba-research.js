@@ -124,7 +124,7 @@ function runNBAResearchAgent(db, {sport = 'basketball', competition = 'global', 
     scope: {competition, gameId, horizonHours: boundedHours(horizonHours), asOf: research.asOf, inputRevision}, now,
     execute: ({id}) => {
       // Only the current record per player, plus the ones a finding cites. Copying the history each run filled the database.
-      const cited = new Set(findings.flatMap(finding => finding.evidenceSourceIds));
+      const cited = new Set(findings.flatMap(finding => finding.evidenceSourceIds).map(String));
       const current = research.evidence.filter(row => row.evidenceRank === 1 || cited.has(String(row.sourceId)));
       const evidence = current.map(row => ({
         id: `availability-${row.sourceId}`, gameId: row.gameId, playerId: row.playerId,
